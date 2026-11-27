@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useId } from 'react'
 import { Copy, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { usePairing } from '../../../hooks/usePairing'
@@ -41,7 +41,8 @@ function PairJoinModal({
 	isLoading: boolean
 	onClose: () => void
 	onJoin: (ticket: string) => Promise<void>
-}) {
+  }) {
+  const formId = useId()
 	const { t } = useTranslation()
 	const [code, setCode] = useState('')
 
@@ -74,7 +75,13 @@ function PairJoinModal({
 				}
 			}}
 		>
-			<AlertDialogContent>
+      <AlertDialogContent>
+        <form
+          hidden
+          id={formId}
+          onSubmit={e => e.preventDefault(), handleJoin()}
+          onReset={onClose}
+        ></form>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
 						{t('common:settings.devices.enterCode')}
@@ -85,7 +92,8 @@ function PairJoinModal({
 				</AlertDialogHeader>
 				<div className="px-6 pb-6">
 					<Input
-						value={code}
+            value={code}
+						form={formId}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
 							setCode(event.target.value)
 						}
@@ -94,13 +102,13 @@ function PairJoinModal({
 					/>
 				</div>
 				<AlertDialogFooter>
-					<Button type="button" variant="outline" onClick={onClose}>
+					<Button type="reset" form={formId} variant="outline">
 						{t('common:cancel')}
 					</Button>
 					<Button
-						type="button"
+            type="submit"
+						form={formId}
 						disabled={isLoading || !code.trim()}
-						onClick={handleJoin}
 					>
 						{isLoading ? (
 							<>
