@@ -174,7 +174,30 @@ fn popup_tray_menu(app: &AppHandle, menu: &Menu<tauri::Wry>) {
     }
 }
 
+/// `libappindicator-sys` panics instead of erroring when none of these load
+/// (e.g. a sandbox that doesn't bundle it), which would take the app down.
+#[cfg(target_os = "linux")]
+fn appindicator_available() -> bool {
+    [
+        "libayatana-appindicator3.so.1",
+        "libappindicator3.so.1",
+        "libayatana-appindicator3.so",
+        "libappindicator3.so",
+    ]
+    .iter()
+    // SAFETY: the same libraries the tray would load next; no symbols are used.
+    .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
+}
+
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if !appindicator_available() {
+        return Err(tauri::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "appindicator library not found",
+        )));
+    }
+
     let labels = TrayLabels::default();
     // Disabled: a status readout, not an action.
     let status = MenuItem::with_id(app, "status", &labels.no_devices, false, None::<&str>)?;
