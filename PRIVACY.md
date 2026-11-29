@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** Aug 1 - 2026
+**Last Updated:** Nov 29 - 2026
 
 DashBeam is designed with privacy and security as core principles. This privacy policy explains how the application handles your data and what information may be visible to third parties.
 
@@ -158,6 +158,7 @@ DashBeam uses the following third-party services:
 1. **Iroh Network Library**: Core P2P networking functionality ([Iroh Privacy](https://www.iroh.computer))
 2. **Default Relay Servers**: Operated by the Iroh project, used only when direct connections fail
 3. **DNS Discovery**: Used for peer discovery when necessary (default n0 path, or your configured DNS origin when the advanced real-DNS option is enabled)
+4. **Tally (DashBeam Pro survey)**: The optional survey linked from the README and release notes is an external [Tally](https://tally.so) form. The app never sends anything to it; only what you choose to type into the form is collected.
 
 You may review the privacy policies of these services if you have concerns.
 

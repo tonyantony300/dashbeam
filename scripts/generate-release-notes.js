@@ -23,6 +23,12 @@ const SKIP_TYPES = new Set([
 
 const RELEASE_PR_TITLE = /^release\s+\d+\.\d+\.\d+/i
 
+// Shown at the top of every release until removed. Set to '' to disable.
+const RELEASE_CALLOUT = [
+	'> [!TIP]',
+	'> **DashBeam Pro is coming.** Help decide what gets built: **[take the 1-minute survey →](https://tally.so/r/jePqO6)**',
+].join('\n')
+
 // Normalize equivalent scopes so commits group together (stable, not per-release).
 const SCOPE_ALIASES = {
 	pair: 'pairing',
@@ -516,6 +522,10 @@ function buildReleaseNotes({
 	const highlights = pickHighlights(features)
 
 	const lines = []
+
+	if (RELEASE_CALLOUT) {
+		lines.push(RELEASE_CALLOUT, '')
+	}
 
 	if (highlights.length > 0) {
 		lines.push('## Release highlights', '')

@@ -28,6 +28,10 @@
 
 </div>
 
+> [!TIP]
+> **DashBeam Pro kommt.** Entscheiden Sie mit, was gebaut wird: **[zur 1-Minuten-Umfrage →](https://tally.so/r/jePqO6)**
+
+
 Ein kostenloses Open-Source-Tool für Dateitransfers, das die Möglichkeiten von modernem Peer-to-Peer-Netzwerk nutzt und Ihnen erlaubt, Dateien direkt zu übertragen – ohne sie auf Cloud-Servern zu speichern.
 
 Warum auf WeTransfer, Dropbox oder Google Drive setzen, wenn Sie Dateien zuverlässig und einfach direkt übertragen können – Ende-zu-Ende verschlüsselt und ohne persönliche Daten preiszugeben?
@@ -63,6 +67,13 @@ Warum auf WeTransfer, Dropbox oder Google Drive setzen, wenn Sie Dateien zuverl�
 - **Relays selbst hosten** – Ungedrosselte Remote-Transfers über Ihr eigenes Relay (**Einstellungen → Infra**)
 - **Immer erreichbar** – Hintergrund-Tray/-Dienst, Benachrichtigungen, Start bei Anmeldung
 - **Leichtgewichtig & kostenlos** – Kleine Installationen; Open Source, keine Limits
+
+
+## DashBeam Pro (demnächst)
+
+DashBeam bleibt kostenlos und Open Source. Wir prüfen optionale kostenpflichtige Funktionen, die Server benötigen, z. B. Teilen per E-Mail oder 6-stelligem Code, Offline-Zustellung, ablaufende Freigabelinks, dedizierte Relays und Teams.
+
+**[Sagen Sie uns, wofür Sie zahlen würden →](https://tally.so/r/jePqO6)** (1-Minuten-Umfrage)
 
 
 ## Statistiken aus der Praxis

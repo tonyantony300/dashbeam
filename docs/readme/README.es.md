@@ -28,6 +28,10 @@
 
 </div>
 
+> [!TIP]
+> **DashBeam Pro está en camino.** Ayúdanos a decidir qué construir: **[responde la encuesta de 1 minuto →](https://tally.so/r/jePqO6)**
+
+
 Una herramienta gratuita y de código abierto para transferir archivos que aprovecha el poder de las redes peer-to-peer de vanguardia, permitiéndote transferir archivos directamente sin almacenarlos en servidores en la nube.
 
 ¿Por qué depender de WeTransfer, Dropbox o Google Drive cuando puedes transferir archivos de forma confiable y sencilla, directamente, con cifrado de extremo a extremo y sin revelar información personal?
@@ -63,6 +67,13 @@ Una herramienta gratuita y de código abierto para transferir archivos que aprov
 - **Relays autoalojados** – Transferencias remotas sin limitación mediante tu propio relay (**Ajustes → Infra**)
 - **Siempre localizable** – Servicio/bandeja en segundo plano, notificaciones, inicio con la sesión
 - **Ligero y gratuito** – Instalaciones pequeñas; código abierto, sin límites
+
+
+## DashBeam Pro (próximamente)
+
+DashBeam sigue siendo gratuito y de código abierto. Estamos explorando funciones de pago opcionales que necesitan servidores, como compartir por correo electrónico o con un código de 6 dígitos, entrega sin conexión, enlaces que caducan, relays dedicados y equipos.
+
+**[Cuéntanos por qué pagarías →](https://tally.so/r/jePqO6)** (encuesta de 1 minuto)
 
 
 ## Estadísticas reales
