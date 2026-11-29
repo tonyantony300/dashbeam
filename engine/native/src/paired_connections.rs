@@ -268,7 +268,7 @@ impl PairedConnectionManager {
                 return;
             };
             let endpoint = runtime.lock().await.endpoint.clone();
-            spawn_relay_hint_announcer(endpoint, conn);
+            spawn_relay_hint_announcer(&endpoint, &conn);
         });
     }
 
@@ -440,7 +440,7 @@ impl PairedConnectionManager {
             .await
             .context("write recognition")?;
 
-        spawn_relay_hint_announcer(endpoint, conn.clone());
+        spawn_relay_hint_announcer(&endpoint, &conn);
 
         Ok(conn)
     }

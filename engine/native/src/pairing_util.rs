@@ -60,16 +60,21 @@ pub fn store_relay_hint(store: &PairedDeviceStore, remote_endpoint_id: &str, rel
 }
 
 /// Tells the paired peer on `conn` our home relay, now and whenever it
-/// changes, until the connection or the endpoint goes away.
-pub fn spawn_relay_hint_announcer(endpoint: Endpoint, conn: Connection) {
+/// changes, until the connection or the endpoint goes away. Holds only a
+/// weak handle, so a retired session still closes when its owner drops it.
+pub fn spawn_relay_hint_announcer(endpoint: &Endpoint, conn: &Connection) {
+    let mut addrs = endpoint.watch_addr();
+    let conn = conn.weak_handle();
     tokio::spawn(async move {
-        let mut addrs = endpoint.watch_addr();
         let mut sent: Option<String> = None;
         loop {
             let mut addr = addrs.get();
             apply_options(&mut addr, AddrInfoOptions::Relay);
             let current = addr.relay_urls().next().map(|u| u.to_string());
             if let Some(url) = current.filter(|url| sent.as_ref() != Some(url)) {
+                let Some(conn) = conn.upgrade() else {
+                    return;
+                };
                 let Ok((mut send, _recv)) = conn.open_bi().await else {
                     return;
                 };

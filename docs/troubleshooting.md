@@ -169,9 +169,10 @@ Connecting, Unpaired, or Re-pair required.
   Work through [I can't connect to the other device](#i-cant-connect-to-the-other-device).
 
 Paired devices tell each other their current relay, so they normally reconnect after one
-side changes relay settings. If both sides changed while apart, or the relay needs an auth
-token the other device doesn't have, put both devices on the same network once or send a
-ticket. The devices stay listed either way. See
+side changes relay settings. If the relay needs an auth token, set the same URL and token
+on both devices. If both sides changed settings while apart, put both devices on the same
+network once (with discoverability not set to Off); a ticket still works for the transfer
+itself. The devices stay listed either way. See
 [Paired devices](../infra/README.md#paired-devices).
 
 Pairing codes expire after a short window. If a code stops working, generate a fresh one

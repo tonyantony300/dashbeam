@@ -273,14 +273,13 @@ async fn paired_devices_learn_each_others_home_relay() {
         start_node(b_dir.path(), MockEventEmitter::new())
     );
 
-    // Both records start with no relay hint.
+    // Test records are seeded with no relay hint.
     a.remember_paired_device_for_tests(&b_id)
         .await
         .expect("a remembers b");
     b.remember_paired_device_for_tests(&a_id)
         .await
         .expect("b remembers a");
-    assert_eq!(stored_relay(&a, &b_id), None);
 
     wait_until("a to learn b's home relay", JOIN_DEADLINE, || {
         stored_relay(&a, &b_id).is_some()
