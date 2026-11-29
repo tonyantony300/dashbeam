@@ -20,7 +20,7 @@ use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 use crate::node::AccessState;
 use crate::pairing_util::{
     build_control_connect_addr, emit_paired_invite_received,
-    emit_paired_invite_response, set_presence,
+    emit_paired_invite_response, set_presence, spawn_relay_hint_announcer, store_relay_hint,
 };
 use protocol::AppHandle;
 
@@ -259,6 +259,19 @@ impl PairedConnectionManager {
         self.set_session(&key, conn).await;
     }
 
+    /// Announces our home relay on an inbound session from a paired peer.
+    /// Spawned, so the control loop never waits on the runtime lock.
+    pub fn announce_home_relay(&self, conn: Connection) {
+        let runtime = self.runtime.clone();
+        tokio::spawn(async move {
+            let Some(runtime) = runtime.get() else {
+                return;
+            };
+            let endpoint = runtime.lock().await.endpoint.clone();
+            spawn_relay_hint_announcer(endpoint, conn);
+        });
+    }
+
     pub async fn unregister_inbound(&self, endpoint_id: &str, conn: &Connection) {
         let key = endpoint_id.to_lowercase();
         // Only clear presence if *this* connection is the one we stored.
@@ -296,15 +309,12 @@ impl PairedConnectionManager {
             shutdown: self.shutdown.clone(),
         });
         let endpoint_id = device.endpoint_id.clone();
-        let relay_url = device.relay_url.clone();
         tokio::spawn(async move {
-            manager
-                .connect_loop(&endpoint_id, relay_url.as_deref())
-                .await;
+            manager.connect_loop(&endpoint_id).await;
         })
     }
 
-    async fn connect_loop(&self, endpoint_id: &str, stored_relay: Option<&str>) {
+    async fn connect_loop(&self, endpoint_id: &str) {
         let key = endpoint_id.to_lowercase();
         let mut backoff_secs = PAIRED_RECONNECT_MIN_SECS;
         let mut attempt: u32 = 0;
@@ -316,7 +326,17 @@ impl PairedConnectionManager {
                 break;
             }
 
-            match self.connect_and_recognize(endpoint_id, stored_relay, attempt).await {
+            // Re-read each attempt: the peer may have announced a new relay.
+            let stored_relay = self
+                .paired_store
+                .get(endpoint_id)
+                .ok()
+                .flatten()
+                .and_then(|d| d.relay_url);
+            match self
+                .connect_and_recognize(endpoint_id, stored_relay.as_deref(), attempt)
+                .await
+            {
                 Ok(conn) => {
                     backoff_secs = PAIRED_RECONNECT_MIN_SECS;
 
@@ -420,6 +440,8 @@ impl PairedConnectionManager {
             .await
             .context("write recognition")?;
 
+        spawn_relay_hint_announcer(endpoint, conn.clone());
+
         Ok(conn)
     }
 
@@ -505,6 +527,9 @@ impl PairedConnectionManager {
                     {
                         return true;
                     }
+                }
+                ControlMessage::RelayHint { relay_url } => {
+                    store_relay_hint(&self.paired_store, &remote_id, &relay_url);
                 }
                 _other => {
 

@@ -59,6 +59,12 @@ pub enum ControlMessage {
         #[serde(default)]
         os: String,
     },
+    /// A paired device's current home relay, sent on connect and when it
+    /// changes, so the peer can redial without a shared discovery server.
+    /// Older peers fail to parse it and skip the stream.
+    RelayHint {
+        relay_url: String,
+    },
 }
 
 impl ControlMessage {
@@ -75,6 +81,7 @@ impl ControlMessage {
             Self::WhoAreYou => "who-are-you",
             Self::Identity { .. } => "identity",
             Self::PairRequest { .. } => "pair-request",
+            Self::RelayHint { .. } => "relay-hint",
         }
     }
 }
@@ -336,5 +343,29 @@ mod nearby_message_tests {
             ControlMessage::Identity { os, .. } => assert_eq!(os, ""),
             other => panic!("expected Identity, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn relay_hint_uses_a_stable_wire_tag() {
+        let msg = ControlMessage::RelayHint {
+            relay_url: "https://relay.example.com/".to_string(),
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"relay-hint","relay_url":"https://relay.example.com/"}"#
+        );
+        assert_eq!(msg.kind(), "relay-hint");
+        assert!(matches!(
+            serde_json::from_str::<ControlMessage>(&json).unwrap(),
+            ControlMessage::RelayHint { .. }
+        ));
+    }
+
+    /// What an older peer does with a message type it doesn't know: the parse
+    /// fails and its control loop skips the stream.
+    #[test]
+    fn unknown_message_types_fail_to_parse() {
+        assert!(serde_json::from_str::<ControlMessage>(r#"{"type":"from-the-future"}"#).is_err());
     }
 }
