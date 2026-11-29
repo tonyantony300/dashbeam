@@ -55,6 +55,13 @@ export const IS_ANDROID_UPDATE_CHECK_ENABLED =
 	IS_ANDROID && import.meta.env.VITE_ANDROID_UPDATE_CHECK === 'true'
 
 /**
+ * App Store / Play Store builds. Both stores restrict links to outside
+ * payment for tips, so donation links stay hidden there.
+ */
+export const IS_STORE_BUILD =
+	IS_IOS || (IS_ANDROID && !IS_ANDROID_UPDATE_CHECK_ENABLED)
+
+/**
  * Whether this build has an in-app updater at all. Flatpak updates through
  * `flatpak update` and a Play build through Play, so neither has anything to
  * check. The periodic check and every surface that displays it share this, so

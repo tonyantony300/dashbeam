@@ -658,5 +658,17 @@
 			"toggle": "Enregistrer les transferts",
 			"toggleHint": "La désactivation de cette option bloque les nouvelles entrées. Tout ce qui a déjà été enregistré reste jusqu’à ce que vous l’effaciez."
 		}
+	},
+	"supportPrompt": {
+		"title": "Vous aimez DashBeam ?",
+		"transferStats": "Ce transfert a déplacé {{size}} à {{speed}}.",
+		"transferSize": "Ce transfert a déplacé {{size}}.",
+		"body": "DashBeam est gratuit et open source. S'il vous a fait gagner du temps, pensez à le soutenir.",
+		"githubSponsors": "Sponsoriser sur GitHub",
+		"kofi": "Soutenir sur Ko-fi",
+		"buyMeACoffee": "Offrez-moi un café",
+		"survey": "Aidez à façonner DashBeam Pro : sondage d'une minute",
+		"maybeLater": "Plus tard",
+		"dontAskAgain": "Ne plus demander"
 	}
 }

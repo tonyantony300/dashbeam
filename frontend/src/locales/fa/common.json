@@ -464,5 +464,17 @@
 			"disabledNote": "Relayها خاموش هستند. فقط اتصال مستقیم، بنابراین ممکن است انتقال‌ها از طریق فایروال‌ها یا NATهای سخت‌گیرانه ناموفق باشند."
 		}
 	},
-	"comingSoon": "به‌زودی"
+	"comingSoon": "به‌زودی",
+	"supportPrompt": {
+		"title": "از DashBeam راضی هستید؟",
+		"transferStats": "این انتقال {{size}} را با سرعت {{speed}} جابه‌جا کرد.",
+		"transferSize": "این انتقال {{size}} را جابه‌جا کرد.",
+		"body": "DashBeam رایگان و متن‌باز است. اگر در وقتتان صرفه‌جویی کرد، از آن حمایت کنید.",
+		"githubSponsors": "حمایت در GitHub",
+		"kofi": "حمایت در Ko-fi",
+		"buyMeACoffee": "برایم یک قهوه بخرید",
+		"survey": "در شکل‌دادن به DashBeam Pro کمک کنید: نظرسنجی یک‌دقیقه‌ای",
+		"maybeLater": "شاید بعداً",
+		"dontAskAgain": "دیگر نپرس"
+	}
 }

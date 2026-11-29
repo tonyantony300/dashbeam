@@ -464,5 +464,17 @@
 			"disabledNote": "Relay ត្រូវបានបិទ។ មានតែការតភ្ជាប់ផ្ទាល់ ដូច្នេះការផ្ទេរអាចបរាជ័យឆ្លងកាត់ firewall ឬ NAT ដ៏តឹងរ៉ឹង។"
 		}
 	},
-	"comingSoon": "មកដល់ឆាប់ៗនេះ"
+	"comingSoon": "មកដល់ឆាប់ៗនេះ",
+	"supportPrompt": {
+		"title": "ចូលចិត្ត DashBeam ទេ?",
+		"transferStats": "ការផ្ទេរនេះបានផ្ញើ {{size}} ក្នុងល្បឿន {{speed}}។",
+		"transferSize": "ការផ្ទេរនេះបានផ្ញើ {{size}}។",
+		"body": "DashBeam គឺឥតគិតថ្លៃ និងជាកូដចំហ។ ប្រសិនបើវាជួយសន្សំពេលវេលារបស់អ្នក សូមពិចារណាគាំទ្រវា។",
+		"githubSponsors": "ឧបត្ថម្ភលើ GitHub",
+		"kofi": "គាំទ្រលើ Ko-fi",
+		"buyMeACoffee": "ទិញកាហ្វេឲ្យខ្ញុំ",
+		"survey": "ជួយរៀបចំ DashBeam Pro៖ ការស្ទង់មតិ 1 នាទី",
+		"maybeLater": "ពេលក្រោយ",
+		"dontAskAgain": "កុំសួរម្តងទៀត"
+	}
 }

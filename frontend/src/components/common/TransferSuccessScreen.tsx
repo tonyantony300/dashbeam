@@ -1,9 +1,11 @@
 import { CheckCircle, ExternalLinkIcon, XCircle } from 'lucide-react'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { handleExternalLinkClick } from '../../lib/openExternalUrl'
-import { IS_WEB } from '../../lib/platform'
+import { IS_STORE_BUILD, IS_WEB } from '../../lib/platform'
+import { calculateAverageSpeed } from '../../lib/support-prompt'
 import { DONATE_LINK } from '../../lib/version'
 import { formatFileSize } from '../../lib/utils'
+import { useSupportPromptStore } from '../../store/support-prompt-store'
 import type { SuccessScreenProps } from '../../types/transfer'
 import { Button } from '../ui/button'
 import { Spinner } from '../ui/spinner'
@@ -35,15 +37,6 @@ function formatSpeed(bytesPerSecond: number): string {
 	}
 }
 
-function calculateAverageSpeed(
-	fileSizeBytes: number,
-	durationMs: number
-): number {
-	if (durationMs === 0) return 0
-	const durationSeconds = durationMs / 1000
-	return fileSizeBytes / durationSeconds
-}
-
 export function TransferSuccessScreen({
 	metadata,
 	onDone,
@@ -57,6 +50,12 @@ export function TransferSuccessScreen({
 	const [donatePromptBefore, donatePromptAfter = ''] = t(
 		'common:transfer.donatePrompt'
 	).split('{{link}}')
+
+	// Read metadata before onDone clears it.
+	const handleDone = () => {
+		useSupportPromptStore.getState().maybeOpen(metadata)
+		onDone()
+	}
 
 	return (
 		<div className="flex flex-col items-center justify-center space-y-6 ">
@@ -178,17 +177,17 @@ export function TransferSuccessScreen({
 						)}
 						{t('common:transfer.open')}
 					</Button>
-					<Button type="button" className="flex-1" onClick={onDone}>
+					<Button type="button" className="flex-1" onClick={handleDone}>
 						{t('common:transfer.done')}
 					</Button>
 				</div>
 			) : (
-				<Button type="button" className="w-full" onClick={onDone}>
+				<Button type="button" className="w-full" onClick={handleDone}>
 					{t('common:transfer.done')}
 				</Button>
 			)}
 
-			{!wasStopped ? (
+			{!wasStopped && !IS_STORE_BUILD ? (
 				<p className="text-center text-xs sm:text-sm text-muted-foreground">
 					{donatePromptBefore}
 					<a

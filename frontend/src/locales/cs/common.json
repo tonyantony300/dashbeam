@@ -464,5 +464,17 @@
 			"disabledNote": "Relay servery jsou vypnuté. Pouze přímá spojení, takže přenosy mohou přes přísné firewally nebo NAT selhat."
 		}
 	},
-	"comingSoon": "Již brzy"
+	"comingSoon": "Již brzy",
+	"supportPrompt": {
+		"title": "Líbí se vám DashBeam?",
+		"transferStats": "Tento přenos přesunul {{size}} rychlostí {{speed}}.",
+		"transferSize": "Tento přenos přesunul {{size}}.",
+		"body": "DashBeam je zdarma a open source. Pokud vám ušetřil čas, zvažte jeho podporu.",
+		"githubSponsors": "Sponzorovat na GitHubu",
+		"kofi": "Podpořit na Ko-fi",
+		"buyMeACoffee": "Kupte mi kávu",
+		"survey": "Pomozte utvářet DashBeam Pro: vyplňte minutový dotazník",
+		"maybeLater": "Možná později",
+		"dontAskAgain": "Už se neptat"
+	}
 }

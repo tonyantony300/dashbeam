@@ -22,6 +22,7 @@ import {
 } from '@/lib/web-preview-error'
 import { useNearbyStore } from '@/store/nearby-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
+import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { toastManager } from '../components/ui/toast'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import { getDiscoveryConfigArg } from '../lib/discovery'
@@ -378,6 +379,7 @@ export function useSender(): UseSenderReturn {
 
 					await new Promise((resolve) => setTimeout(resolve, 10))
 
+					useSupportPromptStore.getState().recordCompletion()
 					const endTime = Date.now()
 					// Prefer the engine's wire time: the wall clock here also
 					// covers connection setup and the completion debounce.

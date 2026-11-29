@@ -464,5 +464,17 @@
 			"disabledNote": "中繼已停用。僅限直接連線，因此在嚴格的防火牆或 NAT 環境下傳輸可能失敗。"
 		}
 	},
-	"comingSoon": "即將推出"
+	"comingSoon": "即將推出",
+	"supportPrompt": {
+		"title": "喜歡 DashBeam 嗎？",
+		"transferStats": "本次傳輸以 {{speed}} 的速度傳送了 {{size}}。",
+		"transferSize": "本次傳輸傳送了 {{size}}。",
+		"body": "DashBeam 免費且開源。如果它為你節省了時間，歡迎支持。",
+		"githubSponsors": "在 GitHub 上贊助",
+		"kofi": "在 Ko-fi 上支持",
+		"buyMeACoffee": "請我喝杯咖啡",
+		"survey": "協助打造 DashBeam Pro：參與 1 分鐘問卷",
+		"maybeLater": "以後再說",
+		"dontAskAgain": "不再詢問"
+	}
 }

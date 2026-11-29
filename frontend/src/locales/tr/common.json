@@ -464,5 +464,17 @@
 			"disabledNote": "Relay'ler kapalı. Yalnızca doğrudan bağlantılar; bu nedenle katı güvenlik duvarları veya NAT'larda aktarımlar başarısız olabilir."
 		}
 	},
-	"comingSoon": "Çok yakında"
+	"comingSoon": "Çok yakında",
+	"supportPrompt": {
+		"title": "DashBeam'i beğendiniz mi?",
+		"transferStats": "Bu aktarım {{size}} veriyi {{speed}} hızla taşıdı.",
+		"transferSize": "Bu aktarım {{size}} veriyi taşıdı.",
+		"body": "DashBeam ücretsiz ve açık kaynaklıdır. Size zaman kazandırdıysa desteklemeyi düşünün.",
+		"githubSponsors": "GitHub'da sponsor ol",
+		"kofi": "Ko-fi'de destekle",
+		"buyMeACoffee": "Bana bir kahve ısmarla",
+		"survey": "DashBeam Pro'yu şekillendirmeye yardım edin: 1 dakikalık anket",
+		"maybeLater": "Belki sonra",
+		"dontAskAgain": "Bir daha sorma"
+	}
 }
