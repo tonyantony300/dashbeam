@@ -99,3 +99,7 @@ windows = { version = "0.58", features = [
 core-foundation = "0.10"
 core-graphics = "0.24"
 objc = "0.2"
+
+# Patched copy; see engine/vendor/swarm-discovery/Cargo.toml.
+[patch.crates-io]
+swarm-discovery = { path = "../engine/vendor/swarm-discovery" }
