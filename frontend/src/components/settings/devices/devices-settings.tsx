@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useId } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Copy, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { usePairing } from '../../../hooks/usePairing'
@@ -45,13 +45,25 @@ function PairJoinModal({
 	const formId = useId()
 	const { t } = useTranslation()
 	const [code, setCode] = useState('')
+	// Bumped on dismiss so a join that settles later can't close (or clear) a
+	// dialog the user has since reopened.
+	const dismissals = useRef(0)
+
+	const dismiss = () => {
+		dismissals.current += 1
+		setCode('')
+		onClose()
+	}
 
 	const handleJoin = async () => {
-		if (!code.trim()) return
+		if (isLoading || !code.trim()) return
+		const startedAt = dismissals.current
 		try {
 			await onJoin(code)
-			setCode('')
-			onClose()
+			if (dismissals.current === startedAt) {
+				setCode('')
+				onClose()
+			}
 			toastManager.add({
 				title: t('common:settings.devices.devicePaired'),
 				type: 'success',
@@ -69,10 +81,7 @@ function PairJoinModal({
 		<AlertDialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!next) {
-					setCode('')
-					onClose()
-				}
+				if (!next) dismiss()
 			}}
 		>
 			<AlertDialogContent>
@@ -83,7 +92,7 @@ function PairJoinModal({
 						event.preventDefault()
 						void handleJoin()
 					}}
-					onReset={onClose}
+					onReset={dismiss}
 				/>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
@@ -102,6 +111,7 @@ function PairJoinModal({
 						}
 						placeholder={t('common:settings.devices.codePlaceholder')}
 						className="font-mono text-xs"
+						autoComplete="off"
 					/>
 				</div>
 				<AlertDialogFooter>
