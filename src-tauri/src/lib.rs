@@ -151,6 +151,7 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_native_utils::init())
         .manage(Arc::new(tokio::sync::Mutex::new(app_state_initial())))
+        .manage(SizeWalks::default())
         .invoke_handler(tauri::generate_handler![
             start_sharing,
             send_items,
@@ -168,6 +169,7 @@ pub fn run() {
             get_paths_mime_types,
             get_transport_status,
             get_file_size,
+            cancel_file_size,
             #[cfg(desktop)]
             focus_main_window,
             #[cfg(desktop)]

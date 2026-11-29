@@ -30,7 +30,7 @@ export interface SenderStore {
 	setTicket: (ticket: string | null) => void
 	setSelectedPaths: (paths: string[]) => void
 	addSelectedPaths: (paths: string[]) => void
-	removeSelectedPath: (path: string) => void
+	removeSelectedPaths: (paths: string[]) => void
 	setSelectedPath: (path: string | null) => void
 	setPathType: (type: 'file' | 'directory' | null) => void
 	setThumbnailUrl: (url: string | null) => void
@@ -93,9 +93,12 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 				selectedPath: selectedPaths[0] ?? null,
 			}
 		}),
-	removeSelectedPath: (path) =>
+	removeSelectedPaths: (paths) =>
 		set((state) => {
-			const selectedPaths = state.selectedPaths.filter((item) => item !== path)
+			const removed = new Set(paths)
+			const selectedPaths = state.selectedPaths.filter(
+				(item) => !removed.has(item)
+			)
 			return {
 				selectedPaths,
 				selectedPath: selectedPaths[0] ?? null,
