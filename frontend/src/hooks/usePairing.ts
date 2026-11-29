@@ -176,7 +176,11 @@ export function usePairing() {
 
 	const join = useCallback(
 		async (ticket: string) => {
-			if (!IS_PAIRING_CAPABLE || !isNodeReady) return
+			// Throw rather than resolve, so callers don't report a pairing that
+			// was never attempted.
+			if (!IS_PAIRING_CAPABLE || !isNodeReady) {
+				throw new Error('Pairing node is not ready')
+			}
 			setIsJoining(true)
 			try {
 				await joinPairing(ticket.trim())

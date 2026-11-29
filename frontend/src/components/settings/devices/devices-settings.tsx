@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Copy, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { usePairing } from '../../../hooks/usePairing'
@@ -42,15 +42,28 @@ function PairJoinModal({
 	onClose: () => void
 	onJoin: (ticket: string) => Promise<void>
 }) {
+	const formId = useId()
 	const { t } = useTranslation()
 	const [code, setCode] = useState('')
+	// Bumped on dismiss so a join that settles later can't close (or clear) a
+	// dialog the user has since reopened.
+	const dismissals = useRef(0)
+
+	const dismiss = () => {
+		dismissals.current += 1
+		setCode('')
+		onClose()
+	}
 
 	const handleJoin = async () => {
-		if (!code.trim()) return
+		if (isLoading || !code.trim()) return
+		const startedAt = dismissals.current
 		try {
 			await onJoin(code)
-			setCode('')
-			onClose()
+			if (dismissals.current === startedAt) {
+				setCode('')
+				onClose()
+			}
 			toastManager.add({
 				title: t('common:settings.devices.devicePaired'),
 				type: 'success',
@@ -68,13 +81,19 @@ function PairJoinModal({
 		<AlertDialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!next) {
-					setCode('')
-					onClose()
-				}
+				if (!next) dismiss()
 			}}
 		>
 			<AlertDialogContent>
+				<form
+					hidden
+					id={formId}
+					onSubmit={(event) => {
+						event.preventDefault()
+						void handleJoin()
+					}}
+					onReset={dismiss}
+				/>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
 						{t('common:settings.devices.enterCode')}
@@ -86,21 +105,23 @@ function PairJoinModal({
 				<div className="px-6 pb-6">
 					<Input
 						value={code}
+						form={formId}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
 							setCode(event.target.value)
 						}
 						placeholder={t('common:settings.devices.codePlaceholder')}
 						className="font-mono text-xs"
+						autoComplete="off"
 					/>
 				</div>
 				<AlertDialogFooter>
-					<Button type="button" variant="outline" onClick={onClose}>
+					<Button type="reset" form={formId} variant="outline">
 						{t('common:cancel')}
 					</Button>
 					<Button
-						type="button"
+						type="submit"
+						form={formId}
 						disabled={isLoading || !code.trim()}
-						onClick={handleJoin}
 					>
 						{isLoading ? (
 							<>
