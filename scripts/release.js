@@ -61,7 +61,7 @@ if (
 rootPackageJson.version = newVersion
 fs.writeFileSync(
 	rootPackageJsonPath,
-	`${JSON.stringify(rootPackageJson, null, 2)}\n`
+	`${JSON.stringify(rootPackageJson, null, '\t')}\n`
 )
 
 try {
