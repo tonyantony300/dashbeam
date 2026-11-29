@@ -28,6 +28,10 @@
 
 </div>
 
+> [!TIP]
+> **DashBeam Pro is coming.** Help decide what gets built: **[take the 1-minute survey →](https://tally.so/r/jePqO6)**
+
+
 A free and open-source file transfer tool that harnesses the power of cutting-edge peer-to-peer networking, letting you transfer files directly without storing them on cloud servers.
 
 Why rely on WeTransfer, Dropbox, or Google Drive when you can reliably and easily transfer files directly, end-to-end encrypted and without revealing any personal information?
@@ -64,6 +68,13 @@ Why rely on WeTransfer, Dropbox, or Google Drive when you can reliably and easil
 - **Lightweight & free** - Small installs; open source, no limits
 
 <a href="https://github.com/sponsors/tonyantony300"><img src="https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=#EA4AAA" alt="Sponsor" height="64"></a>&nbsp;<a href="https://buymeacoffee.com/tny_antny"><img src="https://img.shields.io/badge/Buy%20Me%20Coffee-FF5A5F?style=for-the-badge&logo=coffee&logoColor=FFFFFF" alt="Buy Me Coffee" height="64"></a>&nbsp;<a href="https://ko-fi.com/tonyantony"><img src="https://img.shields.io/badge/Ko--fi-29ABE0?style=for-the-badge&logo=ko-fi&logoColor=FFFFFF" alt="Ko-fi" height="64"></a>
+
+
+## DashBeam Pro (coming soon)
+
+DashBeam stays free and open source. We're exploring optional paid features that need servers to run, like sharing by email or a 6-digit code, offline delivery, expiring share links, dedicated relays and teams.
+
+**[Tell us what you'd pay for →](https://tally.so/r/jePqO6)** (1-minute survey)
 
 
 ## Real-world stats
