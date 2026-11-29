@@ -333,8 +333,9 @@ impl ControlProtocol {
                 }
                 ControlMessage::WhoAreYou
                 | ControlMessage::Identity { .. }
-                | ControlMessage::PairRequest { .. } => {
-                    // Discovery / pair-request messages; ignore on pairing-host sessions
+                | ControlMessage::PairRequest { .. }
+                | ControlMessage::RelayHint { .. } => {
+                    // Discovery / pair-request / relay-hint messages; ignore on pairing-host sessions
                 }
             }
 
@@ -518,6 +519,7 @@ impl ControlProtocol {
                     .paired_connections
                     .register_inbound(&endpoint_id, conn.clone())
                     .await;
+                self.ctx.paired_connections.announce_home_relay(conn.clone());
                 registered = true;
             }
 
@@ -673,6 +675,15 @@ impl ControlProtocol {
                         }
                     }
                     return true;
+                }
+            }
+            ControlMessage::RelayHint { relay_url } => {
+                if peer_is_paired {
+                    crate::pairing_util::store_relay_hint(
+                        &self.ctx.paired_store,
+                        &remote.to_string(),
+                        &relay_url,
+                    );
                 }
             }
             _other => {
@@ -1791,6 +1802,33 @@ impl NodeService {
             .insert(EndpointId::from_str(endpoint_id)?);
         self.paired_connections.refresh().await;
         Ok(())
+    }
+
+    /// Test-only: seed the relay hint stored for a paired device.
+    #[doc(hidden)]
+    pub fn set_paired_relay_for_tests(&self, endpoint_id: &str, relay_url: &str) -> anyhow::Result<()> {
+        self.paired_store.set_relay_url(endpoint_id, relay_url)?;
+        Ok(())
+    }
+
+    /// Test-only: send a control frame of a type the peer can't parse over
+    /// the live session, as a newer app version would. Returns that session.
+    #[doc(hidden)]
+    pub async fn send_unknown_control_message_for_tests(
+        &self,
+        endpoint_id: &str,
+    ) -> anyhow::Result<Connection> {
+        let conn = self
+            .paired_connections
+            .live_session(endpoint_id)
+            .await
+            .context("no live session")?;
+        let (mut send, _recv) = conn.open_bi().await?;
+        let body = br#"{"type":"from-the-future","x":1}"#;
+        send.write_all(&(body.len() as u32).to_be_bytes()).await?;
+        send.write_all(body).await?;
+        send.finish()?;
+        Ok(conn)
     }
 
     /// Test-only: dial + probe a peer, returning the open connection so a test

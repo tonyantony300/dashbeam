@@ -246,3 +246,54 @@ async fn missed_forget_still_marks_unpaired_remotely() {
     joiner_down.expect("shutdown joiner");
     host_down.expect("shutdown host");
 }
+
+fn stored_relay(node: &NodeService, endpoint_id: &str) -> Option<String> {
+    node.list_paired()
+        .expect("list_paired")
+        .into_iter()
+        .find(|d| d.endpoint_id.eq_ignore_ascii_case(endpoint_id))
+        .and_then(|d| d.relay_url)
+}
+
+/// Paired devices tell each other their home relay over the control link, so
+/// a redial doesn't depend on both sides using the same discovery server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn paired_devices_learn_each_others_home_relay() {
+    assert!(
+        std::env::var_os("IROH_SECRET").is_none(),
+        "IROH_SECRET overrides the seeded per-node identities; unset it first"
+    );
+    let a_dir = tempfile::tempdir().expect("a dir");
+    let b_dir = tempfile::tempdir().expect("b dir");
+    let a_id = seed_identity(a_dir.path());
+    let b_id = seed_identity(b_dir.path());
+
+    let (a, b) = tokio::join!(
+        start_node(a_dir.path(), MockEventEmitter::new()),
+        start_node(b_dir.path(), MockEventEmitter::new())
+    );
+
+    // Test records are seeded with no relay hint.
+    a.remember_paired_device_for_tests(&b_id)
+        .await
+        .expect("a remembers b");
+    b.remember_paired_device_for_tests(&a_id)
+        .await
+        .expect("b remembers a");
+
+    wait_until("a to learn b's home relay", JOIN_DEADLINE, || {
+        stored_relay(&a, &b_id).is_some()
+    })
+    .await;
+    wait_until("b to learn a's home relay", JOIN_DEADLINE, || {
+        stored_relay(&b, &a_id).is_some()
+    })
+    .await;
+
+    for url in [stored_relay(&a, &b_id), stored_relay(&b, &a_id)] {
+        let url = url.expect("relay hint");
+        assert!(url.starts_with("https://"), "unexpected relay hint {url}");
+    }
+
+    let _ = tokio::join!(a.shutdown(), b.shutdown());
+}
