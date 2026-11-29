@@ -5,6 +5,7 @@ import {
 	getFileCategory,
 	getPathBaseName,
 	groupByCategory,
+	measureInBatches,
 	mergeRestoredPaths,
 	pickPreviewPaths,
 	totalSize,
@@ -103,6 +104,32 @@ describe('filterAndSortPaths', () => {
 			'/x/img2.jpg',
 		])
 		assert.equal(paths[0], '/x/img10.jpg')
+	})
+})
+
+describe('measureInBatches', () => {
+	it('skips removed paths and drops outdated results', async () => {
+		const wanted = new Set(['a', 'b', 'c', 'd'])
+		const measured: string[] = []
+		const saved: [string, number | null][] = []
+		await measureInBatches(
+			['a', 'b', 'c', 'd'],
+			2,
+			(path) => wanted.has(path),
+			async (path) => {
+				measured.push(path)
+				// `b` and `c` are removed while the first batch is running.
+				wanted.delete('b')
+				wanted.delete('c')
+				return 1
+			},
+			(results) => saved.push(...results)
+		)
+		assert.deepEqual(measured, ['a', 'b', 'd'])
+		assert.deepEqual(saved, [
+			['a', 1],
+			['d', 1],
+		])
 	})
 })
 

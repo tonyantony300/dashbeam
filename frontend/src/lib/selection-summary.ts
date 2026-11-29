@@ -144,6 +144,32 @@ export function filterAndSortPaths(
 	return matches
 }
 
+/**
+ * Measures `paths` in batches. `isCurrent` is asked before and after each batch,
+ * so a removed path is not measured and an outdated result is not saved.
+ */
+export async function measureInBatches(
+	paths: string[],
+	batchSize: number,
+	isCurrent: (path: string) => boolean,
+	measure: (path: string) => Promise<number | null>,
+	save: (results: [string, number | null][]) => void
+): Promise<void> {
+	for (let start = 0; start < paths.length; start += batchSize) {
+		const batch = paths.slice(start, start + batchSize).filter(isCurrent)
+		const results = await Promise.all(
+			batch.map(
+				async (path): Promise<[string, number | null]> => [
+					path,
+					await measure(path),
+				]
+			)
+		)
+		const current = results.filter(([path]) => isCurrent(path))
+		if (current.length) save(current)
+	}
+}
+
 /** Puts an earlier selection back in order, keeping anything added since. */
 export function mergeRestoredPaths(
 	restored: string[],

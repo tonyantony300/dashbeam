@@ -1,5 +1,5 @@
 import { ChevronRight, FilePlus, FolderPlus, Plus } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useSelectionDetails } from '@/hooks/useSelectionDetails'
 import { getPreviewFileIcon } from '@/lib/fileIcons'
 import {
@@ -48,6 +48,8 @@ export function SelectionSummary({
 		expanded: false,
 	})
 
+	const addMoreRef = useRef<HTMLButtonElement>(null)
+
 	const isSingle = paths.length === 1
 	const firstName = getPathBaseName(paths[0] ?? '')
 	const total = totalSize(paths, sizes)
@@ -69,6 +71,7 @@ export function SelectionSummary({
 						disabled={disabled}
 						render={
 							<Button
+								ref={addMoreRef}
 								type="button"
 								variant="ghost"
 								size="sm"
@@ -186,6 +189,8 @@ export function SelectionSummary({
 
 			<SelectionReviewDialog
 				open={review.open}
+				// One file has no Review files button to return to.
+				finalFocus={isSingle ? addMoreRef : undefined}
 				grouped={review.grouped}
 				defaultExpanded={review.expanded}
 				onOpenChange={(open) => {

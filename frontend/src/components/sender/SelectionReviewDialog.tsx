@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import {
 	type ChangeEvent,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useRef,
@@ -46,6 +47,8 @@ import { UndoNotice } from './UndoNotice'
 interface SelectionReviewDialogProps {
 	open: boolean
 	onOpenChange: (open: boolean) => void
+	/** Set when the control that opened the dialog is gone. */
+	finalFocus?: RefObject<HTMLButtonElement | null>
 	/** Show one collapsible group per file type instead of a flat list. */
 	grouped: boolean
 	defaultExpanded: boolean
@@ -60,6 +63,7 @@ interface SelectionReviewDialogProps {
 export function SelectionReviewDialog({
 	open,
 	onOpenChange,
+	finalFocus,
 	grouped,
 	defaultExpanded,
 	paths,
@@ -139,7 +143,10 @@ export function SelectionReviewDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogPopup className="h-[min(36rem,calc(100dvh-2rem))] max-sm:h-[calc(100dvh-3rem)]">
+			<DialogPopup
+				finalFocus={finalFocus}
+				className="h-[min(36rem,calc(100dvh-2rem))] max-sm:h-[calc(100dvh-3rem)]"
+			>
 				<DialogHeader>
 					<DialogTitle>{t('common:sender.reviewFiles')}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>

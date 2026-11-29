@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@/lib/platform-api'
-import type { PathSizes } from '@/lib/selection-summary'
+import { measureInBatches, type PathSizes } from '@/lib/selection-summary'
 
 const SIZE_BATCH = 32
 
@@ -8,7 +8,9 @@ const SIZE_BATCH = 32
 export function useSelectionDetails(paths: string[]) {
 	const [mimeTypes, setMimeTypes] = useState<Record<string, string>>({})
 	const [sizes, setSizes] = useState<PathSizes>({})
-	const measured = useRef(new Set<string>())
+	// Which effect run is measuring each selected path.
+	const measured = useRef(new Map<string, number>())
+	const runs = useRef(0)
 
 	useEffect(() => {
 		if (!paths.length) {
@@ -40,35 +42,37 @@ export function useSelectionDetails(paths: string[]) {
 		}
 	}, [paths])
 
+	// Closing the summary abandons the lookups that have not started.
+	useEffect(() => () => measured.current.clear(), [])
+
 	useEffect(() => {
 		// Forget removed paths so that adding one again measures it again.
 		const selected = new Set(paths)
-		for (const path of measured.current) {
+		for (const path of measured.current.keys()) {
 			if (!selected.has(path)) measured.current.delete(path)
 		}
 
+		const run = ++runs.current
 		const pending = paths.filter((path) => !measured.current.has(path))
-		for (const path of pending) measured.current.add(path)
+		for (const path of pending) measured.current.set(path, run)
 
-		void (async () => {
-			for (let start = 0; start < pending.length; start += SIZE_BATCH) {
-				const batch = pending.slice(start, start + SIZE_BATCH)
-				const results = await Promise.all(
-					batch.map(async (path) => {
-						try {
-							const size = await invoke<number>('get_file_size', { path })
-							return [path, size] as const
-						} catch {
-							return [path, null] as const
-						}
-					})
-				)
+		void measureInBatches(
+			pending,
+			SIZE_BATCH,
+			(path) => measured.current.get(path) === run,
+			async (path) => {
+				try {
+					return await invoke<number>('get_file_size', { path })
+				} catch {
+					return null
+				}
+			},
+			(results) =>
 				setSizes((previous) => ({
 					...previous,
 					...Object.fromEntries(results),
 				}))
-			}
-		})()
+		)
 	}, [paths])
 
 	return { mimeTypes, sizes }
