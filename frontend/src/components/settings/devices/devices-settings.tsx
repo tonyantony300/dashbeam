@@ -41,8 +41,8 @@ function PairJoinModal({
 	isLoading: boolean
 	onClose: () => void
 	onJoin: (ticket: string) => Promise<void>
-  }) {
-  const formId = useId()
+}) {
+	const formId = useId()
 	const { t } = useTranslation()
 	const [code, setCode] = useState('')
 
@@ -75,13 +75,16 @@ function PairJoinModal({
 				}
 			}}
 		>
-      <AlertDialogContent>
-        <form
-          hidden
-          id={formId}
-          onSubmit={e => e.preventDefault(), handleJoin()}
-          onReset={onClose}
-        ></form>
+			<AlertDialogContent>
+				<form
+					hidden
+					id={formId}
+					onSubmit={(event) => {
+						event.preventDefault()
+						void handleJoin()
+					}}
+					onReset={onClose}
+				/>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
 						{t('common:settings.devices.enterCode')}
@@ -92,7 +95,7 @@ function PairJoinModal({
 				</AlertDialogHeader>
 				<div className="px-6 pb-6">
 					<Input
-            value={code}
+						value={code}
 						form={formId}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
 							setCode(event.target.value)
@@ -106,7 +109,7 @@ function PairJoinModal({
 						{t('common:cancel')}
 					</Button>
 					<Button
-            type="submit"
+						type="submit"
 						form={formId}
 						disabled={isLoading || !code.trim()}
 					>
