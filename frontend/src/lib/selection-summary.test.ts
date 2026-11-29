@@ -8,6 +8,7 @@ import {
 	measureInBatches,
 	mergeRestoredPaths,
 	pickPreviewPaths,
+	takeRows,
 	totalSize,
 } from './selection-summary.js'
 
@@ -130,6 +131,19 @@ describe('measureInBatches', () => {
 			['a', 1],
 			['d', 1],
 		])
+	})
+})
+
+describe('takeRows', () => {
+	it('fills lists in order up to the limit', () => {
+		assert.deepEqual(takeRows([['a', 'b'], [], ['c', 'd']], 3), {
+			shown: [['a', 'b'], [], ['c']],
+			hasMore: true,
+		})
+		assert.deepEqual(takeRows([['a'], ['b']], 2), {
+			shown: [['a'], ['b']],
+			hasMore: false,
+		})
 	})
 })
 

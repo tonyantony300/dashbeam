@@ -145,6 +145,25 @@ export function filterAndSortPaths(
 }
 
 /**
+ * Caps how many rows are drawn: takes up to `limit` rows across `lists`, in
+ * order. `hasMore` is true when some rows were left out.
+ */
+export function takeRows(
+	lists: string[][],
+	limit: number
+): { shown: string[][]; hasMore: boolean } {
+	let left = limit
+	let hasMore = false
+	const shown = lists.map((list) => {
+		const rows = list.slice(0, left)
+		left -= rows.length
+		if (rows.length < list.length) hasMore = true
+		return rows
+	})
+	return { shown, hasMore }
+}
+
+/**
  * Measures `paths` in batches. `isCurrent` is asked before and after each batch,
  * so a removed path is not measured and an outdated result is not saved.
  */

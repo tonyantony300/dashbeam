@@ -13,9 +13,10 @@ use engine::{
     SendOptions, StagedStores, TransferDirection, TransferHistoryStore, TransferPathType,
     TransferPeer, TransferRecord, TransferStatus,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
@@ -158,18 +159,68 @@ impl EventEmitter for TauriEventEmitter {
     }
 }
 
-/// Get file or directory size
+/// Cancel flags for in-flight `get_file_size` calls, keyed by the caller's id.
+#[derive(Default)]
+pub struct SizeWalks(std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>);
+
+/// Folder walks allowed at once, so a large selection does not thrash the disk.
+static DIR_WALKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+const SIZE_WALK_CANCELLED: &str = "cancelled";
+
+/// Get file or directory size. A `cancel_id` lets `cancel_file_size` stop the walk.
 #[tauri::command]
-pub async fn get_file_size(path: String) -> Result<u64, String> {
+pub async fn get_file_size(
+    path: String,
+    cancel_id: Option<String>,
+    walks: State<'_, SizeWalks>,
+) -> Result<u64, String> {
     let path = PathBuf::from(path);
 
     if !path.exists() {
         return Err("Path does not exist".to_string());
     }
 
-    tokio::task::spawn_blocking(move || get_total_size(&path))
+    let cancelled = Arc::new(AtomicBool::new(false));
+    if let Some(id) = &cancel_id {
+        let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+        walks.insert(id.clone(), cancelled.clone());
+    }
+
+    let result = measure_size(path, cancelled).await;
+
+    if let Some(id) = &cancel_id {
+        let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+        walks.remove(id);
+    }
+    result
+}
+
+async fn measure_size(path: PathBuf, cancelled: Arc<AtomicBool>) -> Result<u64, String> {
+    // Only folders queue: a single file is one metadata call.
+    let _permit = if path.is_dir() {
+        Some(DIR_WALKS.acquire().await.map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(SIZE_WALK_CANCELLED.to_string());
+    }
+
+    tokio::task::spawn_blocking(move || walk_total_size(&path, &cancelled))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Stop the `get_file_size` calls started with these ids.
+#[tauri::command]
+pub fn cancel_file_size(ids: Vec<String>, walks: State<'_, SizeWalks>) {
+    let walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+    for id in ids {
+        if let Some(cancelled) = walks.get(&id) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 #[tauri::command]
@@ -1267,6 +1318,10 @@ pub async fn check_android_update(
 
 /// Helper function to calculate total size of a file or directory
 fn get_total_size(path: &Path) -> Result<u64, String> {
+    walk_total_size(path, &AtomicBool::new(false))
+}
+
+fn walk_total_size(path: &Path, cancelled: &AtomicBool) -> Result<u64, String> {
     if path.is_file() {
         return std::fs::metadata(path)
             .map(|m| m.len())
@@ -1276,6 +1331,9 @@ fn get_total_size(path: &Path) -> Result<u64, String> {
     if path.is_dir() {
         let mut total_size = 0u64;
         for entry in walkdir::WalkDir::new(path) {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(SIZE_WALK_CANCELLED.to_string());
+            }
             let entry = entry.map_err(|e| format!("Failed to traverse {}: {e}", path.display()))?;
             if entry.file_type().is_file() {
                 let metadata = entry.metadata().map_err(|e| {
@@ -2062,6 +2120,23 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn size_walk_sums_files_and_stops_when_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("a.bin"), [0u8; 10]).unwrap();
+        std::fs::write(dir.path().join("sub/b.bin"), [0u8; 5]).unwrap();
+
+        let running = AtomicBool::new(false);
+        assert_eq!(walk_total_size(dir.path(), &running), Ok(15));
+
+        let cancelled = AtomicBool::new(true);
+        assert_eq!(
+            walk_total_size(dir.path(), &cancelled),
+            Err(SIZE_WALK_CANCELLED.to_string())
+        );
+    }
 
     fn unique_temp_file(name_prefix: &str) -> PathBuf {
         let ts = SystemTime::now()

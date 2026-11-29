@@ -223,6 +223,9 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 			}
 			return 0 as T
 		}
+		// Web sizes are read from memory, so there is no walk to stop.
+		case 'cancel_file_size':
+			return undefined as T
 		case 'get_sharing_status':
 			return getWebSharingTicket() as T
 		case 'get_node_status':

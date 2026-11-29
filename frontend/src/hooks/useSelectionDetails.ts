@@ -4,6 +4,17 @@ import { measureInBatches, type PathSizes } from '@/lib/selection-summary'
 
 const SIZE_BATCH = 32
 
+// Sizes of the current selection, kept so that sharing does not measure again.
+const measuredSizes = new Map<string, number>()
+
+export const getMeasuredSize = (path: string) => measuredSizes.get(path)
+
+const lookupId = (run: number, path: string) => `${run}:${path}`
+
+const cancelLookups = (ids: string[]) => {
+	if (ids.length) void invoke('cancel_file_size', { ids }).catch(() => {})
+}
+
 /** MIME type and size of every selected path. Folder sizes include contents. */
 export function useSelectionDetails(paths: string[]) {
 	const [mimeTypes, setMimeTypes] = useState<Record<string, string>>({})
@@ -11,6 +22,8 @@ export function useSelectionDetails(paths: string[]) {
 	// Which effect run is measuring each selected path.
 	const measured = useRef(new Map<string, number>())
 	const runs = useRef(0)
+	// Ids of the size lookups that have not returned yet.
+	const inFlight = useRef(new Set<string>())
 
 	useEffect(() => {
 		if (!paths.length) {
@@ -42,36 +55,61 @@ export function useSelectionDetails(paths: string[]) {
 		}
 	}, [paths])
 
-	// Closing the summary abandons the lookups that have not started.
-	useEffect(() => () => measured.current.clear(), [])
+	// Closing the summary abandons its lookups, including folder walks under way.
+	useEffect(
+		() => () => {
+			measured.current.clear()
+			cancelLookups([...inFlight.current])
+		},
+		[]
+	)
 
 	useEffect(() => {
 		// Forget removed paths so that adding one again measures it again.
 		const selected = new Set(paths)
-		for (const path of measured.current.keys()) {
-			if (!selected.has(path)) measured.current.delete(path)
+		const dropped: string[] = []
+		for (const [path, run] of measured.current) {
+			if (selected.has(path)) continue
+			measured.current.delete(path)
+			const id = lookupId(run, path)
+			if (inFlight.current.has(id)) dropped.push(id)
+		}
+		cancelLookups(dropped)
+		for (const path of measuredSizes.keys()) {
+			if (!selected.has(path)) measuredSizes.delete(path)
 		}
 
 		const run = ++runs.current
 		const pending = paths.filter((path) => !measured.current.has(path))
-		for (const path of pending) measured.current.set(path, run)
+		for (const path of pending) {
+			measured.current.set(path, run)
+			measuredSizes.delete(path)
+		}
 
 		void measureInBatches(
 			pending,
 			SIZE_BATCH,
 			(path) => measured.current.get(path) === run,
 			async (path) => {
+				const cancelId = lookupId(run, path)
+				inFlight.current.add(cancelId)
 				try {
-					return await invoke<number>('get_file_size', { path })
+					return await invoke<number>('get_file_size', { path, cancelId })
 				} catch {
 					return null
+				} finally {
+					inFlight.current.delete(cancelId)
 				}
 			},
-			(results) =>
+			(results) => {
+				for (const [path, size] of results) {
+					if (size !== null) measuredSizes.set(path, size)
+				}
 				setSizes((previous) => ({
 					...previous,
 					...Object.fromEntries(results),
 				}))
+			}
 		)
 	}, [paths])
 

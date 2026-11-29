@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNodeCapability } from '@/hooks/useNodeCapability'
+import { getMeasuredSize } from '@/hooks/useSelectionDetails'
 import {
 	applyPresencePatch,
 	usePairedDeviceEvents,
@@ -811,8 +812,11 @@ export function useSender(): UseSenderReturn {
 		if (transferMetadata?.fileSize) return transferMetadata.fileSize
 		try {
 			const sizes = await Promise.all(
-				selectedPaths.map((path) =>
-					invoke<number>('get_file_size', { path }).catch(() => 0)
+				selectedPaths.map(
+					(path) =>
+						// The selection summary has usually measured it already.
+						getMeasuredSize(path) ??
+						invoke<number>('get_file_size', { path }).catch(() => 0)
 				)
 			)
 			return sizes.reduce((sum, size) => sum + size, 0)
