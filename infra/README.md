@@ -40,6 +40,26 @@ For a private setup, configure the **same** relay and/or discovery settings on
 **both** the sending and receiving devices - a publisher and a resolver must
 agree on where records live, and both peers must be able to reach the relay.
 
+### Paired devices
+
+Your relay and discovery settings also apply to paired devices (presence and
+in-app invites), not only to ticket transfers.
+
+Paired devices tell each other their current relay whenever they connect, so a
+pair keeps working when the two devices use different relay or discovery
+settings. Both devices need a DashBeam version newer than 0.7.2. This does not
+cover:
+
+- **A relay that requires an auth token** - the other device needs the token too.
+- **Both devices changing settings while apart** - neither knows where the other
+  moved. Bring them onto the same network once, or send an invite by ticket.
+- **Devices that have not connected since updating** - they have not exchanged
+  relays yet. Same remedy, needed once.
+
+If your relay's **Fallback policy** is **Stay on custom relays** and the relay is
+down, paired devices on other networks show "Connecting…" until it is back.
+Choose **Use public relays if needed** if you prefer reachability over privacy.
+
 > Custom relay and discovery are available on the native apps (desktop /
 > mobile). The web build always uses the default public infrastructure.
 
