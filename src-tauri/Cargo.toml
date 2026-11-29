@@ -75,6 +75,8 @@ ashpd = { version = "0.11", optional = true, default-features = false, features 
 gstreamer = { version = "0.23", optional = true }
 gstreamer-app = { version = "0.23", optional = true }
 gstreamer-video = { version = "0.23", optional = true }
+# Same version libappindicator-sys uses; probes for the tray library up front.
+libloading = "0.7"
 
 # Already pulled by tauri-plugin-notification; direct dep so we can set
 # timeout (the plugin does not expose it).

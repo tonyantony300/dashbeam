@@ -1455,6 +1455,7 @@ dependencies = [
  "image",
  "iroh",
  "iroh-blobs",
+ "libloading",
  "mime_guess",
  "n0-watcher",
  "notify-rust",
