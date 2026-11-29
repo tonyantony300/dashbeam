@@ -3,6 +3,7 @@
 Find the symptom that matches what you're seeing. Each section lists the most common
 causes first.
 
+- [The .rpm won't install](#the-rpm-wont-install)
 - [The app won't open](#the-app-wont-open)
 - [The window is blank or white](#the-window-is-blank-or-white)
 - [I can't connect to the other device](#i-cant-connect-to-the-other-device)
@@ -16,6 +17,25 @@ causes first.
 
 Still stuck? Open an [issue](https://github.com/tonyantony300/dashbeam/issues/new/choose)
 or ask in [Discord](https://discord.gg/xwb7z22Eve).
+
+---
+
+## The .rpm won't install
+
+`rpm` or your software centre reports `does not verify: no signature` or `NOKEY`.
+
+**Import the DashBeam signing key first.** Fedora 45 and later refuse packages signed
+by a key that isn't in the rpm keyring. Import it once, then install:
+
+```bash
+sudo rpm --import https://github.com/tonyantony300/dashbeam/releases/latest/download/RPM-GPG-KEY-dashbeam
+sudo dnf install ./DashBeam-*.rpm
+```
+
+**`no signature` means the package is unsigned.** DashBeam 0.7.2 and earlier shipped
+unsigned RPMs. Install a newer release. If you must install an old one, run
+`sudo rpm -i --nosignature DashBeam-*.rpm`, and only on a file you downloaded from the
+[releases page](https://github.com/tonyantony300/dashbeam/releases).
 
 ---
 
@@ -117,13 +137,14 @@ The ticket was shared but the transfer never starts, or the receiver sits waitin
 device, and there's no copy on a server. If the sender closes DashBeam, sleeps their
 machine, or loses network, the transfer can't proceed.
 
-**Both sides need the same relay configuration.** Open **Settings → Network → Relay
+**Check the relay configuration on both sides.** Open **Settings → Infra → Relay
 servers** on both devices and press **Test connection**. Things to check:
 
 - If the mode is **Disabled**, connections only work on your local network and will fail
   across the internet.
-- If either side uses **Custom self-hosted** relays, both sides generally need the same
-  relay URLs configured. A mismatch shows up as a connection that never establishes.
+- If either side uses **Custom self-hosted** relays, the other side must be able to reach
+  them. An open relay works with any settings on the other device; a relay with an auth
+  token needs the same URL and token on both.
 - If a custom relay requires an auth token, it must match `access.shared_token` on the
   server.
 
@@ -140,7 +161,7 @@ the quickest way to confirm this is the cause.
 
 **Speed depends on both devices' connections**, and on whether a direct connection could
 be established. When NAT traversal fails, traffic falls back to an encrypted relay, which
-is noticeably slower. **Settings → Network → Relay servers → Test connection** shows
+is noticeably slower. **Settings → Infra → Relay servers → Test connection** shows
 whether your relay is reachable and its latency.
 
 **The web version is always relayed** and has limited throughput by design. For large
@@ -167,8 +188,12 @@ Connecting, Unpaired, or Re-pair required.
 - **Offline on both sides despite both being open.** Usually a relay or network mismatch.
   Work through [I can't connect to the other device](#i-cant-connect-to-the-other-device).
 
-Changing relay settings can leave paired devices unreachable until *both* sides can reach
-each other on the new configuration. The devices stay listed either way.
+Paired devices tell each other their current relay, so they normally reconnect after one
+side changes relay settings. If the relay needs an auth token, set the same URL and token
+on both devices. If both sides changed settings while apart, put both devices on the same
+network once (with discoverability not set to Off); a ticket still works for the transfer
+itself. The devices stay listed either way. See
+[Paired devices](../infra/README.md#paired-devices).
 
 Pairing codes expire after a short window. If a code stops working, generate a fresh one
 with **Show pairing code**.
@@ -206,7 +231,7 @@ devices (after an initial setup elsewhere on a working network) will also contin
 work, because they use a direct connection or relay and don't depend on multicast.
 
 You can control whether your device appears to others on the local network via
-**Settings → Network → Your discoverability** (Everyone / Paired only / Off). Changing
+**Settings → Infra → Your discoverability** (Everyone / Paired only / Off). Changing
 this setting won't solve the Nearby list being empty if multicast is blocked; it only
 hides your device from those who *can* see the network.
 
