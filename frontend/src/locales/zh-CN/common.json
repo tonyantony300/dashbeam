@@ -607,5 +607,17 @@
 			"toggle": "记录传输",
 			"toggleHint": "关闭后将不再新增条目。已记录的内容将保留，直到你将其清除。"
 		}
+	},
+	"supportPrompt": {
+		"title": "喜欢 DashBeam 吗？",
+		"transferStats": "本次传输以 {{speed}} 的速度发送了 {{size}}。",
+		"transferSize": "本次传输发送了 {{size}}。",
+		"body": "DashBeam 免费且开源。如果它为你节省了时间，欢迎支持。",
+		"githubSponsors": "在 GitHub 上赞助",
+		"kofi": "在 Ko-fi 上支持",
+		"buyMeACoffee": "请我喝杯咖啡",
+		"survey": "帮助打造 DashBeam Pro：参与 1 分钟问卷",
+		"maybeLater": "以后再说",
+		"dontAskAgain": "不再询问"
 	}
 }

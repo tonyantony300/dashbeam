@@ -464,5 +464,17 @@
 			"disabledNote": "Os relays estão desativados. Somente conexões diretas, então as transferências podem falhar com firewalls ou NATs restritivos."
 		}
 	},
-	"comingSoon": "Em breve"
+	"comingSoon": "Em breve",
+	"supportPrompt": {
+		"title": "Curtindo o DashBeam?",
+		"transferStats": "Esta transferência enviou {{size}} a {{speed}}.",
+		"transferSize": "Esta transferência enviou {{size}}.",
+		"body": "O DashBeam é gratuito e de código aberto. Se ele economizou seu tempo, considere apoiá-lo.",
+		"githubSponsors": "Patrocinar no GitHub",
+		"kofi": "Apoiar no Ko-fi",
+		"buyMeACoffee": "Me pague um café",
+		"survey": "Ajude a moldar o DashBeam Pro: pesquisa de 1 minuto",
+		"maybeLater": "Talvez depois",
+		"dontAskAgain": "Não perguntar novamente"
+	}
 }

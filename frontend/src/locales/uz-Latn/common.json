@@ -464,5 +464,17 @@
 			"disabledNote": "Relay'lar o'chirilgan. Faqat to'g'ridan-to'g'ri ulanishlar, shuning uchun qattiq fayervol yoki NAT orqali uzatishlar muvaffaqiyatsiz bo'lishi mumkin."
 		}
 	},
-	"comingSoon": "Tez orada"
+	"comingSoon": "Tez orada",
+	"supportPrompt": {
+		"title": "DashBeam yoqyaptimi?",
+		"transferStats": "Bu uzatish {{size}} hajmni {{speed}} tezlikda yubordi.",
+		"transferSize": "Bu uzatish {{size}} hajmni yubordi.",
+		"body": "DashBeam bepul va ochiq manbali. Agar vaqtingizni tejagan bo‘lsa, uni qo‘llab-quvvatlashni o‘ylab ko‘ring.",
+		"githubSponsors": "GitHub’da homiylik qilish",
+		"kofi": "Ko-fi’da qo‘llab-quvvatlash",
+		"buyMeACoffee": "Menga qahva oling",
+		"survey": "DashBeam Pro’ni shakllantirishga yordam bering: 1 daqiqalik so‘rovnoma",
+		"maybeLater": "Keyinroq",
+		"dontAskAgain": "Boshqa so‘ramang"
+	}
 }

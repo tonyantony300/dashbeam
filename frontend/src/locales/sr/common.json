@@ -464,5 +464,17 @@
 			"disabledNote": "Releji su isključeni. Samo direktne veze, pa prenosi mogu da ne uspeju kroz stroge zaštitne zidove ili NAT."
 		}
 	},
-	"comingSoon": "Ускоро"
+	"comingSoon": "Ускоро",
+	"supportPrompt": {
+		"title": "Da li vam se sviđa DashBeam?",
+		"transferStats": "Ovaj prenos je poslao {{size}} brzinom {{speed}}.",
+		"transferSize": "Ovaj prenos je poslao {{size}}.",
+		"body": "DashBeam je besplatan i otvorenog koda. Ako vam je uštedeo vreme, razmislite o podršci.",
+		"githubSponsors": "Sponzorišite na GitHub-u",
+		"kofi": "Podržite na Ko-fi",
+		"buyMeACoffee": "Častite me kafom",
+		"survey": "Pomozite da oblikujemo DashBeam Pro: anketa od 1 minuta",
+		"maybeLater": "Možda kasnije",
+		"dontAskAgain": "Ne pitaj ponovo"
+	}
 }

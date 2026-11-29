@@ -662,5 +662,17 @@
 			"toggle": "Record transfers",
 			"toggleHint": "Turning this off stops new entries. Anything already recorded stays until you clear it."
 		}
+	},
+	"supportPrompt": {
+		"title": "Enjoying DashBeam?",
+		"transferStats": "That transfer moved {{size}} at {{speed}}.",
+		"transferSize": "That transfer moved {{size}}.",
+		"body": "DashBeam is free and open source. If it saved you time, consider supporting it.",
+		"githubSponsors": "Sponsor on GitHub",
+		"kofi": "Support on Ko-fi",
+		"buyMeACoffee": "Buy me a coffee",
+		"survey": "Help shape DashBeam Pro: take the 1-minute survey",
+		"maybeLater": "Maybe later",
+		"dontAskAgain": "Don't ask again"
 	}
 }

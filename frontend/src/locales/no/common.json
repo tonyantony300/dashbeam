@@ -464,5 +464,17 @@
 			"disabledNote": "Relayer er av. Kun direkte tilkoblinger, så overføringer kan mislykkes gjennom strenge brannmurer eller NAT-er."
 		}
 	},
-	"comingSoon": "Kommer snart"
+	"comingSoon": "Kommer snart",
+	"supportPrompt": {
+		"title": "Liker du DashBeam?",
+		"transferStats": "Denne overføringen flyttet {{size}} med {{speed}}.",
+		"transferSize": "Denne overføringen flyttet {{size}}.",
+		"body": "DashBeam er gratis og åpen kildekode. Hvis det sparte deg tid, vurder å støtte det.",
+		"githubSponsors": "Spons på GitHub",
+		"kofi": "Støtt på Ko-fi",
+		"buyMeACoffee": "Kjøp meg en kaffe",
+		"survey": "Hjelp til å forme DashBeam Pro: 1-minutts undersøkelse",
+		"maybeLater": "Kanskje senere",
+		"dontAskAgain": "Ikke spør igjen"
+	}
 }

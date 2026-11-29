@@ -464,5 +464,17 @@
 			"disabledNote": "릴레이가 꺼져 있습니다. 직접 연결만 사용하므로 엄격한 방화벽이나 NAT에서는 전송이 실패할 수 있습니다."
 		}
 	},
-	"comingSoon": "곧 제공"
+	"comingSoon": "곧 제공",
+	"supportPrompt": {
+		"title": "DashBeam이 마음에 드시나요?",
+		"transferStats": "이번 전송으로 {{size}}를 {{speed}} 속도로 보냈습니다.",
+		"transferSize": "이번 전송으로 {{size}}를 보냈습니다.",
+		"body": "DashBeam은 무료 오픈 소스입니다. 시간을 아끼는 데 도움이 되었다면 후원을 고려해 주세요.",
+		"githubSponsors": "GitHub에서 후원하기",
+		"kofi": "Ko-fi에서 후원하기",
+		"buyMeACoffee": "커피 한 잔 사주기",
+		"survey": "DashBeam Pro 만들기에 참여하세요: 1분 설문",
+		"maybeLater": "나중에",
+		"dontAskAgain": "다시 묻지 않기"
+	}
 }

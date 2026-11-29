@@ -464,5 +464,17 @@
 			"disabledNote": "リレーは無効です。直接接続のみのため、厳格なファイアウォールや NAT では転送が失敗することがあります。"
 		}
 	},
-	"comingSoon": "近日公開"
+	"comingSoon": "近日公開",
+	"supportPrompt": {
+		"title": "DashBeam を気に入っていただけましたか？",
+		"transferStats": "今回の転送では {{size}} を {{speed}} で送りました。",
+		"transferSize": "今回の転送では {{size}} を送りました。",
+		"body": "DashBeam は無料のオープンソースです。時間の節約に役立ったなら、ぜひ応援をご検討ください。",
+		"githubSponsors": "GitHub でスポンサーになる",
+		"kofi": "Ko-fi で応援する",
+		"buyMeACoffee": "コーヒーをおごる",
+		"survey": "DashBeam Pro づくりに協力：1分のアンケート",
+		"maybeLater": "あとで",
+		"dontAskAgain": "今後表示しない"
+	}
 }

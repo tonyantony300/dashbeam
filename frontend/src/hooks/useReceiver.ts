@@ -22,6 +22,7 @@ import {
 	selectDownloadFolder,
 } from '@/plugins/nativeUtils'
 import { useAppSettingStore } from '@/store/app-setting'
+import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { isReceiveSessionBusy } from '@/lib/receive-session'
 import {
 	useReceiverActionsStore,
@@ -500,6 +501,7 @@ export function useReceiver(): UseReceiverReturn {
 				setIsTransporting(false)
 				setIsCompleted(true)
 				setTransferProgress(null)
+				useSupportPromptStore.getState().recordCompletion()
 
 				const endTime = Date.now()
 				// Prefer the engine's wire time — the wall clock here also covers

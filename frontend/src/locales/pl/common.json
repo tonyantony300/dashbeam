@@ -464,5 +464,17 @@
 			"disabledNote": "Relay są wyłączone. Tylko połączenia bezpośrednie, więc transfery mogą się nie powieść przy restrykcyjnych zaporach lub NAT."
 		}
 	},
-	"comingSoon": "Wkrótce"
+	"comingSoon": "Wkrótce",
+	"supportPrompt": {
+		"title": "Podoba Ci się DashBeam?",
+		"transferStats": "Ten transfer przesłał {{size}} z prędkością {{speed}}.",
+		"transferSize": "Ten transfer przesłał {{size}}.",
+		"body": "DashBeam jest darmowy i open source. Jeśli zaoszczędził Ci czas, rozważ wsparcie.",
+		"githubSponsors": "Wesprzyj na GitHubie",
+		"kofi": "Wesprzyj na Ko-fi",
+		"buyMeACoffee": "Postaw mi kawę",
+		"survey": "Pomóż kształtować DashBeam Pro: 1-minutowa ankieta",
+		"maybeLater": "Może później",
+		"dontAskAgain": "Nie pytaj ponownie"
+	}
 }

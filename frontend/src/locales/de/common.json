@@ -468,5 +468,17 @@
 			"disabledNote": "Relays sind deaktiviert. Nur direkte Verbindungen, daher können Übertragungen bei strengen Firewalls oder NATs fehlschlagen."
 		}
 	},
-	"comingSoon": "Demnächst"
+	"comingSoon": "Demnächst",
+	"supportPrompt": {
+		"title": "Gefällt Ihnen DashBeam?",
+		"transferStats": "Diese Übertragung hat {{size}} mit {{speed}} übertragen.",
+		"transferSize": "Diese Übertragung hat {{size}} übertragen.",
+		"body": "DashBeam ist kostenlos und Open Source. Wenn es Ihnen Zeit gespart hat, unterstützen Sie es gern.",
+		"githubSponsors": "Auf GitHub sponsern",
+		"kofi": "Auf Ko-fi unterstützen",
+		"buyMeACoffee": "Spendieren Sie mir einen Kaffee",
+		"survey": "Gestalten Sie DashBeam Pro mit: 1-Minuten-Umfrage",
+		"maybeLater": "Vielleicht später",
+		"dontAskAgain": "Nicht mehr fragen"
+	}
 }

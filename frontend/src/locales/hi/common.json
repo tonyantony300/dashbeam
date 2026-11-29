@@ -464,5 +464,17 @@
 			"disabledNote": "Relay बंद हैं। केवल सीधे कनेक्शन, इसलिए सख्त फ़ायरवॉल या NAT पर स्थानांतरण विफल हो सकता है।"
 		}
 	},
-	"comingSoon": "जल्द आ रहा है"
+	"comingSoon": "जल्द आ रहा है",
+	"supportPrompt": {
+		"title": "DashBeam पसंद आ रहा है?",
+		"transferStats": "इस ट्रांसफ़र ने {{speed}} की गति से {{size}} भेजा।",
+		"transferSize": "इस ट्रांसफ़र ने {{size}} भेजा।",
+		"body": "DashBeam मुफ़्त और ओपन सोर्स है। अगर इससे आपका समय बचा, तो इसका समर्थन करने पर विचार करें।",
+		"githubSponsors": "GitHub पर स्पॉन्सर करें",
+		"kofi": "Ko-fi पर समर्थन करें",
+		"buyMeACoffee": "मुझे एक कॉफ़ी पिलाएँ",
+		"survey": "DashBeam Pro को आकार देने में मदद करें: 1 मिनट का सर्वे",
+		"maybeLater": "बाद में",
+		"dontAskAgain": "दोबारा न पूछें"
+	}
 }

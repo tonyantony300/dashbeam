@@ -464,5 +464,17 @@
 			"disabledNote": "A relayek ki vannak kapcsolva. Csak közvetlen kapcsolatok, így szigorú tűzfalak vagy NAT-ok esetén az átvitel meghiúsulhat."
 		}
 	},
-	"comingSoon": "Hamarosan"
+	"comingSoon": "Hamarosan",
+	"supportPrompt": {
+		"title": "Tetszik a DashBeam?",
+		"transferStats": "Ez az átvitel {{size}} adatot mozgatott {{speed}} sebességgel.",
+		"transferSize": "Ez az átvitel {{size}} adatot mozgatott.",
+		"body": "A DashBeam ingyenes és nyílt forráskódú. Ha időt spórolt neked, fontold meg a támogatását.",
+		"githubSponsors": "Támogatás GitHubon",
+		"kofi": "Támogatás Ko-fin",
+		"buyMeACoffee": "Hívj meg egy kávéra",
+		"survey": "Segíts formálni a DashBeam Prót: 1 perces kérdőív",
+		"maybeLater": "Talán később",
+		"dontAskAgain": "Ne kérdezd többet"
+	}
 }

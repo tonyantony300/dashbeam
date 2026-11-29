@@ -464,5 +464,17 @@
 			"disabledNote": "ปิด relay แล้ว ใช้การเชื่อมต่อโดยตรงเท่านั้น การถ่ายโอนจึงอาจล้มเหลวผ่านไฟร์วอลล์หรือ NAT ที่เข้มงวด"
 		}
 	},
-	"comingSoon": "เร็วๆ นี้"
+	"comingSoon": "เร็วๆ นี้",
+	"supportPrompt": {
+		"title": "ชอบ DashBeam ไหม?",
+		"transferStats": "การโอนครั้งนี้ส่ง {{size}} ด้วยความเร็ว {{speed}}",
+		"transferSize": "การโอนครั้งนี้ส่ง {{size}}",
+		"body": "DashBeam ใช้งานฟรีและเป็นโอเพนซอร์ส หากช่วยประหยัดเวลาของคุณ โปรดพิจารณาสนับสนุน",
+		"githubSponsors": "สนับสนุนบน GitHub",
+		"kofi": "สนับสนุนบน Ko-fi",
+		"buyMeACoffee": "เลี้ยงกาแฟฉันสักแก้ว",
+		"survey": "ช่วยกำหนดทิศทาง DashBeam Pro: แบบสอบถาม 1 นาที",
+		"maybeLater": "ไว้ทีหลัง",
+		"dontAskAgain": "ไม่ต้องถามอีก"
+	}
 }
