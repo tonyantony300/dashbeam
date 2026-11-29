@@ -14,6 +14,7 @@ import {
 } from '@/lib/pairing-api'
 import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { invoke, listen, type UnlistenFn } from '@/lib/platform-api'
+import { mergeRestoredPaths } from '@/lib/selection-summary'
 import {
 	getWebPreviewErrorMessage,
 	isWebPreviewError,
@@ -71,7 +72,8 @@ export interface UseSenderReturn {
 		pathType?: 'file' | 'directory'
 	) => Promise<void>
 	clearSelectedPath: () => void
-	removeSelectedPath: (path: string) => void
+	removeSelectedPaths: (paths: string[]) => void
+	restoreSelectedPaths: (paths: string[]) => void
 	startSharing: () => Promise<void>
 	stopSharing: () => Promise<void>
 	copyTicket: () => Promise<void>
@@ -101,7 +103,7 @@ export function useSender(): UseSenderReturn {
 		setTicket,
 		setSelectedPaths,
 		addSelectedPaths,
-		removeSelectedPath: removeSelectedPathFromStore,
+		removeSelectedPaths: removeSelectedPathsFromStore,
 		setPathType,
 		setIsLoading,
 		setCopySuccess,
@@ -628,8 +630,7 @@ export function useSender(): UseSenderReturn {
 		setPathType(null)
 	}
 
-	const removeSelectedPath = (path: string) => {
-		removeSelectedPathFromStore(path)
+	const syncPathType = () => {
 		const remaining = useSenderStore.getState().selectedPaths
 
 		if (remaining.length === 0) {
@@ -650,6 +651,17 @@ export function useSender(): UseSenderReturn {
 		}
 
 		setPathType(null)
+	}
+
+	const removeSelectedPaths = (paths: string[]) => {
+		removeSelectedPathsFromStore(paths)
+		syncPathType()
+	}
+
+	const restoreSelectedPaths = (paths: string[]) => {
+		const current = useSenderStore.getState().selectedPaths
+		setSelectedPaths(mergeRestoredPaths(paths, current))
+		syncPathType()
 	}
 
 	const startSharing = async () => {
@@ -1002,7 +1014,8 @@ export function useSender(): UseSenderReturn {
 		handleFileSelect,
 		handleFilesSelect,
 		clearSelectedPath,
-		removeSelectedPath,
+		removeSelectedPaths,
+		restoreSelectedPaths,
 		startSharing,
 		stopSharing,
 		copyTicket,

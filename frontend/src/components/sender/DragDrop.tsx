@@ -11,7 +11,8 @@ interface DragDropProps {
 		paths: string[],
 		pathType?: 'file' | 'directory'
 	) => Promise<void>
-	onRemoveSelectedPath: (path: string) => void
+	onRemoveSelectedPaths: (paths: string[]) => void
+	onRestoreSelectedPaths: (paths: string[]) => void
 	selectedPaths: string[]
 	selectedPath?: string | null
 	isLoading?: boolean
@@ -21,7 +22,8 @@ interface DragDropProps {
 export function DragDrop({
 	onFileSelect,
 	onFilesSelect,
-	onRemoveSelectedPath,
+	onRemoveSelectedPaths,
+	onRestoreSelectedPaths,
 	selectedPaths,
 	selectedPath,
 	isLoading,
@@ -53,8 +55,11 @@ export function DragDrop({
 		}
 	}, [selectedPath, checkPathType])
 
+	// Full height with a selection would push Start Sharing off a phone screen.
 	return (
-		<div className="h-full flex flex-col justify-between">
+		<div
+			className={`flex flex-col justify-between ${selectedPath ? '' : 'h-full'}`}
+		>
 			<Dropzone
 				isDragActive={isDragActive}
 				selectedPaths={selectedPaths}
@@ -65,9 +70,10 @@ export function DragDrop({
 				onToggleFullPath={toggleFullPath}
 				onAddFiles={addMoreFiles}
 				onAddFolders={addMoreFolders}
-				onRemoveSelectedPath={onRemoveSelectedPath}
+				onRemoveSelectedPaths={onRemoveSelectedPaths}
 				onClearSelection={onClearSelection}
 				onEmptyClick={browseFile}
+				onRestoreSelectedPaths={onRestoreSelectedPaths}
 				dropzoneDragProps={dropzoneDragProps}
 			/>
 

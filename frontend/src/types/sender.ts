@@ -74,10 +74,11 @@ export interface DropzoneProps {
 	onToggleFullPath: () => void
 	onAddFiles: () => Promise<void>
 	onAddFolders: () => Promise<void>
-	onRemoveSelectedPath: (path: string) => void
+	onRemoveSelectedPaths: (paths: string[]) => void
 	onClearSelection: () => void
 	/** Open the file picker when the empty dropzone is clicked. */
 	onEmptyClick?: () => void | Promise<void>
+	onRestoreSelectedPaths: (paths: string[]) => void
 	dropzoneDragProps?: DropzoneDragProps
 }
 
