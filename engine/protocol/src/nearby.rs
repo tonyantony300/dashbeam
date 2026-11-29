@@ -103,6 +103,13 @@ mod tests {
     }
 
     #[test]
+    fn unpaired_peers_may_not_send_relay_hints() {
+        assert!(!unpaired_message_allowed(&ControlMessage::RelayHint {
+            relay_url: "https://relay.example.com/".to_string(),
+        }));
+    }
+
+    #[test]
     fn unpaired_peers_may_probe_invite_pair_and_respond() {
         assert!(unpaired_message_allowed(&ControlMessage::WhoAreYou));
         assert!(unpaired_message_allowed(&ControlMessage::Invite {

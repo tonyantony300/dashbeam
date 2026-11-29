@@ -184,6 +184,26 @@ impl PairedDeviceStore {
         Ok(())
     }
 
+    /// Replaces a known device's relay hint. Returns true when it changed.
+    pub fn set_relay_url(&self, endpoint_id: &str, relay_url: &str) -> anyhow::Result<bool> {
+        let _guard = self.lock_file();
+        let mut file = self.read_file()?;
+        let id = endpoint_id.to_lowercase();
+        let Some(existing) = file
+            .devices
+            .iter_mut()
+            .find(|d| d.endpoint_id.to_lowercase() == id)
+        else {
+            return Ok(false);
+        };
+        if existing.relay_url.as_deref() == Some(relay_url) {
+            return Ok(false);
+        }
+        existing.relay_url = Some(relay_url.to_string());
+        self.write_file(&file)?;
+        Ok(true)
+    }
+
     pub fn mark_unpaired_remotely(&self, endpoint_id: &str) -> anyhow::Result<Option<PairedDevice>> {
         let _guard = self.lock_file();
         let mut file = self.read_file()?;
@@ -461,6 +481,24 @@ mod trust_flag_tests {
         // A fresh store reads the same file back from disk.
         let reopened = PairedDeviceStore::new(dir.path());
         assert!(reopened.get("aaaa").unwrap().unwrap().trusted);
+    }
+
+    #[test]
+    fn set_relay_url_replaces_the_hint_for_known_devices_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+
+        assert!(store.set_relay_url("AAAA", "https://relay.one/").unwrap());
+        assert!(!store.set_relay_url("aaaa", "https://relay.one/").unwrap());
+        assert!(store.set_relay_url("aaaa", "https://relay.two/").unwrap());
+        assert_eq!(
+            store.get("aaaa").unwrap().unwrap().relay_url.as_deref(),
+            Some("https://relay.two/")
+        );
+
+        assert!(!store.set_relay_url("missing", "https://relay.one/").unwrap());
+        assert!(store.get("missing").unwrap().is_none());
     }
 
     #[test]

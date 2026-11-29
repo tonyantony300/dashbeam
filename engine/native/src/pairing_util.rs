@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iroh::endpoint::Endpoint;
-use iroh::{EndpointAddr, EndpointId, TransportAddr};
-use protocol::{apply_options, AddrInfoOptions, AppHandle};
+use iroh::endpoint::{Connection, Endpoint};
+use iroh::{EndpointAddr, EndpointId, TransportAddr, Watcher};
+use protocol::{apply_options, write_message, AddrInfoOptions, AppHandle, ControlMessage};
 
 use crate::device_identity::PairedDeviceStore;
 
@@ -25,6 +25,78 @@ pub fn build_control_connect_addr(
     }
 
     addr
+}
+
+/// Longest relay hint accepted from a peer.
+const MAX_RELAY_HINT_LEN: usize = 512;
+
+/// A peer-supplied relay hint, normalized, or `None` if it isn't a usable
+/// http(s) relay URL.
+pub fn parse_relay_hint(relay_url: &str) -> Option<String> {
+    if relay_url.len() > MAX_RELAY_HINT_LEN {
+        return None;
+    }
+    let url: iroh::RelayUrl = relay_url.parse().ok()?;
+    matches!(url.scheme(), "https" | "http").then(|| url.to_string())
+}
+
+/// Saves the home relay a paired peer announced. The caller has already
+/// established that `remote_endpoint_id` is paired.
+pub fn store_relay_hint(store: &PairedDeviceStore, remote_endpoint_id: &str, relay_url: &str) {
+    let Some(url) = parse_relay_hint(relay_url) else {
+        tracing::debug!(
+            target: "dashbeam::_events::pairing::relay_hint_rejected",
+            remote = %crate::node::short_remote(remote_endpoint_id),
+        );
+        return;
+    };
+    if let Ok(true) = store.set_relay_url(remote_endpoint_id, &url) {
+        tracing::debug!(
+            target: "dashbeam::_events::pairing::relay_hint_stored",
+            remote = %crate::node::short_remote(remote_endpoint_id),
+            %url,
+        );
+    }
+}
+
+/// Tells the paired peer on `conn` our home relay, now and whenever it
+/// changes, until the connection or the endpoint goes away. Holds only a
+/// weak handle, so a retired session still closes when its owner drops it.
+pub fn spawn_relay_hint_announcer(endpoint: &Endpoint, conn: &Connection) {
+    let mut addrs = endpoint.watch_addr();
+    let conn = conn.weak_handle();
+    tokio::spawn(async move {
+        let mut sent: Option<String> = None;
+        loop {
+            let mut addr = addrs.get();
+            apply_options(&mut addr, AddrInfoOptions::Relay);
+            let current = addr.relay_urls().next().map(|u| u.to_string());
+            if let Some(url) = current.filter(|url| sent.as_ref() != Some(url)) {
+                let Some(conn) = conn.upgrade() else {
+                    return;
+                };
+                let Ok((mut send, _recv)) = conn.open_bi().await else {
+                    return;
+                };
+                let hint = ControlMessage::RelayHint {
+                    relay_url: url.clone(),
+                };
+                if write_message(&mut send, &hint).await.is_err() {
+                    return;
+                }
+                let _ = send.finish();
+                sent = Some(url);
+            }
+            tokio::select! {
+                _ = conn.closed() => return,
+                updated = addrs.updated() => {
+                    if updated.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
 }
 
 /// Emit `paired-invite-received` to the frontend (shared by inbound and outbound readers).
@@ -147,5 +219,29 @@ pub fn set_presence(
 
     if let Some(handle) = app_handle {
         let _ = handle.emit_event_with_payload("paired-device-presence", &payload.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_hint_accepts_http_and_https_urls() {
+        assert_eq!(
+            parse_relay_hint("https://relay.example.com").as_deref(),
+            Some("https://relay.example.com/")
+        );
+        assert!(parse_relay_hint("http://192.168.1.10:3340").is_some());
+    }
+
+    #[test]
+    fn relay_hint_rejects_other_schemes_garbage_and_oversized_urls() {
+        assert!(parse_relay_hint("file:///etc/passwd").is_none());
+        assert!(parse_relay_hint("ftp://relay.example.com").is_none());
+        assert!(parse_relay_hint("not a url").is_none());
+        assert!(parse_relay_hint("").is_none());
+        let long = format!("https://relay.example.com/{}", "a".repeat(600));
+        assert!(parse_relay_hint(&long).is_none());
     }
 }

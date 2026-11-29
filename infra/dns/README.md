@@ -38,7 +38,8 @@ https://<your-domain>/pkarr
 For discovery to work end-to-end, **both** the sender and receiver must point at
 the same discovery server (a publisher and a resolver have to agree on where
 records live). Mixing a custom discovery server on one side with the default on
-the other will not resolve.
+the other will not resolve. Paired devices are the exception: they exchange
+their relay directly, see [Paired devices](../README.md#paired-devices).
 
 If you also enabled authoritative DNS (advanced path below), set **DNS origin**
 to the same origin domain (e.g. `example.com`) on every device.
