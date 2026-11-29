@@ -177,17 +177,20 @@ pub async fn get_file_size(
 ) -> Result<u64, String> {
     let path = PathBuf::from(path);
 
-    if !path.exists() {
-        return Err("Path does not exist".to_string());
-    }
+    // Reuse an entry a cancel that arrived first has already set.
+    let cancelled = match &cancel_id {
+        Some(id) => {
+            let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+            walks.entry(id.clone()).or_default().clone()
+        }
+        None => Arc::default(),
+    };
 
-    let cancelled = Arc::new(AtomicBool::new(false));
-    if let Some(id) = &cancel_id {
-        let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
-        walks.insert(id.clone(), cancelled.clone());
-    }
-
-    let result = measure_size(path, cancelled).await;
+    let result = if path.exists() {
+        measure_size(path, cancelled).await
+    } else {
+        Err("Path does not exist".to_string())
+    };
 
     if let Some(id) = &cancel_id {
         let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -212,14 +215,13 @@ async fn measure_size(path: PathBuf, cancelled: Arc<AtomicBool>) -> Result<u64, 
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
-/// Stop the `get_file_size` calls started with these ids.
+/// Stop the `get_file_size` calls sent with these ids, even ones not yet started.
+/// Callers pass only ids of calls they have sent, whose own cleanup removes them.
 #[tauri::command]
 pub fn cancel_file_size(ids: Vec<String>, walks: State<'_, SizeWalks>) {
-    let walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
     for id in ids {
-        if let Some(cancelled) = walks.get(&id) {
-            cancelled.store(true, Ordering::Relaxed);
-        }
+        walks.entry(id).or_default().store(true, Ordering::Relaxed);
     }
 }
 

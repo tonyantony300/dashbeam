@@ -9,6 +9,9 @@ const measuredSizes = new Map<string, number>()
 
 export const getMeasuredSize = (path: string) => measuredSizes.get(path)
 
+// Shared by every mount, so a remount never reuses the id of a walk still running.
+let lastRun = 0
+
 const lookupId = (run: number, path: string) => `${run}:${path}`
 
 const cancelLookups = (ids: string[]) => {
@@ -21,7 +24,6 @@ export function useSelectionDetails(paths: string[]) {
 	const [sizes, setSizes] = useState<PathSizes>({})
 	// Which effect run is measuring each selected path.
 	const measured = useRef(new Map<string, number>())
-	const runs = useRef(0)
 	// Ids of the size lookups that have not returned yet.
 	const inFlight = useRef(new Set<string>())
 
@@ -79,7 +81,7 @@ export function useSelectionDetails(paths: string[]) {
 			if (!selected.has(path)) measuredSizes.delete(path)
 		}
 
-		const run = ++runs.current
+		const run = ++lastRun
 		const pending = paths.filter((path) => !measured.current.has(path))
 		for (const path of pending) {
 			measured.current.set(path, run)
