@@ -1,0 +1,37 @@
+# Vendored from swarm-discovery 0.6.3 (https://github.com/rkuhn/swarm-discovery,
+# Apache-2.0) and wired in through [patch.crates-io] in engine/ and src-tauri/.
+#
+# The only change is in src/socket.rs: in the default (no explicit interfaces)
+# mode, IPv4 multicast is sent on, and the group joined on, every up
+# non-loopback interface instead of the single one the OS picks (#365).
+# Upstream tests/examples are not carried. Drop this once upstream has the fix.
+[package]
+name = "swarm-discovery"
+version = "0.6.3"
+edition = "2021"
+authors = ["Roland Kuhn"]
+description = "Discovery service for IP-based swarms"
+license = "Apache-2.0"
+repository = "https://github.com/rkuhn/swarm-discovery"
+readme = "README.md"
+publish = false
+
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+acto = { version = "0.8.2", features = ["tokio"] }
+hickory-proto = { version = "0.26", default-features = false }
+rand = "0.10"
+serde = { version = "1.0.228", features = ["derive"], optional = true }
+socket2 = { version = "0.6", features = ["all"] }
+tokio = { version = "1.49.0", features = ["macros", "net", "rt", "time"] }
+thiserror = "2"
+tracing = "0.1.44"
+
+# Same per-target netdev versions as netwatch, so no new crate enters the lockfiles.
+[target.'cfg(target_os = "windows")'.dependencies]
+netdev = "0.45.0"
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+netdev = "0.46.1"

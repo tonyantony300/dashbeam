@@ -1,5 +1,6 @@
 [workspace]
 members = [".", "protocol", "native", "wasm-io"]
+exclude = ["vendor"]
 resolver = "2"
 
 [package]
@@ -68,3 +69,7 @@ codegen-units = 1
 lto = true
 debug = "none"
 strip = true
+
+# Patched copy; see engine/vendor/swarm-discovery/Cargo.toml.
+[patch.crates-io]
+swarm-discovery = { path = "vendor/swarm-discovery" }
