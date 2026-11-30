@@ -226,11 +226,7 @@ function RenameDeviceModal({
 					<Button type="reset" form={formId} variant="outline">
 						{t('common:cancel')}
 					</Button>
-					<Button
-						type="submit"
-						form={formId}
-						disabled={saving || !name.trim()}
-					>
+					<Button type="submit" form={formId} disabled={saving || !name.trim()}>
 						{t('common:settings.devices.saveName')}
 					</Button>
 				</AlertDialogFooter>
