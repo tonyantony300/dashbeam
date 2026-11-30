@@ -33,7 +33,7 @@ modules:
       - type: git
         url: https://github.com/tonyantony300/dashbeam.git
         tag: v0.8.0
-        commit: a14f8a5ce889d085c52d9299e8b8d1be39352469
+        commit: 2cde56b775dad77b436150a27c1d864a4eb795bb
       - cargo-sources.json
       - node-sources.json
       - type: archive
