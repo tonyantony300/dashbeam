@@ -57,6 +57,20 @@ fn is_loopback_relay_host(host: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// iroh-relay 1.5 dials `<url path>/relay`, where 1.3 always dialled `/relay`. A URL
+/// saved with the endpoint (`https://host/relay`) would now hit `/relay/relay`, so
+/// drop a trailing `relay` segment and keep any proxy prefix before it.
+fn strip_relay_endpoint_path(relay_url: iroh::RelayUrl) -> iroh::RelayUrl {
+    let mut url: url::Url = relay_url.into();
+    if let Some(prefix) = url.path().strip_suffix("relay/") {
+        if prefix.ends_with('/') {
+            let prefix = prefix.to_string();
+            url.set_path(&prefix);
+        }
+    }
+    url.into()
+}
+
 fn parse_relay_url_for_ipc(url: &str, has_auth_token: bool) -> Result<iroh::RelayUrl, String> {
     if url.is_empty() {
         return Err("Relay URL must not be empty".to_string());
@@ -68,7 +82,9 @@ fn parse_relay_url_for_ipc(url: &str, has_auth_token: bool) -> Result<iroh::Rela
         return Err("Relay URL must not contain whitespace or control characters".to_string());
     }
 
-    let relay_url = iroh::RelayUrl::from_str(url).map_err(|_| "Invalid relay URL".to_string())?;
+    let relay_url = strip_relay_endpoint_path(
+        iroh::RelayUrl::from_str(url).map_err(|_| "Invalid relay URL".to_string())?,
+    );
     if relay_url.username() != "" || relay_url.password().is_some() {
         return Err("Relay URL must not include a username or password".to_string());
     }
@@ -396,6 +412,22 @@ mod tests {
             urls: vec!["https://relay.example.com".to_string()],
             auth_token: None,
             fallback: fallback.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn relay_url_endpoint_path_is_stripped() {
+        let cases = [
+            ("https://relay.example.com", "https://relay.example.com/"),
+            ("https://relay.example.com/relay", "https://relay.example.com/"),
+            ("https://relay.example.com/relay/", "https://relay.example.com/"),
+            ("https://host.example/prefix/relay", "https://host.example/prefix/"),
+            ("https://host.example/prefix/", "https://host.example/prefix/"),
+            ("https://host.example/myrelay", "https://host.example/myrelay/"),
+        ];
+        for (input, expected) in cases {
+            let parsed = parse_relay_url_for_ipc(input, false).unwrap();
+            assert_eq!(parsed.as_str(), expected, "input {input}");
         }
     }
 
