@@ -246,8 +246,10 @@ pub fn socket_v6() -> Result<UdpSocket, SocketError> {
     })
 }
 
-/// How long an enumeration of the local interfaces is reused.
-const AUTO_INTERFACE_REFRESH: Duration = Duration::from_secs(5);
+/// How long an enumeration of the local interfaces is reused. Enumeration also
+/// resolves gateways (a blocking ARP per gateway on Windows), so keep it infrequent;
+/// a newly joined network is picked up within this window.
+const AUTO_INTERFACE_REFRESH: Duration = Duration::from_secs(15);
 
 /// The IPv4 interfaces the main socket currently multicasts on when no
 /// explicit interface list was configured.
