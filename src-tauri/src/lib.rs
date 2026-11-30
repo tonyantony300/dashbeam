@@ -189,6 +189,7 @@ pub fn run() {
             get_relay_status,
             toggle_context_menu,
             is_context_menu_supported,
+            restart_app,
             is_windows_portable,
             get_debug_logging,
             set_debug_logging,

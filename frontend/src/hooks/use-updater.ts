@@ -6,7 +6,6 @@ import {
 	useQueryClient,
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { relaunch } from '@tauri-apps/plugin-process'
 import { check } from '@tauri-apps/plugin-updater'
 import { toastManager } from '../components/ui/toast'
 import { useTranslation } from '../i18n/react-i18next-compat'
@@ -97,6 +96,15 @@ async function checkForUpdate(): Promise<UpdateInfo> {
  * with a fresh one that has no downloaded bytes to install.
  */
 let downloadedUpdate: TauriUpdate | null = null
+
+/**
+ * Set once `install()` succeeds. The plugin drops the downloaded bytes after
+ * installing, so a retry after a failed relaunch must only relaunch.
+ */
+let installedPendingRestart = false
+
+/** If the process is still alive this long after asking to restart, it didn't. */
+const RESTART_TIMEOUT_MS = 15_000
 
 /** Tauri plugin errors arrive as bare strings, not `Error`s. */
 function describeError(error: unknown): string {
@@ -272,29 +280,46 @@ export const useInstallUpdate = () => {
 
 	const restart = useCallback(async () => {
 		if (!startInstall()) return
-		try {
-			if (!downloadedUpdate) {
-				// Nothing downloaded to install from; start over.
-				fail('The downloaded update was lost. Please try again.')
+		if (!installedPendingRestart) {
+			try {
+				if (!downloadedUpdate) {
+					// Nothing downloaded to install from; start over.
+					fail('The downloaded update was lost. Please try again.')
+					return
+				}
+				// On Windows this call does not return: the installer takes over and
+				// relaunches the app itself.
+				await downloadedUpdate.install()
+				installedPendingRestart = true
+				downloadedUpdate = null
+			} catch (error) {
+				console.error('Failed to install update:', error)
+				installFailed(describeError(error))
 				return
 			}
-			// On Windows this call does not return: the installer takes over and
-			// relaunches the app itself.
-			await downloadedUpdate.install()
-		} catch (error) {
-			console.error('Failed to install update:', error)
-			installFailed(describeError(error))
-			return
 		}
 		restarting()
-		try {
-			await relaunch()
-		} catch (error) {
-			console.error('Failed to relaunch after update:', error)
-			// Back to `ready` so the spinner doesn't hang; the reason tells the
-			// user to quit and reopen, since the install itself went through.
-			installFailed(t('updater.restartFailedDesc'))
+		const restartFailed = (error?: unknown) => {
+			if (error) console.error('Failed to relaunch after update:', error)
+			// The install went through; only the relaunch didn't. Back to `ready`
+			// (a click retries the relaunch) and tell the user to reopen manually.
+			useUpdaterStore.getState().restartFailed()
+			toastManager.add({
+				title: t('updater.restartFailed'),
+				description: t('updater.restartFailedDesc'),
+				type: 'warning',
+			})
 		}
+		try {
+			await invoke('restart_app')
+		} catch (error) {
+			restartFailed(error)
+			return
+		}
+		// The app exits shortly after the request; still running means it didn't.
+		setTimeout(() => {
+			if (useUpdaterStore.getState().phase === 'restarting') restartFailed()
+		}, RESTART_TIMEOUT_MS)
 	}, [startInstall, installFailed, restarting, fail, t])
 
 	return { install, restart }

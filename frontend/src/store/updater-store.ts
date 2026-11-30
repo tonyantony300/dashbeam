@@ -44,6 +44,8 @@ export interface UpdaterStoreApi {
 	startInstall: () => boolean
 	installFailed: (reason: string) => void
 	restarting: () => void
+	/** Installed but the relaunch didn't happen: back to `ready`, not a failure. */
+	restartFailed: () => void
 	fail: (reason?: string) => void
 }
 
@@ -168,6 +170,10 @@ export function createUpdaterStore(
 		restarting: () => {
 			phase = 'restarting'
 		},
+		restartFailed: () => {
+			if (phase === 'restarting') phase = 'ready'
+			error = null
+		},
 		fail,
 	}
 }
@@ -232,6 +238,7 @@ type UpdaterState = {
 	startInstall: () => boolean
 	installFailed: (reason: string) => void
 	restarting: () => void
+	restartFailed: () => void
 	fail: (reason?: string) => void
 	openWhatsNew: (target: WhatsNewTarget) => void
 	closeWhatsNew: () => void
@@ -332,6 +339,10 @@ export const useUpdaterStore = create<UpdaterState>((set) => {
 		},
 		restarting: () => {
 			core.restarting()
+			publish()
+		},
+		restartFailed: () => {
+			core.restartFailed()
 			publish()
 		},
 		fail: (reason) => {

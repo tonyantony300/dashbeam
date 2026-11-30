@@ -165,6 +165,19 @@ test('installFailed returns to ready with the reason', () => {
 	assert.equal(store.error(), null)
 })
 
+test('restartFailed returns to ready without reporting a failure', () => {
+	const store = createUpdaterStore()
+	store.updateFound('1.4.2')
+	store.startDownload()
+	store.downloadFinished()
+	store.startInstall()
+	store.restarting()
+	store.restartFailed()
+	assert.equal(store.phase(), 'ready')
+	assert.equal(store.error(), null)
+	assert.equal(store.startInstall(), true)
+})
+
 test('fail records the reason and a retry clears it', () => {
 	const store = createUpdaterStore()
 	store.updateFound('1.4.2')

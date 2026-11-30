@@ -1102,6 +1102,13 @@ pub fn is_context_menu_supported() -> bool {
     }
 }
 
+/// Relaunch after an update is installed. Goes through the normal exit path so
+/// `RunEvent::Exit` cleanup (node shutdown) still runs before the new process starts.
+#[tauri::command]
+pub fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
 /// True when running the Windows no-install ZIP layout (`.portable` marker).
 #[tauri::command]
 pub fn is_windows_portable() -> bool {

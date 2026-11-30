@@ -290,6 +290,9 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'is_windows_portable':
 		case 'is_context_menu_supported':
 			return false as T
+		case 'restart_app':
+			window.location.reload()
+			return undefined as T
 		case 'check_android_update':
 			return null as T
 		case 'autostart_is_enabled':
