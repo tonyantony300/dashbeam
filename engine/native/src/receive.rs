@@ -157,6 +157,15 @@ pub async fn download(
         }
     };
 
+    // Remove the store here rather than in the guard's detached drop: every store
+    // handle must be gone first, and Windows may still hold its files briefly after
+    // shutdown. A store that survives stays listed for the launch sweep.
+    drop(db2);
+    drop(db);
+    let store_dir = cleanup_guard.path().to_path_buf();
+    cleanup_guard.disarm();
+    remove_store_dir(store_dir).await;
+
     let message = if conflict_count > 0 {
         format!(
             "Downloaded {} files, {} bytes ({} name conflicts auto-resolved)",
@@ -170,6 +179,28 @@ pub async fn download(
         message,
         file_path: output_dir,
     })
+}
+
+/// Delete a finished receive store, retrying briefly while the OS releases its files.
+async fn remove_store_dir(path: std::path::PathBuf) {
+    const ATTEMPTS: u64 = 5;
+    for attempt in 1..=ATTEMPTS {
+        let p = path.clone();
+        match tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&p)).await {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Ok(Err(e)) if attempt == ATTEMPTS => {
+                tracing::warn!("Failed to remove receive store {:?}: {e}", path);
+                return;
+            }
+            Ok(Err(_)) => {}
+            Err(e) => {
+                tracing::warn!("Receive store cleanup task failed for {:?}: {e}", path);
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200 * attempt)).await;
+    }
 }
 
 #[cfg(test)]

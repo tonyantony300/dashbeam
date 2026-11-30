@@ -653,7 +653,9 @@ pub async fn receive_file(
         }
     }
     if result.is_ok() {
-        if let Some(store) = store_path.as_deref() {
+        // Only forget a store that is really gone; a leftover stays listed so the
+        // launch sweep removes it instead of it lingering in the user's folder.
+        if let Some(store) = store_path.as_deref().filter(|p| !p.exists()) {
             let _ = staged.forget(store);
         }
     }
@@ -2658,12 +2660,27 @@ pub async fn delete_transfer_record(
     id: String,
     history: State<'_, Arc<TransferHistoryStore>>,
     staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
+    let active = state.lock().await.current_receive_hash.clone();
     let removed = history.delete(&id).map_err(|e| e.to_string())?;
     if let Some(record) = removed {
-        engine::reclaim_partial(&record, &engine::storage::temp_dir(), &staged);
+        reclaim_unless_active(&record, active.as_deref(), &staged);
     }
     Ok(())
+}
+
+/// Frees a removed row's partial store, unless a running download is writing into
+/// it (same content hash); that store is cleaned up when the download ends.
+fn reclaim_unless_active(
+    record: &TransferRecord,
+    active_hash: Option<&str>,
+    staged: &StagedStores,
+) {
+    if active_hash.is_some() && record.blob_hash.as_deref() == active_hash {
+        return;
+    }
+    engine::reclaim_partial(record, &engine::storage::temp_dir(), staged);
 }
 
 /// Where a row's files are now, or `None` when nothing it recorded is still
@@ -2746,11 +2763,12 @@ pub async fn transfer_open_target(
 pub async fn clear_transfer_history(
     history: State<'_, Arc<TransferHistoryStore>>,
     staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
+    let active = state.lock().await.current_receive_hash.clone();
     let removed = history.clear().map_err(|e| e.to_string())?;
-    let temp_dir = engine::storage::temp_dir();
     for record in &removed {
-        engine::reclaim_partial(record, &temp_dir, &staged);
+        reclaim_unless_active(record, active.as_deref(), &staged);
     }
     Ok(())
 }
