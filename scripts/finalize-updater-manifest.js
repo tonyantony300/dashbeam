@@ -176,10 +176,41 @@ function repointDebEntries(manifest, assets) {
 	return changed
 }
 
+// Every key a release must carry. Concurrent matrix jobs rewrite latest.json and can
+// drop each other's entries; a missing key leaves that platform without updates.
+const EXPECTED_PLATFORMS = [
+	'darwin-aarch64',
+	'darwin-aarch64-app',
+	'darwin-universal',
+	'darwin-universal-app',
+	'darwin-x86_64',
+	'darwin-x86_64-app',
+	'linux-aarch64',
+	'linux-aarch64-appimage',
+	'linux-aarch64-deb',
+	'linux-aarch64-rpm',
+	'linux-x86_64',
+	'linux-x86_64-appimage',
+	'linux-x86_64-deb',
+	'linux-x86_64-rpm',
+	'windows-aarch64',
+	'windows-aarch64-nsis',
+	'windows-x86_64',
+	'windows-x86_64-msi',
+	'windows-x86_64-nsis',
+]
+
 function verifyManifest(manifest, assets, publicKey) {
 	const byId = new Map(assets.map((asset) => [String(asset.id), asset]))
 	const results = new Map() // asset id + signature -> failure reason or null
 	const failures = []
+
+	for (const platform of EXPECTED_PLATFORMS) {
+		if (!manifest.platforms[platform]) {
+			failures.push(`${platform}: missing from ${MANIFEST_NAME}`)
+			console.log(`FAIL  ${platform}: missing from ${MANIFEST_NAME}`)
+		}
+	}
 
 	for (const [platform, entry] of Object.entries(manifest.platforms)) {
 		const id = /\/releases\/assets\/(\d+)$/.exec(entry.url ?? '')?.[1]
