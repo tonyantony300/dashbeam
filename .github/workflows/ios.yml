@@ -207,8 +207,8 @@ jobs:
             local v; v="$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")"
             [ "$v" = "$BUILD_NUMBER" ] || { echo "::error::$(basename "$bundle") CFBundleVersion is $v, expected $BUILD_NUMBER"; exit 1; }
           }
-          check "$app" "group.com.dashbeam.desktop" "applinks:app.dashbeam.net"
-          check "$ext" "group.com.dashbeam.desktop"
+          check "$app" "group.net.dashbeam.share" "applinks:app.dashbeam.net"
+          check "$ext" "group.net.dashbeam.share"
           [ -f "$app/PrivacyInfo.xcprivacy" ] || { echo "::error::PrivacyInfo.xcprivacy missing from the app"; exit 1; }
 
           cp "$ipa" "DashBeam-${VERSION}-${BUILD_NUMBER}.ipa"

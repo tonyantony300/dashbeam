@@ -9,6 +9,9 @@
 # (sources in ../../ios/ShareExtension) with the app group it shares with the
 # app, and the app icon catalog and privacy manifest read from ../../ios
 # (gen/apple is gitignored). Re-sync with upstream when bumping @tauri-apps/cli.
+#
+# The app group is group.net.dashbeam.share, not group.<identifier>: app group
+# ids are global and group.com.dashbeam.desktop is taken by another team.
 name: {{app.name}}
 options:
   bundleIdPrefix: {{app.identifier}}
@@ -49,7 +52,7 @@ targets:
         CFBundleDisplayName: {{app.stylized-name}}
         CFBundleShortVersionString: {{apple.bundle-version-short}}
         CFBundleVersion: "{{apple.bundle-version}}"
-        DashBeamAppGroup: group.{{app.identifier}}
+        DashBeamAppGroup: group.net.dashbeam.share
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -62,7 +65,7 @@ targets:
       path: ShareExtension/ShareExtension.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.{{app.identifier}}
+          - group.net.dashbeam.share
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {{app.identifier}}.ShareExtension
@@ -102,7 +105,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # Read by the native-utils plugin to find what the share extension saved.
-        DashBeamAppGroup: group.{{app.identifier}}
+        DashBeamAppGroup: group.net.dashbeam.share
         # Direct QUIC connections to devices on the same network, and Nearby's
         # mDNS (iroh-mdns-address-lookup advertises `_irohv1._udp`), both need
         # the local network permission. Nearby's raw multicast socket also
@@ -133,7 +136,7 @@ targets:
         com.apple.developer.associated-domains:
           - applinks:app.dashbeam.net
         com.apple.security.application-groups:
-          - group.{{app.identifier}}
+          - group.net.dashbeam.share
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
