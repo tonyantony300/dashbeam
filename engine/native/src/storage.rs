@@ -125,9 +125,16 @@ fn probe_store_dir(dir: &Path) -> anyhow::Result<()> {
     let probe = dir.join(".probe");
     let result = (|| {
         let file = std::fs::File::create(&probe).context("store dir is not writable")?;
-        file.try_lock()
-            .map_err(|e| anyhow::anyhow!("file locking unavailable: {e}"))?;
-        file.unlock().context("file locking unavailable")?;
+        // std has no `try_lock` on Android (always `Unsupported`), and redb
+        // opens unlocked there anyway; the store only ever lives in app cache.
+        #[cfg(not(target_os = "android"))]
+        {
+            file.try_lock()
+                .map_err(|e| anyhow::anyhow!("file locking unavailable: {e}"))?;
+            file.unlock().context("file locking unavailable")?;
+        }
+        #[cfg(target_os = "android")]
+        drop(file);
         anyhow::Ok(())
     })();
     let _ = std::fs::remove_file(&probe);
