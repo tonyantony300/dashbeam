@@ -80,7 +80,6 @@
 		"sortSize": "从大到小",
 		"removedItem": "已移除 {{name}}",
 		"removeItem": "移除 {{name}}",
-		"selectionCleared": "已清除选择",
 		"removeAll": "全部移除",
 		"categories": {
 			"folders": "文件夹",

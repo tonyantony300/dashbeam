@@ -80,7 +80,6 @@
 		"sortSize": "Largest first",
 		"removedItem": "Removed {{name}}",
 		"removeItem": "Remove {{name}}",
-		"selectionCleared": "Selection cleared",
 		"removeAll": "Remove all",
 		"categories": {
 			"folders": "Folders",

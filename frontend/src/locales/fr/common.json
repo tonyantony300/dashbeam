@@ -80,7 +80,6 @@
 		"sortSize": "Plus volumineux d’abord",
 		"removedItem": "{{name}} retiré",
 		"removeItem": "Retirer {{name}}",
-		"selectionCleared": "Sélection effacée",
 		"removeAll": "Tout retirer",
 		"categories": {
 			"folders": "Dossiers",
