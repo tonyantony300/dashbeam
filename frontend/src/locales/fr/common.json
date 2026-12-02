@@ -263,10 +263,15 @@
 		"title": "Paramètres",
 		"navItems": {
 			"appearance": "Thème et langue",
+			"changelog": "Journal des modifications",
 			"general": "Général",
 			"devices": "Appareils",
 			"infra": "Infra",
 			"network": "Réseau"
+		},
+		"changelog": {
+			"current": "Actuelle",
+			"empty": "Cette version ne contient aucune note de version."
 		},
 		"theme": {
 			"description": "Sélectionnez votre thème préféré",
@@ -535,11 +540,9 @@
 		"downloadManually": "Télécharger manuellement",
 		"whatsNew": "Quoi de neuf ?",
 		"whatsNewTitle": "Nouveautés de la version {{version}}",
-		"whatsNewLoading": "Chargement des notes de mise à jour…",
 		"whatsNewUnavailable": "Les notes de mise à jour n'ont pas pu être chargées. Vous pouvez les consulter sur GitHub.",
 		"viewOnGithub": "Consulter sur GitHub",
 		"close": "Fermer",
-		"currentVersion": "Version {{version}}",
 		"lastChecked": "Dernière vérification {{time}}"
 	},
 	"android": {

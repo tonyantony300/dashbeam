@@ -2,6 +2,13 @@
 
 import { execSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+	changelogPath,
+	formatChangelogFile,
+	readChangelogEntry,
+} from './changelog.js'
 
 const CONVENTIONAL =
 	/^(?<type>[a-z]+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<subject>.+)$/i
@@ -170,7 +177,7 @@ function summarizeScopeCommits(scope, commits) {
 		return text
 	}
 
-	let text = `**${capitalize(label)}** — ${subjects[0]}`
+	let text = `**${capitalize(label)}** - ${subjects[0]}`
 	if (subjects.length > 1) {
 		text += `; ${subjects[1]}`
 	}
@@ -412,18 +419,21 @@ function renderContributorSections(contributorData, githubNewContributors) {
 	return lines
 }
 
+/** Parsed, user-facing commits from raw subject lines. */
+export function commitsFromSubjects(subjects) {
+	return subjects
+		.map((subject) => ({ subject, ...parseCommit(subject) }))
+		.filter((commit) => !SKIP_TYPES.has(commit.type))
+		.map(normalizeCommit)
+		.filter(Boolean)
+}
+
 function loadCommits(commitRange) {
 	const raw = sh(`git log ${commitRange} --pretty=format:%s --no-merges`)
 
 	if (!raw) return []
 
-	return raw
-		.split('\n')
-		.filter(Boolean)
-		.map((subject) => ({ subject, ...parseCommit(subject) }))
-		.filter((commit) => !SKIP_TYPES.has(commit.type))
-		.map(normalizeCommit)
-		.filter(Boolean)
+	return commitsFromSubjects(raw.split('\n').filter(Boolean))
 }
 
 function tryGithubGeneratedNotes(currentTag, previousTag, repository) {
@@ -497,47 +507,25 @@ function extractGithubSections(body) {
 	return { prLines, contributors }
 }
 
-function buildReleaseNotes({
-	currentTag,
-	previousTag,
-	repository,
-	githubBody,
-	commits,
-	commitRange,
-}) {
+/**
+ * First draft of `changelog/<version>.md` from the commits since the last
+ * release. Meant to be rewritten by hand into what users should read.
+ */
+export function buildDraftEntry(commits) {
 	const features = commits.filter((commit) => FEATURE_TYPES.has(commit.type))
 	const fixes = commits.filter((commit) => FIX_TYPES.has(commit.type))
 	const improvements = commits.filter((commit) =>
 		IMPROVEMENT_TYPES.has(commit.type)
 	)
-
-	const { prLines, contributors: githubNewContributors } =
-		extractGithubSections(githubBody)
-	const contributorData = collectContributors(
-		commitRange,
-		previousTag,
-		repository,
-		githubBody
-	)
 	const highlights = pickHighlights(features)
 
 	const lines = []
 
-	if (RELEASE_CALLOUT) {
-		lines.push(RELEASE_CALLOUT, '')
-	}
-
 	if (highlights.length > 0) {
-		lines.push('## Release highlights', '')
+		lines.push('## Highlights', '')
 		for (const highlight of highlights) {
 			lines.push(bullet(highlight))
 		}
-		lines.push('')
-	}
-
-	if (prLines.length > 0) {
-		lines.push("## What's changed", '')
-		lines.push(...prLines)
 		lines.push('')
 	}
 
@@ -556,21 +544,77 @@ function buildReleaseNotes({
 		lines.push('')
 	}
 
-	lines.push(
-		...renderContributorSections(contributorData, githubNewContributors)
-	)
+	// Plain dashes only: commit subjects sometimes carry an em dash.
+	const text = lines
+		.join('\n')
+		.replace(/\s*\u2014\s*/g, ' - ')
+		.trim()
+	return text ? `${text}\n` : ''
+}
 
-	if (previousTag) {
-		lines.push(
-			`**Full Changelog**: https://github.com/${repository}/compare/${previousTag}...${currentTag}`
-		)
+/** The GitHub release body: the changelog entry, then what only GitHub needs. */
+export function composeReleaseBody({
+	callout,
+	entry,
+	prLines,
+	contributorLines,
+	compareLine,
+}) {
+	const lines = []
+
+	if (callout) {
+		lines.push(callout, '')
+	}
+
+	lines.push(entry.trim(), '')
+
+	if (prLines.length > 0) {
+		lines.push("## What's changed", '')
+		lines.push(...prLines)
 		lines.push('')
+	}
+
+	lines.push(...contributorLines)
+
+	if (compareLine) {
+		lines.push(compareLine, '')
 	}
 
 	lines.push('---', '')
 	lines.push('See the assets below to download and install this version.')
 
 	return `${lines.join('\n').trim()}\n`
+}
+
+function buildReleaseNotes({
+	entry,
+	currentTag,
+	previousTag,
+	repository,
+	githubBody,
+	commitRange,
+}) {
+	const { prLines, contributors: githubNewContributors } =
+		extractGithubSections(githubBody)
+	const contributorData = collectContributors(
+		commitRange,
+		previousTag,
+		repository,
+		githubBody
+	)
+
+	return composeReleaseBody({
+		callout: RELEASE_CALLOUT,
+		entry,
+		prLines,
+		contributorLines: renderContributorSections(
+			contributorData,
+			githubNewContributors
+		),
+		compareLine: previousTag
+			? `**Full Changelog**: https://github.com/${repository}/compare/${previousTag}...${currentTag}`
+			: '',
+	})
 }
 
 function writeGithubOutput(notes) {
@@ -580,10 +624,55 @@ function writeGithubOutput(notes) {
 	fs.appendFileSync(outputPath, `notes<<EOF\n${notes}EOF\n`)
 }
 
+/** `--draft <version>`: write the entry for a release that is not tagged yet. */
+function draftEntry(version) {
+	if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
+		console.error('Error: --draft needs a version, e.g. --draft 0.7.4')
+		process.exit(1)
+	}
+
+	const file = changelogPath(version)
+	const shown = path.relative(process.cwd(), file)
+	if (fs.existsSync(file)) {
+		console.log(`${shown} already exists; leaving it as it is.`)
+		return
+	}
+
+	// Local tags only: fetching with --force --prune would rewrite them.
+	const previousTag = getPreviousTag(`v${version}`)
+	const commits = loadCommits(getCommitRange(`v${version}`, previousTag))
+
+	fs.mkdirSync(path.dirname(file), { recursive: true })
+	// Today's date, in local time; adjust it if the release ships later.
+	const now = new Date()
+	const date = [
+		now.getFullYear(),
+		String(now.getMonth() + 1).padStart(2, '0'),
+		String(now.getDate()).padStart(2, '0'),
+	].join('-')
+	fs.writeFileSync(
+		file,
+		formatChangelogFile({
+			title: null,
+			date,
+			notes: buildDraftEntry(commits),
+		})
+	)
+	console.log(
+		`Drafted ${shown} from the commits since ${previousTag || 'the first commit'}.`
+	)
+}
+
 function main() {
+	const draftFlag = process.argv.indexOf('--draft')
+	if (draftFlag !== -1) {
+		draftEntry(process.argv[draftFlag + 1])
+		return
+	}
+
 	const currentTag =
 		process.env.CURRENT_TAG ??
-		process.argv[2] ??
+		process.argv.slice(2).find((arg) => !arg.startsWith('--')) ??
 		sh('git describe --tags --exact-match 2>/dev/null || true')
 	const repository =
 		process.env.GITHUB_REPOSITORY ??
@@ -597,6 +686,15 @@ function main() {
 		process.exit(1)
 	}
 
+	const version = currentTag.replace(/^v/, '')
+	const entry = readChangelogEntry(version)
+	if (!entry) {
+		console.error(
+			`Error: changelog/${version}.md is missing or empty; the release notes start from it`
+		)
+		process.exit(1)
+	}
+
 	try {
 		sh('git fetch --tags --force --prune origin')
 	} catch {
@@ -605,7 +703,6 @@ function main() {
 
 	const previousTag = process.env.PREVIOUS_TAG ?? getPreviousTag(currentTag)
 	const commitRange = getCommitRange(currentTag, previousTag)
-	const commits = loadCommits(commitRange)
 	const githubBody = tryGithubGeneratedNotes(
 		currentTag,
 		previousTag,
@@ -613,11 +710,11 @@ function main() {
 	)
 
 	const notes = buildReleaseNotes({
+		entry,
 		currentTag,
 		previousTag,
 		repository,
 		githubBody,
-		commits,
 		commitRange,
 	})
 
@@ -633,4 +730,10 @@ function main() {
 	}
 }
 
-main()
+// Importable for tests without running a release.
+if (
+	process.argv[1] &&
+	fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+) {
+	main()
+}

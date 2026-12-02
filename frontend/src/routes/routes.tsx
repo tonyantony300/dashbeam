@@ -6,6 +6,7 @@ import { IndexPage } from '.'
 import { HistoryPage } from './history'
 import { NotFoundPage } from './notfound'
 import { SettingsPage } from './settings'
+import { SettingChangelogPage } from './settings.changelog'
 import { SettingDevicesPage } from './settings.devices'
 import { SettingGeneralPage } from './settings.general'
 import { SettingNetworkPage } from './settings.network'
@@ -56,6 +57,10 @@ export const routers = createBrowserRouter(
 						{
 							path: 'devices',
 							Component: SettingDevicesPage,
+						},
+						{
+							path: 'changelog',
+							Component: SettingChangelogPage,
 						},
 					],
 				},

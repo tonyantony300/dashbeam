@@ -17,7 +17,8 @@ import {
 } from '../lib/platform'
 import { invoke } from '../lib/platform-api'
 import { openExternalUrl } from '../lib/openExternalUrl'
-import { fetchReleaseNotes, shouldAnnounceUpdate } from '../lib/release-notes'
+import { BUNDLED_RELEASE_NOTES } from '../lib/bundled-changelog'
+import { shouldAnnounceUpdate } from '../lib/release-notes'
 import { VERSION } from '../lib/version'
 import { useUpdaterStore } from '../store/updater-store'
 import { useTransferBusy } from './use-transfer-busy'
@@ -44,7 +45,7 @@ export type UpdateInfo = {
 	version: string
 	handle: TauriUpdate | null
 	url: string | null
-	/** Notes from the update manifest; the dialog prefers GitHub's. */
+	/** Notes from the update manifest, shown by "What's new" before updating. */
 	notes: string | null
 } | null
 
@@ -348,26 +349,14 @@ export const useRestartToUpdate = () => {
 	return { confirming, requestRestart, cancel }
 }
 
-/** GitHub's notes for one release; cached for the session once fetched. */
-export const releaseNotesQueryOptions = (version: string) =>
-	queryOptions({
-		queryKey: ['updater', 'release-notes', version] as const,
-		queryFn: ({ signal }) => fetchReleaseNotes(version, signal),
-		staleTime: Number.POSITIVE_INFINITY,
-		retry: 1,
-		refetchOnWindowFocus: false,
-		refetchOnReconnect: false,
-	})
-
 const LAST_SEEN_VERSION_KEY = 'dashbeam.updater.last-seen-version'
 
 /**
- * Opens "What's new" once, on the first launch after an update. The notes are
- * fetched first so an offline launch gets no empty popup; the version is
- * recorded either way, and Settings keeps a link to the same dialog.
+ * Opens "What's new" once, on the first launch after an update. The notes ship
+ * with the app, so this works offline; the version is recorded either way,
+ * and Settings keeps a link to the same dialog.
  */
 export const useAnnounceInstalledUpdate = () => {
-	const queryClient = useQueryClient()
 	const openWhatsNew = useUpdaterStore((s) => s.openWhatsNew)
 
 	useEffect(() => {
@@ -381,12 +370,8 @@ export const useAnnounceInstalledUpdate = () => {
 			// Without storage there is no telling an update from any other launch.
 			return
 		}
+		if (!BUNDLED_RELEASE_NOTES) return
 		if (!shouldAnnounceUpdate(lastSeen, VERSION)) return
-		queryClient
-			.fetchQuery(releaseNotesQueryOptions(VERSION))
-			.then(() => openWhatsNew({ version: VERSION, installed: true }))
-			.catch((error) => {
-				console.warn('Skipping the post-update notes:', error)
-			})
-	}, [queryClient, openWhatsNew])
+		openWhatsNew({ version: VERSION, installed: true })
+	}, [openWhatsNew])
 }

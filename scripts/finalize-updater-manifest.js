@@ -3,7 +3,8 @@
 /**
  * Makes the release's latest.json agree with the assets actually on the release,
  * then proves it: every updater entry must point at an existing asset whose
- * bytes verify against the updater public key.
+ * bytes verify against the updater public key. Also fills its `notes` from the
+ * release's changelog entry.
  *
  * patch-linux-deb.js replaces the .deb (and its .sig) after tauri-action wrote
  * latest.json, so the -deb entries are repointed here. This runs once, after all
@@ -23,6 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { applyManifestNotes } from './changelog.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.join(__dirname, '..')
@@ -287,7 +289,19 @@ if (!manifestAsset)
 	fail(`${MANIFEST_NAME} is missing from release ${releaseId}`)
 
 const manifest = JSON.parse(downloadAsset(manifestAsset.id).toString())
-const changed = checkOnly ? false : repointDebEntries(manifest, assets)
+let changed = false
+if (!checkOnly) {
+	changed = repointDebEntries(manifest, assets)
+	// The app shows these as "What's new" for a pending update.
+	try {
+		if (applyManifestNotes(manifest)) {
+			changed = true
+			console.log(`Set notes from changelog/${manifest.version}.md`)
+		}
+	} catch (error) {
+		fail(error.message)
+	}
+}
 
 const failures = verifyManifest(manifest, assets, loadPublicKey())
 if (failures.length > 0) {

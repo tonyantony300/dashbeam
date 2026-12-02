@@ -263,10 +263,15 @@
 		"title": "Settings",
 		"navItems": {
 			"appearance": "Theme & Language",
+			"changelog": "Changelog",
 			"general": "General",
 			"devices": "Devices",
 			"infra": "Infra",
 			"network": "Network"
+		},
+		"changelog": {
+			"current": "Current",
+			"empty": "This build has no release notes."
 		},
 		"theme": {
 			"description": "Select your preferred theme",
@@ -539,11 +544,9 @@
 		"downloadManually": "Download manually",
 		"whatsNew": "What's new",
 		"whatsNewTitle": "What's new in {{version}}",
-		"whatsNewLoading": "Loading release notes…",
 		"whatsNewUnavailable": "The release notes couldn't be loaded. You can read them on GitHub.",
 		"viewOnGithub": "View on GitHub",
 		"close": "Close",
-		"currentVersion": "Version {{version}}",
 		"lastChecked": "Last checked {{time}}"
 	},
 	"android": {
