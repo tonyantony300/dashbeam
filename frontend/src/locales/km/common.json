@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "ផ្ញើ",
-		"subtitle": "ចែករំលែកឯកសារ ឬថតឯកសារតាមការតភ្ជាប់ peer-to-peer ដែលបានអ៊ិនគ្រីបទិន្នន័យ។",
+		"subtitle": "ចែករំលែកឯកសារ ថតឯកសារ ឬអត្ថបទតាមការតភ្ជាប់ peer-to-peer ដែលបានអ៊ិនគ្រីបទិន្នន័យ។",
 		"stoppingTransmission": "កំពុងបញ្ឈប់ការផ្ញើ...",
 		"startSharing": "ចាប់ផ្តើមចែករំលែក",
 		"startingShare": "កំពុងចាប់ផ្តើមចែករំលែក...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... និង {{count}} ទៀត",
 		"browseFile": "រកមើលឯកសារ",
 		"browseFolder": "រកមើលថតឯកសារ",
+		"browseText": "អត្ថបទ",
 		"addMoreFiles": "បន្ថែមឯកសារបន្ថែម",
 		"addMoreFolders": "បន្ថែមថតបន្ថែម",
 		"multipleItemsSelected": "{{firstName}} និង {{count}} ទៀត",
@@ -74,8 +75,19 @@
 		"sortSize": "ធំបំផុតមុន",
 		"removedItem": "បានដក {{name}} ចេញ",
 		"removeItem": "ដក {{name}} ចេញ",
-		"selectionCleared": "បានសម្អាតការជ្រើស",
 		"removeAll": "ដកចេញទាំងអស់",
+		"text": {
+			"title": "សរសេរសារ",
+			"editTitle": "កែសម្រួលសារ",
+			"placeholder": "វាយ ឬបិទភ្ជាប់អត្ថបទ…",
+			"add": "បន្ថែម",
+			"save": "រក្សាទុក",
+			"edit": "កែសម្រួល",
+			"itemLabel": "សារ",
+			"shortcutHint": "{{shortcut}} ដើម្បីបន្ថែម",
+			"longTextAsFile": "អត្ថបទនេះវែង ដូច្នេះវានឹងត្រូវបានទទួលជាឯកសារ .txt ជំនួសឱ្យសារ។",
+			"addFailed": "មិនអាចបន្ថែមអត្ថបទនេះបានទេ។ សូមព្យាយាមម្តងទៀត។"
+		},
 		"addMore": "បន្ថែមទៀត",
 		"categories": {
 			"folders": "ថត",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "បន្ថែមឯកសារ",
 		"addFolder": "បន្ថែមថត",
+		"addText": "បន្ថែមអត្ថបទ",
 		"clearSelection": "សម្អាតការជ្រើស",
 		"exitSharing": "ចេញពីការចែករំលែក",
 		"pairDevice": "ផ្គុំគូឧបករណ៍",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "សារ",
+			"titleUnknown": "សារថ្មី",
+			"sentYou": "បានផ្ញើសារមកអ្នក",
+			"fromPairedTitle": "សារពីឧបករណ៍ដែលបានផ្គុំគូ",
+			"fromNearbyTitle": "សារពីឧបករណ៍នៅក្បែរ",
+			"wantsToSend": "{{sender}} ចង់ផ្ញើសារមកអ្នក។",
+			"wantsToSendNearby": "{{sender}} (មិនទាន់ផ្ទៀងផ្ទាត់) ចង់ផ្ញើសារមកអ្នក។",
+			"open": "បើក",
+			"openMessage": "បើកសារ",
+			"pairAndOpen": "ផ្គុំគូ និងបើក",
+			"trustAndOpen": "ទុកចិត្ត និងបើក",
+			"trustHint": "ឧបករណ៍នេះបានផ្គុំគូហើយ ប៉ុន្តែមិនទាន់ត្រូវបានទុកចិត្តទេ។ ទុកចិត្តវា ដើម្បីទទួលសារ និងឯកសាររបស់វាដោយមិនចាំបាច់សួរ។",
+			"ignore": "មិនអើពើ",
+			"copy": "ចម្លង",
+			"copied": "បានចម្លង",
+			"save": "រក្សាទុកជា .txt",
+			"saved": "បានរក្សាទុកសារ",
+			"saveFailed": "មិនអាចរក្សាទុកសារបានទេ",
+			"close": "បិទ",
+			"next": "បន្ទាប់ ({{count}} ទៀត)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "បើក",
 		"wasStopped": "ការផ្ទេរត្រូវបានបញ្ឈប់មុនពេលបញ្ចប់។",
 		"successMessage": "ការផ្ទេររបស់អ្នកបានបញ្ចប់ដោយជោគជ័យ។",
+		"messageDelivered": "សារបានទៅដល់ហើយ!",
+		"messageDeliveredDesc": "សាររបស់អ្នកត្រូវបានទទួលនៅលើឧបករណ៍ផ្សេងទៀត។",
 		"file": "ឯកសារ",
 		"files": "ឯកសារ",
 		"folder": "ថតឯកសារ",
@@ -476,5 +513,15 @@
 		"survey": "ជួយរៀបចំ DashBeam Pro៖ ការស្ទង់មតិ 1 នាទី",
 		"maybeLater": "ពេលក្រោយ",
 		"dontAskAgain": "កុំសួរម្តងទៀត"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} បានផ្ញើសារមកអ្នក",
+		"nearbyMessageTitle": "{{sender}} នៅក្បែរចង់ផ្ញើសារមកអ្នក",
+		"messageBody": "បើក DashBeam ដើម្បីអាន"
+	},
+	"history": {
+		"row": {
+			"message": "សារ"
+		}
 	}
 }

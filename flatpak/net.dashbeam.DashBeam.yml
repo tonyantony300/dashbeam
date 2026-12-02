@@ -17,7 +17,6 @@ finish-args:
   # Optional "Send with DashBeam" entry in GNOME Files (Settings > General).
   - --filesystem=xdg-data/nautilus/scripts:create
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --talk-name=org.freedesktop.Notifications
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
@@ -33,8 +32,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/tonyantony300/dashbeam.git
-        tag: v0.6.2
-        commit: c24a704d6f7efd20beadd8707fac3e44e9a9cc5d
+        tag: v0.7.3
+        commit: b89dbad471a4494f1a44f69ab6782bd531ba952c
       - cargo-sources.json
       - node-sources.json
       - type: archive

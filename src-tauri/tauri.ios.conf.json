@@ -1,5 +1,6 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
+	"identifier": "net.dashbeam.app",
 	"bundle": {
 		"iOS": {
 			"template": "src-tauri/ios/project.yml",

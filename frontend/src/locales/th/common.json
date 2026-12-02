@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "ส่ง",
-		"subtitle": "แชร์ไฟล์หรือโฟลเดอร์ผ่านการเชื่อมต่อแบบ peer-to-peer ที่เข้ารหัส",
+		"subtitle": "แชร์ไฟล์ โฟลเดอร์ หรือข้อความผ่านการเชื่อมต่อแบบ peer-to-peer ที่เข้ารหัส",
 		"stoppingTransmission": "กำลังหยุดการส่ง...",
 		"startSharing": "เริ่มแชร์",
 		"startingShare": "กำลังเริ่มแชร์...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... และอีก {{count}} รายการ",
 		"browseFile": "เลือกไฟล์",
 		"browseFolder": "เลือกโฟลเดอร์",
+		"browseText": "ข้อความ",
 		"addMoreFiles": "เพิ่มไฟล์",
 		"addMoreFolders": "เพิ่มโฟลเดอร์",
 		"multipleItemsSelected": "{{firstName}} และอีก {{count}} รายการ",
@@ -74,8 +75,19 @@
 		"sortSize": "ใหญ่สุดก่อน",
 		"removedItem": "นำ {{name}} ออกแล้ว",
 		"removeItem": "นำ {{name}} ออก",
-		"selectionCleared": "ล้างการเลือกแล้ว",
 		"removeAll": "นำออกทั้งหมด",
+		"text": {
+			"title": "พิมพ์ข้อความ",
+			"editTitle": "แก้ไขข้อความ",
+			"placeholder": "พิมพ์หรือวางข้อความ…",
+			"add": "เพิ่ม",
+			"save": "บันทึก",
+			"edit": "แก้ไข",
+			"itemLabel": "ข้อความ",
+			"shortcutHint": "กด {{shortcut}} เพื่อเพิ่ม",
+			"longTextAsFile": "ข้อความนี้ยาว จึงจะได้รับเป็นไฟล์ .txt แทนข้อความ",
+			"addFailed": "ไม่สามารถเพิ่มข้อความนี้ได้ โปรดลองอีกครั้ง"
+		},
 		"addMore": "เพิ่มอีก",
 		"categories": {
 			"folders": "โฟลเดอร์",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "เพิ่มไฟล์",
 		"addFolder": "เพิ่มโฟลเดอร์",
+		"addText": "เพิ่มข้อความ",
 		"clearSelection": "ล้างการเลือก",
 		"exitSharing": "ออกจากการแชร์",
 		"pairDevice": "จับคู่อุปกรณ์",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "ข้อความ",
+			"titleUnknown": "ข้อความใหม่",
+			"sentYou": "ส่งข้อความถึงคุณ",
+			"fromPairedTitle": "ข้อความจากอุปกรณ์ที่จับคู่แล้ว",
+			"fromNearbyTitle": "ข้อความจากอุปกรณ์ใกล้เคียง",
+			"wantsToSend": "{{sender}} ต้องการส่งข้อความถึงคุณ",
+			"wantsToSendNearby": "{{sender}} (ยังไม่ยืนยัน) ต้องการส่งข้อความถึงคุณ",
+			"open": "เปิด",
+			"openMessage": "เปิดข้อความ",
+			"pairAndOpen": "จับคู่และเปิด",
+			"trustAndOpen": "เชื่อถือและเปิด",
+			"trustHint": "อุปกรณ์นี้จับคู่แล้วแต่ยังไม่ได้รับความเชื่อถือ เชื่อถืออุปกรณ์นี้เพื่อรับข้อความและไฟล์โดยไม่ต้องถามก่อน",
+			"ignore": "ไม่สนใจ",
+			"copy": "คัดลอก",
+			"copied": "คัดลอกแล้ว",
+			"save": "บันทึกเป็น .txt",
+			"saved": "บันทึกข้อความแล้ว",
+			"saveFailed": "ไม่สามารถบันทึกข้อความได้",
+			"close": "ปิด",
+			"next": "ถัดไป (อีก {{count}} ข้อความ)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "เปิด",
 		"wasStopped": "การส่งถูกหยุดก่อนที่จะเสร็จสมบูรณ์",
 		"successMessage": "การส่งของคุณเสร็จสมบูรณ์แล้ว",
+		"messageDelivered": "ส่งข้อความถึงแล้ว!",
+		"messageDeliveredDesc": "อุปกรณ์อีกเครื่องได้รับข้อความของคุณแล้ว",
 		"file": "ไฟล์",
 		"files": "ไฟล์",
 		"folder": "โฟลเดอร์",
@@ -476,5 +513,15 @@
 		"survey": "ช่วยกำหนดทิศทาง DashBeam Pro: แบบสอบถาม 1 นาที",
 		"maybeLater": "ไว้ทีหลัง",
 		"dontAskAgain": "ไม่ต้องถามอีก"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} ส่งข้อความถึงคุณ",
+		"nearbyMessageTitle": "{{sender}} ที่อยู่ใกล้เคียงต้องการส่งข้อความถึงคุณ",
+		"messageBody": "เปิด DashBeam เพื่ออ่าน"
+	},
+	"history": {
+		"row": {
+			"message": "ข้อความ"
+		}
 	}
 }

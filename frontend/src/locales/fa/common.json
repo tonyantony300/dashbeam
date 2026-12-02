@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "ارسال فایل",
-		"subtitle": "اشتراک‌گذاری فایل و فولدر با اتصال رمزنگاری‌شده‌ی همتا به همتا.",
+		"subtitle": "اشتراک‌گذاری فایل، فولدر و متن با اتصال رمزنگاری‌شده‌ی همتا به همتا.",
 		"stoppingTransmission": "در حال متوقف کردن ارسال...",
 		"startSharing": "شروع اشتراک‌گذاری",
 		"startingShare": "در حال شروع...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... و {{count}} مورد دیگر",
 		"browseFile": "انتخاب فایل",
 		"browseFolder": "انتخاب فولدر",
+		"browseText": "متن",
 		"addMoreFiles": "افزودن فایل‌های بیشتر",
 		"addMoreFolders": "افزودن پوشه‌های بیشتر",
 		"multipleItemsSelected": "{{firstName}} و {{count}} مورد دیگر",
@@ -74,8 +75,19 @@
 		"sortSize": "بزرگ‌ترین اول",
 		"removedItem": "{{name}} حذف شد",
 		"removeItem": "حذف {{name}}",
-		"selectionCleared": "انتخاب پاک شد",
 		"removeAll": "حذف همه",
+		"text": {
+			"title": "پیامی بنویسید",
+			"editTitle": "ویرایش پیام",
+			"placeholder": "متن را بنویسید یا جای‌گذاری کنید…",
+			"add": "افزودن",
+			"save": "ذخیره",
+			"edit": "ویرایش",
+			"itemLabel": "پیام",
+			"shortcutHint": "{{shortcut}} برای افزودن",
+			"longTextAsFile": "این متن طولانی است، بنابراین به‌جای پیام به‌صورت فایل .txt دریافت می‌شود.",
+			"addFailed": "افزودن این متن ممکن نشد. دوباره تلاش کنید."
+		},
 		"addMore": "افزودن موارد بیشتر",
 		"categories": {
 			"folders": "پوشه‌ها",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "افزودن فایل",
 		"addFolder": "افزودن فولدر",
+		"addText": "افزودن متن",
 		"clearSelection": "پاک کردن انتخاب",
 		"exitSharing": "خروج از اشتراک‌گذاری",
 		"pairDevice": "جفت‌کردن دستگاه",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "پیام",
+			"titleUnknown": "پیام جدید",
+			"sentYou": "برای شما پیامی فرستاد",
+			"fromPairedTitle": "پیام ورودی از دستگاه جفت‌شده",
+			"fromNearbyTitle": "پیام ورودی از دستگاهی در نزدیکی",
+			"wantsToSend": "{{sender}} می‌خواهد برای شما پیامی بفرستد.",
+			"wantsToSendNearby": "{{sender}} (تأییدنشده) می‌خواهد برای شما پیامی بفرستد.",
+			"open": "باز کردن",
+			"openMessage": "باز کردن پیام",
+			"pairAndOpen": "جفت‌کردن و باز کردن",
+			"trustAndOpen": "اعتماد و باز کردن",
+			"trustHint": "این دستگاه جفت شده اما مورد اعتماد نیست. به آن اعتماد کنید تا پیام‌ها و فایل‌هایش بدون پرسش دریافت شوند.",
+			"ignore": "نادیده گرفتن",
+			"copy": "کپی",
+			"copied": "کپی شد",
+			"save": "ذخیره به‌صورت .txt",
+			"saved": "پیام ذخیره شد",
+			"saveFailed": "ذخیره‌ی پیام ممکن نشد",
+			"close": "بستن",
+			"next": "بعدی ({{count}} مورد دیگر)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "باز کردن",
 		"wasStopped": "انتقال قبل از اتمام متوقف شد.",
 		"successMessage": "فایل با موفقیت منتقل شد.",
+		"messageDelivered": "پیام تحویل داده شد!",
+		"messageDeliveredDesc": "پیام شما در دستگاه دیگر دریافت شد.",
 		"file": "فایل",
 		"files": "فایل‌ها",
 		"folder": "فولدر",
@@ -476,5 +513,15 @@
 		"survey": "در شکل‌دادن به DashBeam Pro کمک کنید: نظرسنجی یک‌دقیقه‌ای",
 		"maybeLater": "شاید بعداً",
 		"dontAskAgain": "دیگر نپرس"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} برای شما پیامی فرستاد",
+		"nearbyMessageTitle": "{{sender}} در نزدیکی شما می‌خواهد پیامی بفرستد",
+		"messageBody": "برای خواندن آن DashBeam را باز کنید"
+	},
+	"history": {
+		"row": {
+			"message": "پیام"
+		}
 	}
 }

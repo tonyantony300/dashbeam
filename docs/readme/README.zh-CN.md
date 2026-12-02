@@ -103,20 +103,20 @@ DashBeam 将始终免费且开源。我们正在探索一些需要服务器支�
   </tr>
   <tr>
     <td>💻 <b>Windows (x64)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64-setup.exe'>Setup.exe</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64_en-US.msi'>MSI</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64-portable.zip'>Portable ZIP</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64-setup.exe'>Setup.exe</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64_en-US.msi'>MSI</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64-portable.zip'>Portable ZIP</a></td>
     <td>~10 MB</td>
   </tr>
   <tr>
     <td>💻 <b>macOS (Universal)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_universal.dmg'>DashBeam.dmg</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_aarch64.dmg'>Apple Silicon</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64.dmg'>Intel</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_universal.dmg'>DashBeam.dmg</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_aarch64.dmg'>Apple Silicon</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64.dmg'>Intel</a></td>
     <td>~15 MB</td>
   </tr>
   <tr>
     <td>💻 <b>Linux (amd64)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_amd64.deb'>DashBeam.deb</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-0.7.2-1.x86_64.rpm'>.rpm</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_amd64.AppImage'>AppImage</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_amd64.deb'>DashBeam.deb</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-0.7.3-1.x86_64.rpm'>.rpm</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_amd64.AppImage'>AppImage</a></td>
     <td>~13 MB</td>
   </tr>
   <tr>
@@ -125,7 +125,7 @@ DashBeam 将始终免费且开源。我们正在探索一些需要服务器支�
 <a href="https://play.google.com/store/apps/details?id=com.dashbeam.android"><img src="../../assets/gplay.png" height="30" alt="Get it on Google Play"></a>
 </div>
 </td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-arm64.apk'>arm64 APK</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-armv7.apk'>armv7</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-universal.apk'>universal</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-arm64.apk'>arm64 APK</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-armv7.apk'>armv7</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-universal.apk'>universal</a></td>
     <td>~15 MB</td>
   </tr>
   <tr>
@@ -189,7 +189,7 @@ DashBeam 将始终免费且开源。我们正在探索一些需要服务器支�
 
 ## 底层原理
 
-DashBeam 基于 [Iroh](https://www.iroh.computer) 构建——这是一套现代的点对点网络栈，简化了设备之间的直接通信。实践中，这意味着设备通过加密的 QUIC 通信，文件以内容寻址 blob 形式传输，当直连不可用时，中继会协助建立连接。
+DashBeam 基于 [Iroh](https://www.iroh.computer) 构建 - 这是一套现代的点对点网络栈，简化了设备之间的直接通信。实践中，这意味着设备通过加密的 QUIC 通信，文件以内容寻址 blob 形式传输，当直连不可用时，中继会协助建立连接。
 
 > **详细版本：**[Under the hood](https://dashbeam.net/en/under-the-hood) 以叙述的方式讲解同一套架构 - 用指纹代替文件名、用名字代替地址、打洞、漫游，以及每个中间环节分别能看到什么、看不到什么。
 
@@ -284,7 +284,7 @@ QUIC（基于 UDP，与 HTTP/3 同源）将 TLS 1.3 融入传输层。对 DashBe
 
 ## 加入我们的 [Discord](https://discord.gg/xwb7z22Eve) 参与贡献
 
-参与贡献的最佳方式是加入我们的 Discord 并打个招呼。介绍一下自己，分享您的技能或兴趣——无论是编码、测试、设计还是其他领域。您也可以提交 issue、建议修复或提出想法。维护者会在每一步为您提供指导。
+参与贡献的最佳方式是加入我们的 Discord 并打个招呼。介绍一下自己，分享您的技能或兴趣 - 无论是编码、测试、设计还是其他领域。您也可以提交 issue、建议修复或提出想法。维护者会在每一步为您提供指导。
 
 这里是获取背景信息、对齐方向并与[社区](https://discord.gg/xwb7z22Eve)协作的最佳场所。
 
@@ -327,7 +327,7 @@ AGPL-3.0
 <!-- <div align="center" style="color: gray;"></div> -->
 
 [badge-website]: https://img.shields.io/badge/website-dashbeam.net-orange
-[badge-version]: https://img.shields.io/badge/version-0.7.2-blue
+[badge-version]: https://img.shields.io/badge/version-0.7.3-blue
 [badge-discord]: https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white
 [badge-platforms]: https://img.shields.io/badge/platforms-macOS%2C%20Windows%2C%20Linux%2C%20Android%2C%20CLI%2C%20-green
 [badge-sponsor]: https://img.shields.io/badge/sponsor-ff69b4

@@ -17,6 +17,8 @@ pub static TEMP_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub const SEND_DIR_PREFIX: &str = ".dashbeam-send-";
 /// Directory name prefix of every partial-receive blob store.
 pub const RECV_DIR_PREFIX: &str = ".dashbeam-recv-";
+/// Prefix of a directory holding one staged text item (see `text_item`).
+pub const TEXT_DIR_PREFIX: &str = ".dashbeam-text-";
 /// Prefixes older builds used. Never created any more; the shell still sweeps
 /// them at launch so an upgrade leaves nothing behind in the temp dir.
 pub const LEGACY_DIR_PREFIXES: [&str; 2] = [".sendme-send-", ".sendme-recv-"];
@@ -125,9 +127,16 @@ fn probe_store_dir(dir: &Path) -> anyhow::Result<()> {
     let probe = dir.join(".probe");
     let result = (|| {
         let file = std::fs::File::create(&probe).context("store dir is not writable")?;
-        file.try_lock()
-            .map_err(|e| anyhow::anyhow!("file locking unavailable: {e}"))?;
-        file.unlock().context("file locking unavailable")?;
+        // std has no `try_lock` on Android (always `Unsupported`), and redb
+        // opens unlocked there anyway; the store only ever lives in app cache.
+        #[cfg(not(target_os = "android"))]
+        {
+            file.try_lock()
+                .map_err(|e| anyhow::anyhow!("file locking unavailable: {e}"))?;
+            file.unlock().context("file locking unavailable")?;
+        }
+        #[cfg(target_os = "android")]
+        drop(file);
         anyhow::Ok(())
     })();
     let _ = std::fs::remove_file(&probe);

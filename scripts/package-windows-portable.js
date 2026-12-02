@@ -35,7 +35,7 @@ const PORTABLE_README_BODY = `${PRODUCT_NAME} portable (no installer)
 
 1. Extract this folder anywhere (USB drive, Downloads, etc.).
 2. Run ${PRODUCT_NAME}.exe.
-3. Keep the .portable file next to the executable — do not delete it.
+3. Keep the .portable file next to the executable - do not delete it.
 
 Notes
 - App data is stored under your user profile (not inside this folder).

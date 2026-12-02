@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Enviar",
-		"subtitle": "Compartilhe arquivos ou pastas por meio de conexões criptografadas ponto a ponto.",
+		"subtitle": "Compartilhe arquivos, pastas ou texto por meio de conexões criptografadas ponto a ponto.",
 		"stoppingTransmission": "Parando transmissão...",
 		"startSharing": "Iniciar Compartilhamento",
 		"startingShare": "Iniciando Compartilhamento...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... e mais {{count}}",
 		"browseFile": "Navegar Arquivo",
 		"browseFolder": "Navegar Pasta",
+		"browseText": "Texto",
 		"addMoreFiles": "Adicionar mais arquivos",
 		"addMoreFolders": "Adicionar mais pastas",
 		"multipleItemsSelected": "{{firstName}} e mais {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Maiores primeiro",
 		"removedItem": "{{name}} removido",
 		"removeItem": "Remover {{name}}",
-		"selectionCleared": "Seleção limpa",
 		"removeAll": "Remover tudo",
+		"text": {
+			"title": "Digite uma mensagem",
+			"editTitle": "Editar mensagem",
+			"placeholder": "Digite ou cole um texto…",
+			"add": "Adicionar",
+			"save": "Salvar",
+			"edit": "Editar",
+			"itemLabel": "Mensagem",
+			"shortcutHint": "{{shortcut}} para adicionar",
+			"longTextAsFile": "Este texto é longo, então será recebido como um arquivo .txt em vez de uma mensagem.",
+			"addFailed": "Não foi possível adicionar este texto. Tente novamente."
+		},
 		"addMore": "Adicionar mais",
 		"categories": {
 			"folders": "Pastas",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Adicionar arquivo",
 		"addFolder": "Adicionar pasta",
+		"addText": "Adicionar texto",
 		"clearSelection": "Limpar seleção",
 		"exitSharing": "Sair do compartilhamento",
 		"pairDevice": "Parear dispositivo",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Mensagem",
+			"titleUnknown": "Nova mensagem",
+			"sentYou": "enviou uma mensagem para você",
+			"fromPairedTitle": "Mensagem recebida de dispositivo pareado",
+			"fromNearbyTitle": "Mensagem recebida de um dispositivo próximo",
+			"wantsToSend": "{{sender}} quer enviar uma mensagem para você.",
+			"wantsToSendNearby": "{{sender}} (não verificado) quer enviar uma mensagem para você.",
+			"open": "Abrir",
+			"openMessage": "Abrir mensagem",
+			"pairAndOpen": "Parear e abrir",
+			"trustAndOpen": "Confiar e abrir",
+			"trustHint": "Este dispositivo está pareado, mas não é confiável. Confie nele para receber suas mensagens e arquivos sem confirmação.",
+			"ignore": "Ignorar",
+			"copy": "Copiar",
+			"copied": "Copiado",
+			"save": "Salvar como .txt",
+			"saved": "Mensagem salva",
+			"saveFailed": "Não foi possível salvar a mensagem",
+			"close": "Fechar",
+			"next": "Próxima (mais {{count}})"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Abrir",
 		"wasStopped": "A transferência foi parada antes da conclusão.",
 		"successMessage": "Sua transferência foi concluída com sucesso.",
+		"messageDelivered": "Mensagem entregue!",
+		"messageDeliveredDesc": "Sua mensagem foi recebida no outro dispositivo.",
 		"file": "Arquivo",
 		"files": "Arquivos",
 		"folder": "Pasta",
@@ -476,5 +513,15 @@
 		"survey": "Ajude a moldar o DashBeam Pro: pesquisa de 1 minuto",
 		"maybeLater": "Talvez depois",
 		"dontAskAgain": "Não perguntar novamente"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} enviou uma mensagem para você",
+		"nearbyMessageTitle": "{{sender}}, que está por perto, quer enviar uma mensagem para você",
+		"messageBody": "Abra o DashBeam para ler"
+	},
+	"history": {
+		"row": {
+			"message": "Mensagem"
+		}
 	}
 }

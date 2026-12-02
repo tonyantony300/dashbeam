@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Yuborish",
-		"subtitle": "Fayl yoki papkalarni shifrlangan peer-to-peer ulanishlari orqali ulashing.",
+		"subtitle": "Fayl, papka yoki matnni shifrlangan peer-to-peer ulanishlari orqali ulashing.",
 		"stoppingTransmission": "Uzatish to'xtatilmoqda...",
 		"startSharing": "Ulashishni boshlash",
 		"startingShare": "Ulashish boshlanmoqda...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... va yana {{count}}",
 		"browseFile": "Faylni tanlash",
 		"browseFolder": "Papkani tanlash",
+		"browseText": "Matn",
 		"addMoreFiles": "Yana fayllar qo'shish",
 		"addMoreFolders": "Yana papkalar qo'shish",
 		"multipleItemsSelected": "{{firstName}} va yana {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Avval kattalari",
 		"removedItem": "{{name}} olib tashlandi",
 		"removeItem": "{{name}}ni olib tashlash",
-		"selectionCleared": "Tanlov tozalandi",
 		"removeAll": "Hammasini olib tashlash",
+		"text": {
+			"title": "Xabar yozing",
+			"editTitle": "Xabarni tahrirlash",
+			"placeholder": "Matn yozing yoki joylang…",
+			"add": "Qo'shish",
+			"save": "Saqlash",
+			"edit": "Tahrirlash",
+			"itemLabel": "Xabar",
+			"shortcutHint": "Qo'shish uchun {{shortcut}}",
+			"longTextAsFile": "Bu matn uzun, shuning uchun u xabar o'rniga .txt fayl sifatida qabul qilinadi.",
+			"addFailed": "Matnni qo'shib bo'lmadi. Qayta urinib ko'ring."
+		},
 		"addMore": "Yana qoʻshish",
 		"categories": {
 			"folders": "Jildlar",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Fayl qo'shish",
 		"addFolder": "Papka qo'shish",
+		"addText": "Matn qo'shish",
 		"clearSelection": "Tanlovni tozalash",
 		"exitSharing": "Ulashishdan chiqish",
 		"pairDevice": "Qurilmani juftlash",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Xabar",
+			"titleUnknown": "Yangi xabar",
+			"sentYou": "sizga xabar yubordi",
+			"fromPairedTitle": "Juftlangan qurilmadan kiruvchi xabar",
+			"fromNearbyTitle": "Yaqin atrofdagi qurilmadan kiruvchi xabar",
+			"wantsToSend": "{{sender}} sizga xabar yubormoqchi.",
+			"wantsToSendNearby": "{{sender}} (tasdiqlanmagan) sizga xabar yubormoqchi.",
+			"open": "Ochish",
+			"openMessage": "Xabarni ochish",
+			"pairAndOpen": "Juftlash va ochish",
+			"trustAndOpen": "Ishonish va ochish",
+			"trustHint": "Bu qurilma juftlangan, lekin ishonchli emas. Uning xabar va fayllarini so'ramasdan qabul qilish uchun unga ishoning.",
+			"ignore": "E'tiborsiz qoldirish",
+			"copy": "Nusxalash",
+			"copied": "Nusxalandi",
+			"save": ".txt sifatida saqlash",
+			"saved": "Xabar saqlandi",
+			"saveFailed": "Xabarni saqlab bo'lmadi",
+			"close": "Yopish",
+			"next": "Keyingi (yana {{count}} ta)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Ochish",
 		"wasStopped": "Uzatish yakunlanishidan oldin to'xtatildi.",
 		"successMessage": "Uzatish muvaffaqiyatli yakunlandi.",
+		"messageDelivered": "Xabar yetkazildi!",
+		"messageDeliveredDesc": "Xabaringiz boshqa qurilmada qabul qilindi.",
 		"file": "Fayl",
 		"files": "Fayllar",
 		"folder": "Papka",
@@ -476,5 +513,15 @@
 		"survey": "DashBeam Pro’ni shakllantirishga yordam bering: 1 daqiqalik so‘rovnoma",
 		"maybeLater": "Keyinroq",
 		"dontAskAgain": "Boshqa so‘ramang"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} sizga xabar yubordi",
+		"nearbyMessageTitle": "Yaqin atrofdagi {{sender}} sizga xabar yubormoqchi",
+		"messageBody": "O'qish uchun DashBeam'ni oching"
+	},
+	"history": {
+		"row": {
+			"message": "Xabar"
+		}
 	}
 }

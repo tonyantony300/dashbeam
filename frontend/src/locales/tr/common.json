@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Gönder",
-		"subtitle": "Dosyaları veya klasörleri şifreli eşler arası (P2P) bağlantılarla paylaşın.",
+		"subtitle": "Dosyaları, klasörleri veya metni şifreli eşler arası (P2P) bağlantılarla paylaşın.",
 		"stoppingTransmission": "İletim durduruluyor...",
 		"startSharing": "Paylaşımı Başlat",
 		"startingShare": "Paylaşım Başlatılıyor...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... ve {{count}} tane daha",
 		"browseFile": "Dosyaya Gözat",
 		"browseFolder": "Klasöre Gözat",
+		"browseText": "Metin",
 		"addMoreFiles": "Daha fazla dosya ekle",
 		"addMoreFolders": "Daha fazla klasör ekle",
 		"multipleItemsSelected": "{{firstName}} ve {{count}} tane daha",
@@ -74,8 +75,19 @@
 		"sortSize": "Önce en büyük",
 		"removedItem": "{{name}} kaldırıldı",
 		"removeItem": "Kaldır: {{name}}",
-		"selectionCleared": "Seçim temizlendi",
 		"removeAll": "Tümünü kaldır",
+		"text": {
+			"title": "Mesaj yazın",
+			"editTitle": "Mesajı düzenle",
+			"placeholder": "Metin yazın veya yapıştırın…",
+			"add": "Ekle",
+			"save": "Kaydet",
+			"edit": "Düzenle",
+			"itemLabel": "Mesaj",
+			"shortcutHint": "Eklemek için {{shortcut}}",
+			"longTextAsFile": "Bu metin uzun olduğu için mesaj yerine .txt dosyası olarak alınacak.",
+			"addFailed": "Bu metin eklenemedi. Lütfen tekrar deneyin."
+		},
 		"addMore": "Daha fazla ekle",
 		"categories": {
 			"folders": "Klasörler",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Dosya ekle",
 		"addFolder": "Klasör ekle",
+		"addText": "Metin ekle",
 		"clearSelection": "Seçimi temizle",
 		"exitSharing": "Paylaşımdan çık",
 		"pairDevice": "Cihaz eşleştir",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Mesaj",
+			"titleUnknown": "Yeni mesaj",
+			"sentYou": "size bir mesaj gönderdi",
+			"fromPairedTitle": "Eşleştirilmiş cihazdan gelen mesaj",
+			"fromNearbyTitle": "Yakındaki bir cihazdan gelen mesaj",
+			"wantsToSend": "{{sender}} size bir mesaj göndermek istiyor.",
+			"wantsToSendNearby": "{{sender}} (doğrulanmadı) size bir mesaj göndermek istiyor.",
+			"open": "Aç",
+			"openMessage": "Mesajı aç",
+			"pairAndOpen": "Eşleştir ve aç",
+			"trustAndOpen": "Güven ve aç",
+			"trustHint": "Bu cihaz eşleştirilmiş ancak güvenilir değil. Mesajlarını ve dosyalarını sorulmadan almak için cihaza güvenin.",
+			"ignore": "Yoksay",
+			"copy": "Kopyala",
+			"copied": "Kopyalandı",
+			"save": ".txt olarak kaydet",
+			"saved": "Mesaj kaydedildi",
+			"saveFailed": "Mesaj kaydedilemedi",
+			"close": "Kapat",
+			"next": "Sonraki ({{count}} tane daha)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Aç",
 		"wasStopped": "Transfer tamamlanmadan durduruldu.",
 		"successMessage": "Transferiniz başarıyla tamamlandı.",
+		"messageDelivered": "Mesaj İletildi!",
+		"messageDeliveredDesc": "Mesajınız diğer cihazda alındı.",
 		"file": "Dosya",
 		"files": "Dosyalar",
 		"folder": "Klasör",
@@ -476,5 +513,15 @@
 		"survey": "DashBeam Pro'yu şekillendirmeye yardım edin: 1 dakikalık anket",
 		"maybeLater": "Belki sonra",
 		"dontAskAgain": "Bir daha sorma"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} size bir mesaj gönderdi",
+		"nearbyMessageTitle": "Yakındaki {{sender}} size bir mesaj göndermek istiyor",
+		"messageBody": "Okumak için DashBeam'i açın"
+	},
+	"history": {
+		"row": {
+			"message": "Mesaj"
+		}
 	}
 }

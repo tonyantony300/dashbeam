@@ -28,8 +28,8 @@ pub use protocol::{
     pairing_host_is_persistent, relay_fallback_policy, resolve_node_relay_mode,
     resolve_relay_mode_with_fallback, run_share_session, sanitize_folder_name,
     should_answer_identity, should_publish_mdns, should_run_background_presence, sign_challenge,
-    unpaired_message_allowed, verify_challenge, verify_relays, ControlMessage, Discoverability,
-    DownloadToStoreResult, PairedDevice, PairingStatus, PairingTicket, RelayConfigArg,
-    RelayFallbackPolicy, RelayStatusResponse, ShareSessionOutcome, VerifyRelaysResponse,
-    METADATA_ALPN,
+    text_preview, unpaired_message_allowed, verify_challenge, verify_relays, ControlMessage,
+    Discoverability, DownloadToStoreResult, PairedDevice, PairingStatus, PairingTicket,
+    RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse, ShareSessionOutcome,
+    VerifyRelaysResponse, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS, METADATA_ALPN,
 };

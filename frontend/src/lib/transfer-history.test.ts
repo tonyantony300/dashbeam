@@ -129,6 +129,14 @@ describe('summarizeTransferItems', () => {
 		assert.deepEqual(summary, { kind: 'named', name: 'Photos' })
 	})
 
+	it('calls a text message a message, whatever else the row holds', () => {
+		const summary = summarizeTransferItems(
+			record({ kind: 'message', itemCount: 1, rootName: '' })
+		)
+
+		assert.deepEqual(summary, { kind: 'message' })
+	})
+
 	it('counts several items rather than naming one of them', () => {
 		const summary = summarizeTransferItems(
 			record({ itemCount: 4, rootName: '' })

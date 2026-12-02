@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "送信",
-		"subtitle": "暗号化されたピアツーピア接続でファイルまたはフォルダを共有します。",
+		"subtitle": "暗号化されたピアツーピア接続でファイル、フォルダ、テキストを共有します。",
 		"stoppingTransmission": "転送を停止しています...",
 		"startSharing": "共有を開始",
 		"startingShare": "共有を開始しています...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... 他 {{count}} 件",
 		"browseFile": "ファイルを参照",
 		"browseFolder": "フォルダを参照",
+		"browseText": "テキスト",
 		"addMoreFiles": "ファイルを追加",
 		"addMoreFolders": "フォルダを追加",
 		"multipleItemsSelected": "{{firstName}} 他 {{count}} 件",
@@ -74,8 +75,19 @@
 		"sortSize": "サイズが大きい順",
 		"removedItem": "{{name}} を削除しました",
 		"removeItem": "{{name}} を削除",
-		"selectionCleared": "選択をクリアしました",
 		"removeAll": "すべて削除",
+		"text": {
+			"title": "メッセージを入力",
+			"editTitle": "メッセージを編集",
+			"placeholder": "テキストを入力または貼り付け…",
+			"add": "追加",
+			"save": "保存",
+			"edit": "編集",
+			"itemLabel": "メッセージ",
+			"shortcutHint": "{{shortcut}} で追加",
+			"longTextAsFile": "このテキストは長いため、メッセージではなく .txt ファイルとして受信されます。",
+			"addFailed": "テキストを追加できませんでした。もう一度お試しください。"
+		},
 		"addMore": "追加",
 		"categories": {
 			"folders": "フォルダ",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "ファイルを追加",
 		"addFolder": "フォルダを追加",
+		"addText": "テキストを追加",
 		"clearSelection": "選択をクリア",
 		"exitSharing": "共有を終了",
 		"pairDevice": "デバイスをペアリング",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "メッセージ",
+			"titleUnknown": "新しいメッセージ",
+			"sentYou": "からメッセージが届きました",
+			"fromPairedTitle": "ペアリング済みデバイスからメッセージが届きました",
+			"fromNearbyTitle": "近くのデバイスからメッセージが届きました",
+			"wantsToSend": "{{sender}} がメッセージを送信しようとしています。",
+			"wantsToSendNearby": "{{sender}}（未確認）がメッセージを送信しようとしています。",
+			"open": "開く",
+			"openMessage": "メッセージを開く",
+			"pairAndOpen": "ペアリングして開く",
+			"trustAndOpen": "信頼して開く",
+			"trustHint": "このデバイスはペアリング済みですが、信頼されていません。信頼すると、確認なしでメッセージやファイルを受信できます。",
+			"ignore": "無視",
+			"copy": "コピー",
+			"copied": "コピーしました",
+			"save": ".txt として保存",
+			"saved": "メッセージを保存しました",
+			"saveFailed": "メッセージを保存できませんでした",
+			"close": "閉じる",
+			"next": "次へ（残り {{count}} 件）"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "開く",
 		"wasStopped": "転送は完了前に停止されました。",
 		"successMessage": "転送が正常に完了しました。",
+		"messageDelivered": "メッセージが届きました！",
+		"messageDeliveredDesc": "メッセージは相手のデバイスで受信されました。",
 		"file": "ファイル",
 		"files": "ファイル",
 		"folder": "フォルダ",
@@ -476,5 +513,15 @@
 		"survey": "DashBeam Pro づくりに協力：1分のアンケート",
 		"maybeLater": "あとで",
 		"dontAskAgain": "今後表示しない"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} からメッセージが届きました",
+		"nearbyMessageTitle": "近くの {{sender}} がメッセージを送信しようとしています",
+		"messageBody": "DashBeam を開いて読む"
+	},
+	"history": {
+		"row": {
+			"message": "メッセージ"
+		}
 	}
 }

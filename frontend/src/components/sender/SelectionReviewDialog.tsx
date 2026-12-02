@@ -18,7 +18,9 @@ import {
 	takeRows,
 	totalSize,
 } from '@/lib/selection-summary'
+import { replaceTextItem } from '@/lib/text-item-actions'
 import { formatFileSize } from '@/lib/utils'
+import { useSenderStore } from '@/store/sender-store'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { Button } from '../ui/button'
 import {
@@ -43,6 +45,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '../ui/select'
+import { ComposeTextDialog } from './ComposeTextDialog'
 import { SelectionFileRow } from './SelectionFileRow'
 import { UndoNotice } from './UndoNotice'
 
@@ -116,6 +119,17 @@ function ReviewBody({
 	const pendingFocusRef = useRef<{ selector: string; index: number } | null>(
 		null
 	)
+	const textItems = useSenderStore((state) => state.textItems)
+	// The text row being edited. Kept after closing so the composer keeps its
+	// content while it fades out.
+	const [composer, setComposer] = useState<{
+		open: boolean
+		path: string | null
+	}>({ open: false, path: null })
+	const handleEditText = useCallback(
+		(path: string) => setComposer({ open: true, path }),
+		[]
+	)
 
 	// The focused button disappears with what it removed, so focus its neighbour.
 	useEffect(() => {
@@ -137,7 +151,12 @@ function ReviewBody({
 			selector,
 			index: Array.from(buttons ?? []).indexOf(button),
 		}
-		onRemove([path], getPathBaseName(path))
+		onRemove(
+			[path],
+			path in textItems
+				? t('common:sender.text.itemLabel')
+				: getPathBaseName(path)
+		)
 	}
 	const removeFileRef = useRef(removeFile)
 	removeFileRef.current = removeFile
@@ -201,7 +220,9 @@ function ReviewBody({
 					path={path}
 					mimeType={mimeTypes[path]}
 					size={sizes[path]}
+					text={textItems[path]}
 					onRemove={handleRemoveFile}
+					onEdit={handleEditText}
 				/>
 			))}
 		</ul>
@@ -298,7 +319,7 @@ function ReviewBody({
 														? formatFileSize(size)
 														: size === undefined
 															? '…'
-															: '—'}
+															: '-'}
 												</span>
 											</span>
 										</CollapsibleTrigger>
@@ -351,6 +372,18 @@ function ReviewBody({
 					{t('common:transfer.done')}
 				</DialogClose>
 			</DialogFooter>
+
+			{/* Rendered inside this popup so it opens as a nested dialog. */}
+			<ComposeTextDialog
+				open={composer.open}
+				onOpenChange={(open) =>
+					setComposer((previous) => ({ ...previous, open }))
+				}
+				initialText={composer.path ? textItems[composer.path] : undefined}
+				onSubmit={async (text) => {
+					if (composer.path) await replaceTextItem(composer.path, text)
+				}}
+			/>
 		</>
 	)
 }

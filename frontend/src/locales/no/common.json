@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Send",
-		"subtitle": "Del filer eller mapper via krypterte peer-to-peer-tilkoblinger.",
+		"subtitle": "Del filer, mapper eller tekst via krypterte peer-to-peer-tilkoblinger.",
 		"stoppingTransmission": "Stopper overføring...",
 		"startSharing": "Start deling",
 		"startingShare": "Starter deling...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... og {{count}} til",
 		"browseFile": "Velg fil",
 		"browseFolder": "Velg mappe",
+		"browseText": "Tekst",
 		"addMoreFiles": "Legg til flere filer",
 		"addMoreFolders": "Legg til flere mapper",
 		"multipleItemsSelected": "{{firstName}} og {{count}} til",
@@ -74,8 +75,19 @@
 		"sortSize": "Største først",
 		"removedItem": "Fjernet {{name}}",
 		"removeItem": "Fjern {{name}}",
-		"selectionCleared": "Utvalget er tømt",
 		"removeAll": "Fjern alle",
+		"text": {
+			"title": "Skriv en melding",
+			"editTitle": "Rediger melding",
+			"placeholder": "Skriv eller lim inn tekst…",
+			"add": "Legg til",
+			"save": "Lagre",
+			"edit": "Rediger",
+			"itemLabel": "Melding",
+			"shortcutHint": "{{shortcut}} for å legge til",
+			"longTextAsFile": "Denne teksten er lang, så den mottas som en .txt-fil i stedet for en melding.",
+			"addFailed": "Kunne ikke legge til teksten. Prøv igjen."
+		},
 		"addMore": "Legg til flere",
 		"categories": {
 			"folders": "Mapper",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Legg til fil",
 		"addFolder": "Legg til mappe",
+		"addText": "Legg til tekst",
 		"clearSelection": "Tøm utvalg",
 		"exitSharing": "Avslutt deling",
 		"pairDevice": "Koble sammen enhet",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Melding",
+			"titleUnknown": "Ny melding",
+			"sentYou": "sendte deg en melding",
+			"fromPairedTitle": "Innkommende melding fra sammenkoblet enhet",
+			"fromNearbyTitle": "Innkommende melding fra en enhet i nærheten",
+			"wantsToSend": "{{sender}} vil sende deg en melding.",
+			"wantsToSendNearby": "{{sender}} (ikke bekreftet) vil sende deg en melding.",
+			"open": "Åpne",
+			"openMessage": "Åpne melding",
+			"pairAndOpen": "Koble sammen og åpne",
+			"trustAndOpen": "Stol på og åpne",
+			"trustHint": "Denne enheten er sammenkoblet, men ikke klarert. Stol på den for å motta meldinger og filer fra den uten å bli spurt.",
+			"ignore": "Ignorer",
+			"copy": "Kopier",
+			"copied": "Kopiert",
+			"save": "Lagre som .txt",
+			"saved": "Melding lagret",
+			"saveFailed": "Kunne ikke lagre meldingen",
+			"close": "Lukk",
+			"next": "Neste ({{count}} til)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Åpne",
 		"wasStopped": "Overføringen ble stoppet før den var ferdig.",
 		"successMessage": "Overføringen din ble fullført.",
+		"messageDelivered": "Melding levert!",
+		"messageDeliveredDesc": "Meldingen din ble mottatt på den andre enheten.",
 		"file": "Fil",
 		"files": "Filer",
 		"folder": "Mappe",
@@ -476,5 +513,15 @@
 		"survey": "Hjelp til å forme DashBeam Pro: 1-minutts undersøkelse",
 		"maybeLater": "Kanskje senere",
 		"dontAskAgain": "Ikke spør igjen"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} sendte deg en melding",
+		"nearbyMessageTitle": "{{sender}} i nærheten vil sende deg en melding",
+		"messageBody": "Åpne DashBeam for å lese den"
+	},
+	"history": {
+		"row": {
+			"message": "Melding"
+		}
 	}
 }

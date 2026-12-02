@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Пошаљи",
-		"subtitle": "Дели датотеке или фасцикле путем шифрованих мрежа без посредника.",
+		"subtitle": "Дели датотеке, фасцикле или текст путем шифрованих мрежа без посредника.",
 		"stoppingTransmission": "Заустављам пренос...",
 		"startSharing": "Започни дељење",
 		"startingShare": "Започињем дељење...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... и још {{count}}",
 		"browseFile": "Изабери датотеку",
 		"browseFolder": "Изабери фасциклу",
+		"browseText": "Tekst",
 		"addMoreFiles": "Додај још датотека",
 		"addMoreFolders": "Додај још фолдера",
 		"multipleItemsSelected": "{{firstName}} и још {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Prvo najveće",
 		"removedItem": "Uklonjeno: {{name}}",
 		"removeItem": "Ukloni {{name}}",
-		"selectionCleared": "Izbor je obrisan",
 		"removeAll": "Ukloni sve",
+		"text": {
+			"title": "Napiši poruku",
+			"editTitle": "Izmeni poruku",
+			"placeholder": "Unesi ili nalepi tekst…",
+			"add": "Dodaj",
+			"save": "Sačuvaj",
+			"edit": "Izmeni",
+			"itemLabel": "Poruka",
+			"shortcutHint": "{{shortcut}} za dodavanje",
+			"longTextAsFile": "Ovaj tekst je dugačak, pa će biti primljen kao .txt datoteka umesto kao poruka.",
+			"addFailed": "Dodavanje teksta nije uspelo. Pokušaj ponovo."
+		},
 		"addMore": "Dodaj još",
 		"categories": {
 			"folders": "Fascikle",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Dodaj datoteku",
 		"addFolder": "Dodaj fasciklu",
+		"addText": "Dodaj tekst",
 		"clearSelection": "Obriši izbor",
 		"exitSharing": "Izađi iz deljenja",
 		"pairDevice": "Upari uređaj",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Poruka",
+			"titleUnknown": "Nova poruka",
+			"sentYou": "ti šalje poruku",
+			"fromPairedTitle": "Dolazna poruka sa uparenog uređaja",
+			"fromNearbyTitle": "Dolazna poruka sa uređaja u blizini",
+			"wantsToSend": "{{sender}} želi da ti pošalje poruku.",
+			"wantsToSendNearby": "{{sender}} (neprovereno) želi da ti pošalje poruku.",
+			"open": "Otvori",
+			"openMessage": "Otvori poruku",
+			"pairAndOpen": "Upari i otvori",
+			"trustAndOpen": "Veruj i otvori",
+			"trustHint": "Ovaj uređaj je uparen, ali nije označen kao pouzdan. Označi ga kao pouzdan da bi primao njegove poruke i datoteke bez pitanja.",
+			"ignore": "Zanemari",
+			"copy": "Kopiraj",
+			"copied": "Kopirano",
+			"save": "Sačuvaj kao .txt",
+			"saved": "Poruka je sačuvana",
+			"saveFailed": "Čuvanje poruke nije uspelo",
+			"close": "Zatvori",
+			"next": "Sledeća (još {{count}})"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Отвори",
 		"wasStopped": "Пренос је заустављен пре завршетка.",
 		"successMessage": "Твој пренос је успешно завршен.",
+		"messageDelivered": "Poruka je isporučena!",
+		"messageDeliveredDesc": "Tvoja poruka je primljena na drugom uređaju.",
 		"file": "Датотека",
 		"files": "Datoteke",
 		"folder": "Фасцикла",
@@ -476,5 +513,15 @@
 		"survey": "Pomozite da oblikujemo DashBeam Pro: anketa od 1 minuta",
 		"maybeLater": "Možda kasnije",
 		"dontAskAgain": "Ne pitaj ponovo"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} ti šalje poruku",
+		"nearbyMessageTitle": "{{sender}} u blizini želi da ti pošalje poruku",
+		"messageBody": "Otvori DashBeam da je pročitaš"
+	},
+	"history": {
+		"row": {
+			"message": "Poruka"
+		}
 	}
 }

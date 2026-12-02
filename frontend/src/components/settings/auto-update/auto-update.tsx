@@ -18,7 +18,6 @@ import {
 import { useIsWindowsPortable } from '../../../hooks/use-windows-portable'
 import { RestartToUpdate, UpdateError } from '../../common/update-actions'
 import { UpdateProgressBar } from '../../common/update-progress'
-import { VERSION, VERSION_DISPLAY } from '../../../lib/version'
 import { toastManager } from '../../ui/toast'
 
 export function AutoUpdate() {
@@ -145,24 +144,9 @@ export function AutoUpdate() {
 
 			{/* Always offered: auto-check only runs every few hours. */}
 			<FrameFooter className="flex-row flex-wrap items-center justify-between gap-3">
-				<div className="text-muted-foreground text-xs">
-					<p>
-						{t('updater.currentVersion', { version: VERSION_DISPLAY })}
-						{' · '}
-						<button
-							type="button"
-							className="underline underline-offset-2 hover:text-foreground"
-							onClick={() =>
-								openWhatsNew({ version: VERSION, installed: true })
-							}
-						>
-							{t('updater.whatsNew')}
-						</button>
-					</p>
-					{lastChecked && (
-						<p>{t('updater.lastChecked', { time: lastChecked })}</p>
-					)}
-				</div>
+				<p className="text-muted-foreground text-xs">
+					{lastChecked && t('updater.lastChecked', { time: lastChecked })}
+				</p>
 				<Button
 					variant="secondary"
 					onClick={handleCheckForUpdates}

@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Odeslat",
-		"subtitle": "Sdílejte soubory nebo složky pomocí šifrovaného peer-to-peer spojení.",
+		"subtitle": "Sdílejte soubory, složky nebo text pomocí šifrovaného peer-to-peer spojení.",
 		"stoppingTransmission": "Zastavování přenosu...",
 		"startSharing": "Spustit sdílení",
 		"startingShare": "Spouštění sdílení...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... a dalších {{count}}",
 		"browseFile": "Vybrat soubor",
 		"browseFolder": "Vybrat složku",
+		"browseText": "Text",
 		"addMoreFiles": "Přidat další soubory",
 		"addMoreFolders": "Přidat další složky",
 		"multipleItemsSelected": "{{firstName}} a dalších {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Od největších",
 		"removedItem": "Odebráno: {{name}}",
 		"removeItem": "Odebrat {{name}}",
-		"selectionCleared": "Výběr vymazán",
 		"removeAll": "Odebrat vše",
+		"text": {
+			"title": "Napište zprávu",
+			"editTitle": "Upravit zprávu",
+			"placeholder": "Napište nebo vložte text…",
+			"add": "Přidat",
+			"save": "Uložit",
+			"edit": "Upravit",
+			"itemLabel": "Zpráva",
+			"shortcutHint": "{{shortcut}} pro přidání",
+			"longTextAsFile": "Tento text je dlouhý, proto bude doručen jako soubor .txt místo zprávy.",
+			"addFailed": "Text se nepodařilo přidat. Zkuste to prosím znovu."
+		},
 		"addMore": "Přidat další",
 		"categories": {
 			"folders": "Složky",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Přidat soubor",
 		"addFolder": "Přidat složku",
+		"addText": "Přidat text",
 		"clearSelection": "Vymazat výběr",
 		"exitSharing": "Ukončit sdílení",
 		"pairDevice": "Spárovat zařízení",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Zpráva",
+			"titleUnknown": "Nová zpráva",
+			"sentYou": "vám posílá zprávu",
+			"fromPairedTitle": "Příchozí zpráva ze spárovaného zařízení",
+			"fromNearbyTitle": "Příchozí zpráva ze zařízení v okolí",
+			"wantsToSend": "{{sender}} vám chce poslat zprávu.",
+			"wantsToSendNearby": "{{sender}} (neověřeno) vám chce poslat zprávu.",
+			"open": "Otevřít",
+			"openMessage": "Otevřít zprávu",
+			"pairAndOpen": "Spárovat a otevřít",
+			"trustAndOpen": "Důvěřovat a otevřít",
+			"trustHint": "Toto zařízení je spárované, ale není důvěryhodné. Označte ho jako důvěryhodné a jeho zprávy i soubory budete dostávat bez dotazu.",
+			"ignore": "Ignorovat",
+			"copy": "Kopírovat",
+			"copied": "Zkopírováno",
+			"save": "Uložit jako .txt",
+			"saved": "Zpráva uložena",
+			"saveFailed": "Zprávu se nepodařilo uložit",
+			"close": "Zavřít",
+			"next": "Další (ještě {{count}})"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Otevřít",
 		"wasStopped": "Přenos byl zastaven před dokončením.",
 		"successMessage": "Váš přenos byl úspěšně dokončen.",
+		"messageDelivered": "Zpráva doručena!",
+		"messageDeliveredDesc": "Vaše zpráva byla přijata na druhém zařízení.",
 		"file": "Soubor",
 		"files": "Soubory",
 		"folder": "Složka",
@@ -476,5 +513,15 @@
 		"survey": "Pomozte utvářet DashBeam Pro: vyplňte minutový dotazník",
 		"maybeLater": "Možná později",
 		"dontAskAgain": "Už se neptat"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} vám posílá zprávu",
+		"nearbyMessageTitle": "{{sender}} v okolí vám chce poslat zprávu",
+		"messageBody": "Otevřete DashBeam a přečtěte si ji"
+	},
+	"history": {
+		"row": {
+			"message": "Zpráva"
+		}
 	}
 }

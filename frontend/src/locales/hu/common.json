@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Küldés",
-		"subtitle": "Fájlok és könyvtárak megosztása titkosított közvetlen kapcsolaton keresztül az interneten át.",
+		"subtitle": "Fájlok, könyvtárak és szöveg megosztása titkosított közvetlen kapcsolaton keresztül az interneten át.",
 		"stoppingTransmission": "Átvitel leállítása...",
 		"startSharing": "Megosztás indítása",
 		"startingShare": "Megosztás folyamatban...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... és még {{count}}",
 		"browseFile": "Fájl tallózása",
 		"browseFolder": "Könyvtár tallózása",
+		"browseText": "Szöveg",
 		"addMoreFiles": "További fájlok hozzáadása",
 		"addMoreFolders": "További mappák hozzáadása",
 		"multipleItemsSelected": "{{firstName}} és még {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Legnagyobb elöl",
 		"removedItem": "{{name}} eltávolítva",
 		"removeItem": "{{name}} eltávolítása",
-		"selectionCleared": "Kijelölés törölve",
 		"removeAll": "Összes eltávolítása",
+		"text": {
+			"title": "Üzenet írása",
+			"editTitle": "Üzenet szerkesztése",
+			"placeholder": "Írjon be vagy illesszen be szöveget…",
+			"add": "Hozzáadás",
+			"save": "Mentés",
+			"edit": "Szerkesztés",
+			"itemLabel": "Üzenet",
+			"shortcutHint": "{{shortcut}} a hozzáadáshoz",
+			"longTextAsFile": "Ez a szöveg hosszú, ezért üzenet helyett .txt fájlként érkezik meg.",
+			"addFailed": "A szöveget nem sikerült hozzáadni. Próbálja újra."
+		},
 		"addMore": "További hozzáadása",
 		"categories": {
 			"folders": "Mappák",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Fájl hozzáadása",
 		"addFolder": "Mappa hozzáadása",
+		"addText": "Szöveg hozzáadása",
 		"clearSelection": "Kijelölés törlése",
 		"exitSharing": "Megosztás befejezése",
 		"pairDevice": "Eszköz párosítása",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Üzenet",
+			"titleUnknown": "Új üzenet",
+			"sentYou": "üzenetet küldött Önnek",
+			"fromPairedTitle": "Bejövő üzenet párosított eszközről",
+			"fromNearbyTitle": "Bejövő üzenet egy közeli eszközről",
+			"wantsToSend": "{{sender}} üzenetet szeretne küldeni Önnek.",
+			"wantsToSendNearby": "{{sender}} (nem ellenőrzött) üzenetet szeretne küldeni Önnek.",
+			"open": "Megnyitás",
+			"openMessage": "Üzenet megnyitása",
+			"pairAndOpen": "Párosítás és megnyitás",
+			"trustAndOpen": "Megbízás és megnyitás",
+			"trustHint": "Ez az eszköz párosítva van, de nem megbízható. Jelölje megbízhatónak, hogy üzeneteit és fájljait kérdés nélkül megkapja.",
+			"ignore": "Mellőzés",
+			"copy": "Másolás",
+			"copied": "Másolva",
+			"save": "Mentés .txt fájlként",
+			"saved": "Üzenet mentve",
+			"saveFailed": "Az üzenetet nem sikerült menteni",
+			"close": "Bezárás",
+			"next": "Következő (még {{count}})"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Megnyitás",
 		"wasStopped": "Az átvitel le lett állítva még a befejezése előtt.",
 		"successMessage": "Az átvitel sikeresen befejeződött.",
+		"messageDelivered": "Üzenet kézbesítve!",
+		"messageDeliveredDesc": "Az üzenete megérkezett a másik eszközre.",
 		"file": "Fájl",
 		"files": "Fájlok",
 		"folder": "Könyvtár",
@@ -476,5 +513,15 @@
 		"survey": "Segíts formálni a DashBeam Prót: 1 perces kérdőív",
 		"maybeLater": "Talán később",
 		"dontAskAgain": "Ne kérdezd többet"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} üzenetet küldött Önnek",
+		"nearbyMessageTitle": "A közelben lévő {{sender}} üzenetet szeretne küldeni Önnek",
+		"messageBody": "Nyissa meg a DashBeamet az elolvasásához"
+	},
+	"history": {
+		"row": {
+			"message": "Üzenet"
+		}
 	}
 }

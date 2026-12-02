@@ -11,6 +11,7 @@ const __dirname = path.dirname(__filename)
 const rootPackageJsonPath = path.join(__dirname, '../package.json')
 const syncVersionScript = path.join(__dirname, 'sync-version.js')
 const validateVersionScript = path.join(__dirname, 'validate-version.js')
+const releaseNotesScript = path.join(__dirname, 'generate-release-notes.js')
 
 const rootPackageJson = JSON.parse(fs.readFileSync(rootPackageJsonPath, 'utf8'))
 const currentVersion = rootPackageJson.version
@@ -61,7 +62,7 @@ if (
 rootPackageJson.version = newVersion
 fs.writeFileSync(
 	rootPackageJsonPath,
-	`${JSON.stringify(rootPackageJson, null, 2)}\n`
+	`${JSON.stringify(rootPackageJson, null, '\t')}\n`
 )
 
 try {
@@ -71,12 +72,26 @@ try {
 	process.exit(1)
 }
 
+// Draft this release's notes; an entry that already exists is left alone.
+try {
+	execSync(`node "${releaseNotesScript}" --draft ${newVersion}`, {
+		stdio: 'inherit',
+	})
+} catch (_error) {
+	console.error('Failed to draft the changelog entry')
+	process.exit(1)
+}
+
 try {
 	execSync(`node "${validateVersionScript}"`, { stdio: 'inherit' })
 } catch (_error) {
 	console.error('Version validation failed')
 	process.exit(1)
 }
+
+console.log(
+	`\nEdit changelog/${newVersion}.md before committing: it ships inside the app as "What's new".`
+)
 
 try {
 	execSync('git status --short', { stdio: 'inherit' })

@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Надіслати",
-		"subtitle": "Діліться файлами або папками через зашифроване P2P-з'єднання.",
+		"subtitle": "Діліться файлами, папками або текстом через зашифроване P2P-з'єднання.",
 		"stoppingTransmission": "Зупинка передачі...",
 		"startSharing": "Почати передачу",
 		"startingShare": "Запуск передачі...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... і ще {{count}}",
 		"browseFile": "Вибрати файл",
 		"browseFolder": "Вибрати папку",
+		"browseText": "Текст",
 		"addMoreFiles": "Додати більше файлів",
 		"addMoreFolders": "Додати більше папок",
 		"multipleItemsSelected": "{{firstName}} і ще {{count}}",
@@ -74,8 +75,19 @@
 		"sortSize": "Спочатку більші",
 		"removedItem": "Вилучено: {{name}}",
 		"removeItem": "Вилучити {{name}}",
-		"selectionCleared": "Вибір очищено",
 		"removeAll": "Вилучити все",
+		"text": {
+			"title": "Введіть повідомлення",
+			"editTitle": "Змінити повідомлення",
+			"placeholder": "Введіть або вставте текст…",
+			"add": "Додати",
+			"save": "Зберегти",
+			"edit": "Змінити",
+			"itemLabel": "Повідомлення",
+			"shortcutHint": "{{shortcut}} - додати",
+			"longTextAsFile": "Цей текст довгий, тому його буде отримано як файл .txt, а не як повідомлення.",
+			"addFailed": "Не вдалося додати текст. Спробуйте ще раз."
+		},
 		"addMore": "Додати ще",
 		"categories": {
 			"folders": "Теки",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "Додати файл",
 		"addFolder": "Додати папку",
+		"addText": "Додати текст",
 		"clearSelection": "Очистити вибір",
 		"exitSharing": "Завершити надання",
 		"pairDevice": "Спарити пристрій",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Повідомлення",
+			"titleUnknown": "Нове повідомлення",
+			"sentYou": "надсилає вам повідомлення",
+			"fromPairedTitle": "Вхідне повідомлення від спареного пристрою",
+			"fromNearbyTitle": "Вхідне повідомлення від пристрою поблизу",
+			"wantsToSend": "{{sender}} хоче надіслати вам повідомлення.",
+			"wantsToSendNearby": "{{sender}} (не перевірено) хоче надіслати вам повідомлення.",
+			"open": "Відкрити",
+			"openMessage": "Відкрити повідомлення",
+			"pairAndOpen": "Спарити й відкрити",
+			"trustAndOpen": "Довіряти й відкрити",
+			"trustHint": "Цей пристрій спарено, але він не є довіреним. Зробіть його довіреним, щоб отримувати його повідомлення й файли без запиту.",
+			"ignore": "Ігнорувати",
+			"copy": "Копіювати",
+			"copied": "Скопійовано",
+			"save": "Зберегти як .txt",
+			"saved": "Повідомлення збережено",
+			"saveFailed": "Не вдалося зберегти повідомлення",
+			"close": "Закрити",
+			"next": "Далі (ще {{count}})"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "Відкрити",
 		"wasStopped": "Передача була зупинена до завершення.",
 		"successMessage": "Ваша передача була успішно завершена.",
+		"messageDelivered": "Повідомлення доставлено!",
+		"messageDeliveredDesc": "Ваше повідомлення отримано на іншому пристрої.",
 		"file": "Файл",
 		"files": "Файли",
 		"folder": "Папка",
@@ -476,5 +513,15 @@
 		"survey": "Допоможіть сформувати DashBeam Pro: опитування на 1 хвилину",
 		"maybeLater": "Можливо, пізніше",
 		"dontAskAgain": "Більше не питати"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} надсилає вам повідомлення",
+		"nearbyMessageTitle": "{{sender}} поблизу хоче надіслати вам повідомлення",
+		"messageBody": "Відкрийте DashBeam, щоб прочитати"
+	},
+	"history": {
+		"row": {
+			"message": "Повідомлення"
+		}
 	}
 }

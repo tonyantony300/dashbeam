@@ -113,7 +113,14 @@ pub struct TransferRecord {
     pub resumable_store_path: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// `"message"` for a text message. Such a row keeps no names: the file
+    /// name is cut from the message, and history never stores message text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
+
+/// [`TransferRecord::kind`] of a text message.
+pub const TRANSFER_KIND_MESSAGE: &str = "message";
 
 impl TransferRecord {
     pub fn new(direction: TransferDirection, root_name: String, payload_bytes: u64) -> Self {
@@ -141,6 +148,7 @@ impl TransferRecord {
             conflict_count: 0,
             resumable_store_path: None,
             error: None,
+            kind: None,
         }
     }
 

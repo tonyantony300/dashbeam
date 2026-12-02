@@ -60,6 +60,8 @@ export interface TransferRecord {
 	conflictCount: number
 	resumableStorePath?: string
 	error?: string
+	/** `'message'` for a text message; such a row keeps no name or text. */
+	kind?: string
 }
 
 /** Shape of a paired device as `list_paired_devices` returns it. */
@@ -104,6 +106,7 @@ export function resolvePeerLabel(
 }
 
 export type TransferItemSummary =
+	| { kind: 'message' }
 	| { kind: 'named'; name: string }
 	| { kind: 'counted'; count: number }
 	| { kind: 'unknown' }
@@ -115,6 +118,9 @@ export type TransferItemSummary =
 export function summarizeTransferItems(
 	record: TransferRecord
 ): TransferItemSummary {
+	if (record.kind === 'message') {
+		return { kind: 'message' }
+	}
 	if (record.itemCount === 1 && record.rootName) {
 		return { kind: 'named', name: record.rootName }
 	}

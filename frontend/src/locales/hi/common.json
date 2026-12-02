@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "भेजें",
-		"subtitle": "एन्क्रिप्टेड पीयर-टू-पीयर कनेक्शनों के माध्यम से फ़ाइलें या फ़ोल्डर साझा करें।",
+		"subtitle": "एन्क्रिप्टेड पीयर-टू-पीयर कनेक्शनों के माध्यम से फ़ाइलें, फ़ोल्डर या टेक्स्ट साझा करें।",
 		"stoppingTransmission": "प्रेषण रोक रहे हैं...",
 		"startSharing": "साझा करना शुरू करें",
 		"startingShare": "साझा करना शुरू हो रहा है...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... और {{count}} और",
 		"browseFile": "फ़ाइल ब्राउज़ करें",
 		"browseFolder": "फ़ोल्डर ब्राउज़ करें",
+		"browseText": "टेक्स्ट",
 		"addMoreFiles": "और फ़ाइलें जोड़ें",
 		"addMoreFolders": "और फ़ोल्डर जोड़ें",
 		"multipleItemsSelected": "{{firstName}} और {{count}} और",
@@ -74,8 +75,19 @@
 		"sortSize": "सबसे बड़ी पहले",
 		"removedItem": "{{name}} हटाया गया",
 		"removeItem": "{{name}} हटाएँ",
-		"selectionCleared": "चयन साफ़ किया गया",
 		"removeAll": "सभी हटाएँ",
+		"text": {
+			"title": "संदेश लिखें",
+			"editTitle": "संदेश संपादित करें",
+			"placeholder": "टेक्स्ट लिखें या पेस्ट करें…",
+			"add": "जोड़ें",
+			"save": "सहेजें",
+			"edit": "संपादित करें",
+			"itemLabel": "संदेश",
+			"shortcutHint": "जोड़ने के लिए {{shortcut}}",
+			"longTextAsFile": "यह टेक्स्ट लंबा है, इसलिए यह संदेश के बजाय .txt फ़ाइल के रूप में प्राप्त होगा।",
+			"addFailed": "यह टेक्स्ट जोड़ा नहीं जा सका। कृपया फिर से कोशिश करें।"
+		},
 		"addMore": "और जोड़ें",
 		"categories": {
 			"folders": "फ़ोल्डर",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "फ़ाइल जोड़ें",
 		"addFolder": "फ़ोल्डर जोड़ें",
+		"addText": "टेक्स्ट जोड़ें",
 		"clearSelection": "चयन साफ़ करें",
 		"exitSharing": "साझा करना बंद करें",
 		"pairDevice": "उपकरण जोड़ें",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "संदेश",
+			"titleUnknown": "नया संदेश",
+			"sentYou": "ने आपको एक संदेश भेजा है",
+			"fromPairedTitle": "जोड़े गए उपकरण से आने वाला संदेश",
+			"fromNearbyTitle": "आस-पास के उपकरण से आने वाला संदेश",
+			"wantsToSend": "{{sender}} आपको एक संदेश भेजना चाहता है।",
+			"wantsToSendNearby": "{{sender}} (असत्यापित) आपको एक संदेश भेजना चाहता है।",
+			"open": "खोलें",
+			"openMessage": "संदेश खोलें",
+			"pairAndOpen": "जोड़ें और खोलें",
+			"trustAndOpen": "भरोसा करें और खोलें",
+			"trustHint": "यह उपकरण जोड़ा गया है, लेकिन भरोसेमंद नहीं है। बिना पूछे इसके संदेश और फ़ाइलें पाने के लिए इस पर भरोसा करें।",
+			"ignore": "अनदेखा करें",
+			"copy": "कॉपी करें",
+			"copied": "कॉपी किया गया",
+			"save": ".txt के रूप में सहेजें",
+			"saved": "संदेश सहेजा गया",
+			"saveFailed": "संदेश सहेजा नहीं जा सका",
+			"close": "बंद करें",
+			"next": "अगला ({{count}} और)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "खोलें",
 		"wasStopped": "स्थानांतरण पूरा होने से पहले रोक दिया गया था।",
 		"successMessage": "आपका ट्रांसफ़र सफलतापूर्वक पूरा हो गया है।",
+		"messageDelivered": "संदेश पहुँच गया!",
+		"messageDeliveredDesc": "आपका संदेश दूसरे उपकरण पर प्राप्त हो गया।",
 		"file": "फ़ाइल",
 		"files": "फ़ाइलें",
 		"folder": "फ़ोल्डर",
@@ -476,5 +513,15 @@
 		"survey": "DashBeam Pro को आकार देने में मदद करें: 1 मिनट का सर्वे",
 		"maybeLater": "बाद में",
 		"dontAskAgain": "दोबारा न पूछें"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} ने आपको एक संदेश भेजा है",
+		"nearbyMessageTitle": "आस-पास का {{sender}} आपको एक संदेश भेजना चाहता है",
+		"messageBody": "पढ़ने के लिए DashBeam खोलें"
+	},
+	"history": {
+		"row": {
+			"message": "संदेश"
+		}
 	}
 }

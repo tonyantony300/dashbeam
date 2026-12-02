@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changelogProblems, changelogVersions } from './changelog.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -55,6 +56,20 @@ if (!allMatch) {
 	mismatches.forEach(({ file, found, expected }) => {
 		console.error(`  - ${file}: found "${found}", expected "${expected}"`)
 	})
+	process.exit(1)
+}
+
+// The app, the update manifest and the GitHub release all take their notes
+// from this entry, so a version cannot ship without one.
+// Older entries are checked too: the Changelog page shows all of them.
+const problems = [...new Set([sourceVersion, ...changelogVersions()])].flatMap(
+	(version) => changelogProblems(version)
+)
+if (problems.length > 0) {
+	console.error('Changelog is not ready:')
+	for (const problem of problems) {
+		console.error(`  - ${problem}`)
+	}
 	process.exit(1)
 }
 

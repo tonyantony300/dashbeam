@@ -19,7 +19,7 @@ import { usePairedInviteStore } from '@/store/paired-invite-store'
 import {
 	usePairingDataStore,
 	preloadPairingData,
-	pairingDataHydrated,
+	pairedDevicesForInvite,
 } from '@/store/pairing-data-store'
 import { ensureNodeCapabilityLifecycle } from '@/store/node-capability-store'
 import { useNodeCapability } from '@/hooks/useNodeCapability'
@@ -89,8 +89,22 @@ export function DeviceNodeSync() {
 		let unlistenInvite: (() => void) | undefined
 		let unlistenResponse: (() => void) | undefined
 		let unlistenExpired: (() => void) | undefined
+		const unlistenRoster: (() => void)[] = []
 
 		const setup = async () => {
+			// Keep the paired-device list current app-wide. Invites are routed
+			// on it, and only the Devices settings page refreshed it before.
+			for (const event of ['device-paired', 'device-unpaired']) {
+				const stop = await listen(event, () => {
+					void usePairingDataStore.getState().hydrate()
+				})
+				if (disposed) {
+					stop()
+				} else {
+					unlistenRoster.push(stop)
+				}
+			}
+
 			const inviteUnlisten = await listen(
 				'paired-invite-received',
 				(event: { payload: unknown }) => {
@@ -106,9 +120,10 @@ export function DeviceNodeSync() {
 						// sender's belongs to `NearbyInviteDialog`, which shows the
 						// fingerprint. Wait for `devices` to hydrate first, or a paired
 						// sender briefly looks unpaired and gets misrouted.
-						await pairingDataHydrated()
+						const devices = await pairedDevicesForInvite(
+							payload.remote_endpoint_id
+						)
 						if (disposed) return
-						const { devices } = usePairingDataStore.getState()
 						if (!isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
 							return
 						}
@@ -176,6 +191,7 @@ export function DeviceNodeSync() {
 			unlistenInvite?.()
 			unlistenResponse?.()
 			unlistenExpired?.()
+			for (const stop of unlistenRoster) stop()
 		}
 	}, [setInvite, refreshNodeStatus, t])
 

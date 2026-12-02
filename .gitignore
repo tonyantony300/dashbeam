@@ -131,6 +131,8 @@ src-tauri/gen/*
 !CONTRIBUTING.md
 !SECURITY.md
 !CODE_OF_CONDUCT.md
+# Release notes, one per version; compiled into the app
+!changelog/*.md
 
 # Project docs (kept local; not published)
 # Use docs/* (not docs/) so docs/readme/ can be re-included

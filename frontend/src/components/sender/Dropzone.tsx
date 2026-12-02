@@ -5,7 +5,6 @@ import { getPathBaseName } from '@/lib/selection-summary'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { DropzoneProps } from '../../types/sender'
 import { SelectionSummary } from './SelectionSummary'
-import { UndoNotice } from './UndoNotice'
 
 export function Dropzone({
 	isDragActive,
@@ -17,6 +16,8 @@ export function Dropzone({
 	onToggleFullPath,
 	onAddFiles,
 	onAddFolders,
+	onAddText,
+	onEditText,
 	onRemoveSelectedPaths,
 	onClearSelection,
 	onRestoreSelectedPaths,
@@ -49,11 +50,8 @@ export function Dropzone({
 		onRemoveSelectedPaths(paths)
 	}
 
-	const clearWithUndo = () => {
-		setRemoval({
-			paths: selectedPaths,
-			message: t('common:sender.selectionCleared'),
-		})
+	const clearSelection = () => {
+		setRemoval(null)
 		onClearSelection()
 	}
 
@@ -150,83 +148,81 @@ export function Dropzone({
 	}
 
 	return (
-		<>
-			<motion.div
-				layout
-				transition={{ duration: 0.3, ease: 'easeInOut' }}
-				style={getDropzoneStyles()}
-				className={`relative border-2 border-dashed rounded-lg text-center transition-all duration-200 bg-accent text-accent-foreground h-fit min-h-64 shrink-0 border-border overflow-hidden ${hasSelection ? '' : 'cursor-pointer'}`}
-				role={!hasSelection ? 'button' : undefined}
-				tabIndex={!hasSelection && !isLoading ? 0 : undefined}
-				aria-label={!hasSelection ? t('common:sender.orBrowse') : undefined}
-				onClick={() => {
-					if (hasSelection || isLoading || !onEmptyClick) return
+		<motion.div
+			layout
+			transition={{ duration: 0.3, ease: 'easeInOut' }}
+			style={getDropzoneStyles()}
+			className={`relative border-2 border-dashed rounded-lg text-center transition-all duration-200 bg-accent text-accent-foreground h-fit min-h-64 shrink-0 border-border overflow-hidden ${hasSelection ? '' : 'cursor-pointer'}`}
+			role={!hasSelection ? 'button' : undefined}
+			tabIndex={!hasSelection && !isLoading ? 0 : undefined}
+			aria-label={!hasSelection ? t('common:sender.orBrowse') : undefined}
+			onClick={() => {
+				if (hasSelection || isLoading || !onEmptyClick) return
+				void onEmptyClick()
+			}}
+			onKeyDown={(event) => {
+				if (hasSelection || isLoading || !onEmptyClick) return
+				if (event.key === 'Enter' || event.key === ' ') {
+					event.preventDefault()
 					void onEmptyClick()
-				}}
-				onKeyDown={(event) => {
-					if (hasSelection || isLoading || !onEmptyClick) return
-					if (event.key === 'Enter' || event.key === ' ') {
-						event.preventDefault()
-						void onEmptyClick()
-					}
-				}}
-				{...dropzoneDragProps}
+				}
+			}}
+			{...dropzoneDragProps}
+		>
+			<motion.div
+				key={selectedPath ? 'selected' : 'empty'}
+				initial={{ opacity: 0, filter: 'blur(4px)' }}
+				animate={{ opacity: 1, filter: 'blur(0px)' }}
+				exit={{ opacity: 0, filter: 'blur(4px)' }}
+				transition={{ duration: 0.25 }}
+				className={`h-full w-full sm:p-5 ${hasSelection ? 'p-2' : 'p-4'}`}
 			>
-				<motion.div
-					key={selectedPath ? 'selected' : 'empty'}
-					initial={{ opacity: 0, filter: 'blur(4px)' }}
-					animate={{ opacity: 1, filter: 'blur(0px)' }}
-					exit={{ opacity: 0, filter: 'blur(4px)' }}
-					transition={{ duration: 0.25 }}
-					className={`h-full w-full sm:p-5 ${hasSelection ? 'p-2' : 'p-4'}`}
-				>
-					{!hasSelection && (
-						<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
-							<div className="flex justify-center items-center h-16">
-								<Upload
-									className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
-									data-active={isDragActive ? 'true' : 'false'}
-								/>
-							</div>
+				{!hasSelection && (
+					<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
+						<div className="flex justify-center items-center h-16">
+							<Upload
+								className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
+								data-active={isDragActive ? 'true' : 'false'}
+							/>
+						</div>
 
-							<div>
-								<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
-									{getStatusText()}
-								</p>
-								<div className="text-sm truncate text-muted-foreground">
-									{getSubText()}
-								</div>
+						<div>
+							<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
+								{getStatusText()}
+							</p>
+							<div className="text-sm truncate text-muted-foreground">
+								{getSubText()}
 							</div>
 						</div>
-					)}
+					</div>
+				)}
 
-					<AnimatePresence initial={false}>
-						{hasSelection && (
-							<motion.div
-								key="selection-summary"
-								initial={{ opacity: 0, y: 10 }}
-								animate={{ opacity: 1, y: 0 }}
-								exit={{ opacity: 0, y: 6 }}
-								transition={{ duration: 0.2 }}
-								className="flex min-h-52 w-full max-sm:min-h-59"
-							>
-								<SelectionSummary
-									paths={selectedPaths}
-									disabled={isLoading}
-									onAddFiles={onAddFiles}
-									onAddFolders={onAddFolders}
-									onRemove={removeWithUndo}
-									onClear={clearWithUndo}
-									undo={undo}
-									onDismissUndo={() => setRemoval(null)}
-								/>
-							</motion.div>
-						)}
-					</AnimatePresence>
-				</motion.div>
+				<AnimatePresence initial={false}>
+					{hasSelection && (
+						<motion.div
+							key="selection-summary"
+							initial={{ opacity: 0, y: 10 }}
+							animate={{ opacity: 1, y: 0 }}
+							exit={{ opacity: 0, y: 6 }}
+							transition={{ duration: 0.2 }}
+							className="flex min-h-52 w-full max-sm:min-h-59"
+						>
+							<SelectionSummary
+								paths={selectedPaths}
+								disabled={isLoading}
+								onAddFiles={onAddFiles}
+								onAddFolders={onAddFolders}
+								onAddText={onAddText}
+								onEditText={onEditText}
+								onRemove={removeWithUndo}
+								onClear={clearSelection}
+								undo={undo}
+								onDismissUndo={() => setRemoval(null)}
+							/>
+						</motion.div>
+					)}
+				</AnimatePresence>
 			</motion.div>
-			{/* Outside the dropzone, which is itself a button while empty. */}
-			{!hasSelection && undo && <UndoNotice {...undo} focusOnMount />}
-		</>
+		</motion.div>
 	)
 }

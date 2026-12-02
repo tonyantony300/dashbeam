@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use engine::{
     unix_now_ms, EventEmitter, TransferDirection, TransferHistoryStore, TransferPathType,
-    TransferPeer, TransferRecord, TransferStatus,
+    TransferPeer, TransferRecord, TransferStatus, TRANSFER_KIND_MESSAGE,
 };
 
 /// Reads `enableTransferHistory` out of `settings.json` — same envelope and
@@ -53,6 +53,8 @@ pub struct CompletionFacts {
     pub export_ms: Option<u64>,
     /// Payload bytes, already excluding hash-seq root and collection metadata.
     pub bytes: Option<u64>,
+    /// Receiver only: the payload was shown as a text message, not saved.
+    pub is_message: bool,
 }
 
 impl CompletionFacts {
@@ -64,6 +66,7 @@ impl CompletionFacts {
             duration_ms: value.get("durationMs").and_then(|v| v.as_u64()),
             export_ms: value.get("exportMs").and_then(|v| v.as_u64()),
             bytes: value.get("bytes").and_then(|v| v.as_u64()),
+            is_message: value.get("kind").and_then(|v| v.as_str()) == Some(TRANSFER_KIND_MESSAGE),
         }
     }
 }
@@ -132,6 +135,9 @@ pub struct TransferContext {
     /// Receive only, set at open so a crash still leaves a reclaimable pointer.
     pub resumable_store_path: Option<String>,
     pub peer: Option<TransferPeer>,
+    /// Send only: the share is one text message (a receive learns this at
+    /// completion). The caller leaves `root_name` empty for it.
+    pub is_message: bool,
 }
 
 /// Mutable state a transfer accumulates between opening and finalizing.
@@ -220,6 +226,9 @@ impl HistoryRecordingEmitter {
         record.save_path = context.save_path.clone();
         record.resumable_store_path = context.resumable_store_path.clone();
         record.peer = context.peer.clone();
+        if context.is_message {
+            record.kind = Some(TRANSFER_KIND_MESSAGE.to_string());
+        }
 
         match self.store.open(record) {
             Ok(id) => row.id = Some(id),
@@ -248,6 +257,7 @@ impl HistoryRecordingEmitter {
         let shape = ReceivedShape::from_file_names(&file_names);
         let is_receive = self.direction == TransferDirection::Receive;
         let completed = status == TransferStatus::Completed;
+        let received_message = facts.is_message;
 
         let result = self.store.update(&id, |record| {
             record.status = status;
@@ -279,6 +289,18 @@ impl HistoryRecordingEmitter {
             if completed {
                 // The cleanup guard removed the partial store on success.
                 record.resumable_store_path = None;
+            }
+            if received_message {
+                record.kind = Some(TRANSFER_KIND_MESSAGE.to_string());
+                // Nothing was saved, so there is no folder to open.
+                record.save_path = None;
+                record.save_uri = None;
+            }
+            if record.kind.is_some() {
+                // The file name is the message's first line — not kept.
+                record.root_name = String::new();
+                record.file_names = Vec::new();
+                record.file_names_truncated = false;
             }
             record.error = error;
         });
@@ -600,6 +622,64 @@ mod tests {
             row.resumable_store_path.is_none(),
             "success deletes the partial store, so the pointer must go too"
         );
+    }
+
+    #[test]
+    fn a_received_message_is_logged_without_its_text() {
+        let dir = TempDir::new().expect("tempdir");
+        let (store, emitter) = recorder(
+            &dir,
+            TransferDirection::Receive,
+            receive_context("/tmp/.dashbeam-recv-hash"),
+        );
+
+        emitter.emit_event("receive-started").expect("emit");
+        // The file name is the message's first line.
+        emitter
+            .emit_event_with_payload("receive-file-names", r#"["my secret plan.txt"]"#)
+            .expect("emit");
+        emitter
+            .emit_event_with_payload(
+                "receive-completed",
+                r#"{"durationMs":5,"exportMs":0,"bytes":14,"kind":"message","text":"my secret plan"}"#,
+            )
+            .expect("emit");
+
+        let row = &store.list().expect("list")[0];
+        assert_eq!(row.status, TransferStatus::Completed);
+        assert_eq!(row.kind.as_deref(), Some(TRANSFER_KIND_MESSAGE));
+        assert_eq!(row.payload_bytes, 14);
+        assert_eq!(row.root_name, "");
+        assert!(row.file_names.is_empty());
+        assert!(row.save_path.is_none(), "a message is never saved");
+        let stored = serde_json::to_string(row).expect("serialize");
+        assert!(
+            !stored.contains("secret"),
+            "history must not keep message text"
+        );
+    }
+
+    #[test]
+    fn a_sent_message_is_logged_as_a_message() {
+        let dir = TempDir::new().expect("tempdir");
+        let context = TransferContext {
+            payload_bytes: 14,
+            item_count: 1,
+            path_type: Some(TransferPathType::File),
+            is_message: true,
+            ..Default::default()
+        };
+        let (store, emitter) = recorder(&dir, TransferDirection::Send, context);
+
+        emitter.emit_event("transfer-started").expect("emit");
+        emitter
+            .emit_event_with_payload("transfer-completed", r#"{"durationMs":5,"bytes":14}"#)
+            .expect("emit");
+
+        let row = &store.list().expect("list")[0];
+        assert_eq!(row.status, TransferStatus::Completed);
+        assert_eq!(row.kind.as_deref(), Some(TRANSFER_KIND_MESSAGE));
+        assert_eq!(row.root_name, "");
     }
 
     #[test]

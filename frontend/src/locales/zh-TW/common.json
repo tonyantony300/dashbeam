@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "傳送",
-		"subtitle": "透過加密的點對點連線分享檔案或資料夾。",
+		"subtitle": "透過加密的點對點連線分享檔案、資料夾或文字。",
 		"stoppingTransmission": "正在停止傳輸...",
 		"startSharing": "開始分享",
 		"startingShare": "正在啟動分享...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... 等 {{count}} 項",
 		"browseFile": "瀏覽檔案",
 		"browseFolder": "瀏覽資料夾",
+		"browseText": "文字",
 		"addMoreFiles": "新增更多檔案",
 		"addMoreFolders": "新增更多資料夾",
 		"multipleItemsSelected": "{{firstName}} 等 {{count}} 項",
@@ -74,8 +75,19 @@
 		"sortSize": "由大到小",
 		"removedItem": "已移除 {{name}}",
 		"removeItem": "移除 {{name}}",
-		"selectionCleared": "已清除選取",
 		"removeAll": "全部移除",
+		"text": {
+			"title": "輸入訊息",
+			"editTitle": "編輯訊息",
+			"placeholder": "輸入或貼上文字…",
+			"add": "新增",
+			"save": "儲存",
+			"edit": "編輯",
+			"itemLabel": "訊息",
+			"shortcutHint": "按 {{shortcut}} 新增",
+			"longTextAsFile": "此文字較長，將以 .txt 檔案而非訊息的形式接收。",
+			"addFailed": "無法新增此文字，請再試一次。"
+		},
 		"addMore": "新增更多",
 		"categories": {
 			"folders": "資料夾",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "新增檔案",
 		"addFolder": "新增資料夾",
+		"addText": "新增文字",
 		"clearSelection": "清除選取",
 		"exitSharing": "結束分享",
 		"pairDevice": "配對裝置",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "訊息",
+			"titleUnknown": "新訊息",
+			"sentYou": "傳送了一則訊息給您",
+			"fromPairedTitle": "來自配對裝置的訊息",
+			"fromNearbyTitle": "來自附近裝置的訊息",
+			"wantsToSend": "{{sender}} 想要傳送一則訊息給您。",
+			"wantsToSendNearby": "{{sender}} (未驗證) 想要傳送一則訊息給您。",
+			"open": "打開",
+			"openMessage": "打開訊息",
+			"pairAndOpen": "配對並打開",
+			"trustAndOpen": "信任並打開",
+			"trustHint": "此裝置已配對但尚未受信任。信任後，無需確認即可接收它傳來的訊息和檔案。",
+			"ignore": "忽略",
+			"copy": "複製",
+			"copied": "已複製",
+			"save": "另存為 .txt",
+			"saved": "訊息已儲存",
+			"saveFailed": "無法儲存訊息",
+			"close": "關閉",
+			"next": "下一則（還有 {{count}} 則）"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "打開",
 		"wasStopped": "傳輸在完成前已停止。",
 		"successMessage": "您的傳輸已成功完成。",
+		"messageDelivered": "訊息已送達！",
+		"messageDeliveredDesc": "對方裝置已收到您的訊息。",
 		"file": "檔案",
 		"files": "檔案",
 		"folder": "資料夾",
@@ -476,5 +513,15 @@
 		"survey": "協助打造 DashBeam Pro：參與 1 分鐘問卷",
 		"maybeLater": "以後再說",
 		"dontAskAgain": "不再詢問"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} 傳送了一則訊息給您",
+		"nearbyMessageTitle": "附近的 {{sender}} 想要傳送一則訊息給您",
+		"messageBody": "打開 DashBeam 查看"
+	},
+	"history": {
+		"row": {
+			"message": "訊息"
+		}
 	}
 }

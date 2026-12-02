@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
 	isNewerVersion,
+	notesForVersion,
 	parseInline,
 	parseReleaseNotes,
 	releasePageUrl,
@@ -113,12 +114,12 @@ test('windows line endings parse the same', () => {
 	)
 })
 
-test('the release-page footer after the final rule is dropped', () => {
-	const blocks = parseReleaseNotes(
-		'- fix\n\n---\n\nSee the assets below to download and install this version.'
+test('a closing line after a final rule is kept', () => {
+	const blocks = parseReleaseNotes('- fix\n\n---\n\nThanks for updating.')
+	assert.deepEqual(
+		blocks.map((block) => block.type),
+		['list', 'rule', 'paragraph']
 	)
-	assert.equal(blocks.length, 1)
-	assert.equal(blocks[0].type, 'list')
 })
 
 test('a rule in the middle of the notes is kept', () => {
@@ -154,4 +155,38 @@ test('an update is announced only on the first launch of a newer version', () =>
 	assert.equal(shouldAnnounceUpdate(null, '0.7.3'), false)
 	// A downgrade is not news.
 	assert.equal(shouldAnnounceUpdate('0.8.0', '0.7.3'), false)
+})
+
+const sources = {
+	currentVersion: '0.7.3',
+	bundled: '- bundled',
+	pendingVersion: '0.7.4',
+	manifestNotes: '- from the manifest',
+}
+
+test('the installed version shows the notes built into the app', () => {
+	assert.equal(notesForVersion('0.7.3', sources), '- bundled')
+})
+
+test('a pending update shows the notes its manifest carried', () => {
+	assert.equal(notesForVersion('0.7.4', sources), '- from the manifest')
+})
+
+test('a version that is neither installed nor pending has no notes', () => {
+	assert.equal(notesForVersion('0.7.2', sources), null)
+})
+
+test('no pending update leaves only the installed version with notes', () => {
+	const idle = { ...sources, pendingVersion: null, manifestNotes: null }
+	assert.equal(notesForVersion('0.7.3', idle), '- bundled')
+	assert.equal(notesForVersion('0.7.4', idle), null)
+})
+
+test('blank notes count as none', () => {
+	assert.equal(notesForVersion('0.7.3', { ...sources, bundled: '  \n' }), null)
+	assert.equal(
+		notesForVersion('0.7.4', { ...sources, manifestNotes: '' }),
+		null
+	)
+	assert.equal(notesForVersion('0.7.3', { ...sources, bundled: null }), null)
 })

@@ -7,13 +7,11 @@ import { formatFileSize } from '@/lib/utils'
 import { shortFingerprint } from '@/lib/fingerprint'
 import {
 	isKnownPairedEndpoint,
+	isTextInvite,
 	respondNearbyInvite,
 	type PairedInvitePayload,
 } from '@/lib/pairing-api'
-import {
-	pairingDataHydrated,
-	usePairingDataStore,
-} from '@/store/pairing-data-store'
+import { pairedDevicesForInvite } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
@@ -26,6 +24,7 @@ import {
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
 import { toastManager } from '../ui/toast'
+import { InviteMessagePreview } from './InviteMessagePreview'
 import { VerificationCode } from './VerificationCode'
 
 /**
@@ -63,9 +62,10 @@ export function NearbyInviteDialog() {
 					void (async () => {
 						// Wait for `devices` to hydrate, or a paired sender's invite
 						// shows here as "unverified" instead of in `PairedInviteDialog`.
-						await pairingDataHydrated()
+						const devices = await pairedDevicesForInvite(
+							payload.remote_endpoint_id
+						)
 						if (disposed) return
-						const { devices } = usePairingDataStore.getState()
 						if (isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
 							return
 						}
@@ -124,7 +124,8 @@ export function NearbyInviteDialog() {
 
 		setInvite(null)
 		notifyInviteResponse(current.remote_endpoint_id, true)
-		if (location.pathname !== '/') {
+		// A message opens over whatever screen is showing.
+		if (!isTextInvite(current) && location.pathname !== '/') {
 			navigate('/')
 		}
 		try {
@@ -138,6 +139,7 @@ export function NearbyInviteDialog() {
 		? shortFingerprint(invite.remote_endpoint_id)
 		: null
 	const canAccept = invite != null && fingerprint != null
+	const isText = invite != null && isTextInvite(invite)
 
 	return (
 		<AlertDialog
@@ -149,24 +151,31 @@ export function NearbyInviteDialog() {
 			<AlertDialogContent>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						{t('common:receiver.receiveFromNearbyTitle')}
+						{isText
+							? t('common:receiver.message.fromNearbyTitle')
+							: t('common:receiver.receiveFromNearbyTitle')}
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						{invite
-							? invite.total_size > 0
-								? t('common:receiver.receiveFromNearbyDescription', {
-										sender: invite.sender_name,
-										count: invite.file_count,
-										size: formatFileSize(invite.total_size),
-									})
-								: t('common:receiver.receiveFromNearbyDescriptionNoSize', {
-										sender: invite.sender_name,
-										count: invite.file_count,
-									})
-							: ''}
+						{isText
+							? t('common:receiver.message.wantsToSendNearby', {
+									sender: invite.sender_name,
+								})
+							: invite
+								? invite.total_size > 0
+									? t('common:receiver.receiveFromNearbyDescription', {
+											sender: invite.sender_name,
+											count: invite.file_count,
+											size: formatFileSize(invite.total_size),
+										})
+									: t('common:receiver.receiveFromNearbyDescriptionNoSize', {
+											sender: invite.sender_name,
+											count: invite.file_count,
+										})
+								: ''}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<div className="space-y-2 px-6 pb-4">
+					{isText ? <InviteMessagePreview text={invite.text_preview} /> : null}
 					<p className="text-xs font-medium text-muted-foreground">
 						{t('common:receiver.nearbyInvite.unverifiedSender')}
 					</p>
@@ -186,13 +195,18 @@ export function NearbyInviteDialog() {
 					<AlertDialogClose
 						render={
 							<Button size="sm" variant="outline">
-								{t('common:receiver.declineInvite')}
+								{isText
+									? t('common:receiver.message.ignore')
+									: t('common:receiver.declineInvite')}
 							</Button>
 						}
 						onClick={decline}
 					/>
 					<Button size="sm" disabled={!canAccept} onClick={() => void accept()}>
-						{t('common:receiver.acceptInvite')}
+						{/* Accepting a Nearby invite also pairs the two devices. */}
+						{isText
+							? t('common:receiver.message.pairAndOpen')
+							: t('common:receiver.acceptInvite')}
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>

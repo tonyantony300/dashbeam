@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PairedInvitePayload } from '@/lib/pairing-api'
+import { isTextInvite, type PairedInvitePayload } from '@/lib/pairing-api'
 import { IS_ANDROID, IS_IOS, IS_WEB } from '@/lib/platform'
 import {
 	downloadDir,
@@ -21,7 +21,9 @@ import {
 	openDownloadTarget,
 	selectDownloadFolder,
 } from '@/plugins/nativeUtils'
+import { KIND_TEXT } from '@/lib/text-item'
 import { useAppSettingStore } from '@/store/app-setting'
+import { useReceivedMessageStore } from '@/store/received-message-store'
 import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { isReceiveSessionBusy } from '@/lib/receive-session'
 import {
@@ -42,8 +44,12 @@ import type {
 import type { AlertDialogState, AlertType } from '../types/ui'
 import {
 	parseCompletionPayload,
+	parseMessageCompletion,
 	parseProgressPayload,
 } from '../lib/transfer-events'
+
+/** Who an in-flight message receive is from, when an invite named them. */
+type MessageSender = { senderName: string; endpointId: string }
 
 interface BackendFileMetadata {
 	file_name: string
@@ -51,6 +57,8 @@ interface BackendFileMetadata {
 	size: number
 	thumbnail?: string | null
 	mime_type?: string | null
+	kind?: string | null
+	text_preview?: string | null
 	items?:
 		| {
 				file_name: string
@@ -184,6 +192,7 @@ export function useReceiver(): UseReceiverReturn {
 	 * so "Open" must prefer it.
 	 */
 	const completedOutputDirRef = useRef<string>('')
+	const messageSenderRef = useRef<MessageSender | null>(null)
 
 	const resolveRevealPath = async (basePath: string, names: string[]) => {
 		if (!basePath) return null
@@ -302,6 +311,8 @@ export function useReceiver(): UseReceiverReturn {
 						thumbnail: item.thumbnail ?? undefined,
 						mimeType: item.mime_type ?? undefined,
 					})),
+					kind: payload.kind ?? undefined,
+					textPreview: payload.text_preview ?? undefined,
 				}
 				setPreviewMetadata(metadata)
 				previewMetadataRef.current = metadata
@@ -498,6 +509,35 @@ export function useReceiver(): UseReceiverReturn {
 
 			await registerListener('receive-completed', (event: any) => {
 				if (transferSeqRef.current === 0) return
+
+				// A text message was handed over instead of saved: show it and
+				// go straight back to idle — there is no file to report on.
+				const messageText = parseMessageCompletion(event?.payload)
+				if (messageText !== null) {
+					const sender = messageSenderRef.current
+					useReceivedMessageStore.getState().push({
+						text: messageText,
+						senderName: sender?.senderName ?? null,
+						endpointId: sender?.endpointId ?? null,
+					})
+					transferSeqRef.current = 0
+					messageSenderRef.current = null
+					previewMetadataRef.current = null
+					transferItemCountRef.current = undefined
+					pendingConflictNoticeRef.current = null
+					setIsReceiving(false)
+					setIsTransporting(false)
+					setIsCompleted(false)
+					setIsExportPending(false)
+					setTicket('')
+					setTransferMetadata(null)
+					setTransferProgress(null)
+					setTransferStartTime(null)
+					setFileNames([])
+					setPreviewMetadata(null)
+					return
+				}
+
 				setIsTransporting(false)
 				setIsCompleted(true)
 				setTransferProgress(null)
@@ -642,8 +682,18 @@ export function useReceiver(): UseReceiverReturn {
 	}, [isReceiving, setDownloadsPath, setDownloadsUri, showAlert, t])
 
 	const receiveWithTicket = useCallback(
-		async (ticketValue: string, subFolder?: string | null) => {
+		async (
+			ticketValue: string,
+			subFolder?: string | null,
+			/** Set by a text invite; a pasted ticket relies on its preview. */
+			message?: { sender: MessageSender }
+		) => {
 			if (!ticketValue.trim()) return
+
+			// Read before the preview is reset below.
+			const asMessage =
+				message !== undefined || previewMetadataRef.current?.kind === KIND_TEXT
+			messageSenderRef.current = message?.sender ?? null
 
 			try {
 				if (transferItemCountRef.current == null) {
@@ -687,9 +737,11 @@ export function useReceiver(): UseReceiverReturn {
 					treeDisplayPath: IS_ANDROID
 						? downloadsPathRef.current.trim() || null
 						: null,
-					subFolder: subFolder?.trim() || null,
+					// A message is not filed anywhere, so it needs no device folder.
+					subFolder: asMessage ? null : subFolder?.trim() || null,
 					relay: getRelayConfigArg(),
 					discovery: getDiscoveryConfigArg(),
+					asMessage,
 				})
 			} catch (error) {
 				// A receive that never finished never exports, so nothing is
@@ -749,14 +801,23 @@ export function useReceiver(): UseReceiverReturn {
 				return
 			}
 
-			useTransferTabStore.getState().requestTab('receive')
+			const isText = isTextInvite(invite)
+			// A message opens in its own dialog wherever the user is, so it
+			// doesn't pull them over to the Receive tab.
+			if (!isText) {
+				useTransferTabStore.getState().requestTab('receive')
+			}
 
 			const preview: TicketPreviewMetadata = {
-				fileName: invite.sender_name,
+				fileName: isText
+					? t('common:receiver.message.label')
+					: invite.sender_name,
 				itemCount: invite.file_count,
 				size: invite.total_size,
 				mimeType:
 					invite.file_count > 1 ? 'application/x-iroh-collection' : undefined,
+				kind: isText ? KIND_TEXT : undefined,
+				textPreview: isText ? invite.text_preview : undefined,
 			}
 			setTicket(invite.blob_ticket)
 			setPreviewMetadata(preview)
@@ -765,7 +826,18 @@ export function useReceiver(): UseReceiverReturn {
 			previewRequestSeqRef.current += 1
 			setIsPreviewLoading(false)
 
-			await receiveWithTicket(invite.blob_ticket, options?.subFolder ?? null)
+			await receiveWithTicket(
+				invite.blob_ticket,
+				options?.subFolder ?? null,
+				isText
+					? {
+							sender: {
+								senderName: invite.sender_name,
+								endpointId: invite.remote_endpoint_id,
+							},
+						}
+					: undefined
+			)
 		},
 		[isSessionBusy, receiveWithTicket, showAlert, t]
 	)

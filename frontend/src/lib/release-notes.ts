@@ -1,7 +1,7 @@
 /**
  * Release notes for the "What's new" dialog: a deliberately small markdown
- * subset (what the hand-written GitHub release bodies actually use), parsed to
- * plain data so nothing from the network is ever injected as HTML.
+ * subset (what `changelog/<version>.md` entries use), parsed to plain data so
+ * nothing from an update manifest is ever injected as HTML.
  */
 
 export type InlineNode =
@@ -123,24 +123,7 @@ export function parseReleaseNotes(markdown: string): NotesBlock[] {
 	}
 	flush()
 
-	return dropReleasePageFooter(blocks)
-}
-
-/**
- * Release bodies end with "--- / See the assets below…", which only makes
- * sense on the release page. A final rule followed by at most one block is
- * that footer; a rule anywhere else is content.
- */
-function dropReleasePageFooter(blocks: NotesBlock[]): NotesBlock[] {
-	let lastRule = -1
-	for (let i = blocks.length - 1; i >= 0; i--) {
-		if (blocks[i].type === 'rule') {
-			lastRule = i
-			break
-		}
-	}
-	if (lastRule <= 0 || blocks.length - lastRule > 2) return blocks
-	return blocks.slice(0, lastRule)
+	return blocks
 }
 
 const REPO = 'tonyantony300/dashbeam'
@@ -149,27 +132,30 @@ export function releasePageUrl(version: string): string {
 	return `https://github.com/${REPO}/releases/tag/v${version}`
 }
 
-export type ReleaseNotes = { body: string; url: string }
+export type NotesSources = {
+	currentVersion: string
+	/** This build's own changelog entry, compiled in. */
+	bundled: string | null
+	pendingVersion: string | null
+	/** What the update manifest carried for the pending version. */
+	manifestNotes: string | null
+}
 
-/** Throws on any failure; callers fall back to the release page link. */
-export async function fetchReleaseNotes(
+/**
+ * Notes for `version` without asking the network: the installed version's
+ * ship with the app, a pending update's arrive with the update check.
+ */
+export function notesForVersion(
 	version: string,
-	signal?: AbortSignal
-): Promise<ReleaseNotes> {
-	const response = await fetch(
-		`https://api.github.com/repos/${REPO}/releases/tags/v${encodeURIComponent(version)}`,
-		{ headers: { Accept: 'application/vnd.github+json' }, signal }
-	)
-	if (!response.ok) {
-		throw new Error(`Release notes request failed: ${response.status}`)
-	}
-	const release = (await response.json()) as {
-		body?: string | null
-		html_url?: string
-	}
-	const body = release.body?.trim()
-	if (!body) throw new Error('Release has no notes')
-	return { body, url: release.html_url ?? releasePageUrl(version) }
+	sources: NotesSources
+): string | null {
+	const notes =
+		version === sources.currentVersion
+			? sources.bundled
+			: version === sources.pendingVersion
+				? sources.manifestNotes
+				: null
+	return notes?.trim() ? notes : null
 }
 
 /** Numeric core of a version; pre-release and build suffixes are ignored. */

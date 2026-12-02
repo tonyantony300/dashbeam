@@ -8,7 +8,7 @@ are published to and resolved from infrastructure you control.
 **Recommended default:** the **HTTPS pkarr** path only. Devices `PUT`/`GET`
 signed records at `https://<your-domain>/pkarr/<key>` on ports 80/443. An
 optional **advanced** path also exposes authoritative DNS (UDP/TCP 53) with
-NS delegation so DashBeam can resolve via `DnsAddressLookup` — see
+NS delegation so DashBeam can resolve via `DnsAddressLookup` - see
 [Advanced: authoritative DNS + NS delegation](#advanced-authoritative-dns--ns-delegation).
 
 ## What discovery does (and does not) do
@@ -47,7 +47,7 @@ to the same origin domain (e.g. `example.com`) on every device.
 > Custom discovery is available on the native apps (desktop / mobile). The web
 > build always uses the default public discovery.
 
-## Requirements (HTTPS pkarr — recommended)
+## Requirements (HTTPS pkarr - recommended)
 
 - A domain name with an `A`/`AAAA` record pointing at your server (for automatic
   Let's Encrypt TLS). No domain? See the Fly.io no-domain quick test below.
@@ -143,7 +143,7 @@ pkarr. Publish is **still** HTTPS (`PUT /pkarr`); only resolve gains a DNS path.
 - You are fine running on a **VPS / Docker Compose** with UDP+TCP **53** open.
 - You are **not** deploying on Fly.io.
 
-Leave this off if you only need self-hosted discovery — HTTPS pkarr alone is
+Leave this off if you only need self-hosted discovery - HTTPS pkarr alone is
 enough.
 
 ### 1. Server config
@@ -163,7 +163,7 @@ Important `[dns]` keys:
 | `rr_a` / `rr_aaaa` | Glue / apex address records for this host |
 | `default_soa` | SOA for the zone |
 
-Omit `bind_addr` (or use `0.0.0.0`) so port 53 is reachable. Keep `[https]` —
+Omit `bind_addr` (or use `0.0.0.0`) so port 53 is reachable. Keep `[https]` -
 devices still publish over HTTPS.
 
 ### 2. Publish UDP and TCP 53
@@ -201,7 +201,7 @@ Leaving DNS origin empty keeps HTTPS-only resolve (same as the simple path).
 
 ### 5. Verify DNS
 
-In-app **Test connection** only probes HTTPS publish — it does **not** validate
+In-app **Test connection** only probes HTTPS publish - it does **not** validate
 NS. For DNS:
 
 ```bash

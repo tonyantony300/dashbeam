@@ -58,12 +58,15 @@ function DialogPopup({
 	showCloseButton = true,
 	bottomStickOnMobile = true,
 	centered = false,
+	viewportClassName,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean
 	bottomStickOnMobile?: boolean
 	/** Vertically center in the viewport instead of the default top-weighted placement. */
 	centered?: boolean
+	/** Extra classes for the positioning viewport, e.g. a full-screen phone layout. */
+	viewportClassName?: string
 }) {
 	const stickToBottom = bottomStickOnMobile && !centered
 
@@ -73,7 +76,9 @@ function DialogPopup({
 			<DialogViewport
 				className={cn(
 					centered && 'grid-rows-[1fr_auto_1fr]',
-					stickToBottom && 'max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12'
+					stickToBottom &&
+						'max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12',
+					viewportClassName
 				)}
 			>
 				<DialogPrimitive.Popup

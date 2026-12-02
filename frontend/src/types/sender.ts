@@ -74,6 +74,10 @@ export interface DropzoneProps {
 	onToggleFullPath: () => void
 	onAddFiles: () => Promise<void>
 	onAddFolders: () => Promise<void>
+	/** Open the composer for a new text item. */
+	onAddText: () => void
+	/** Open the composer on an existing text item. */
+	onEditText: (path: string) => void
 	onRemoveSelectedPaths: (paths: string[]) => void
 	onClearSelection: () => void
 	/** Open the file picker when the empty dropzone is clicked. */
@@ -86,4 +90,5 @@ export interface BrowseButtonsProps {
 	isLoading: boolean
 	onBrowseFile: () => Promise<void>
 	onBrowseFolder: () => Promise<void>
+	onComposeText: () => void
 }

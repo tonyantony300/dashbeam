@@ -4,8 +4,13 @@ import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
 import { formatReceiveSavePath } from '@/lib/receive-save-path'
 import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
 import { formatFileSize } from '@/lib/utils'
-import { respondPairedInvite } from '@/lib/pairing-api'
+import {
+	isTextInvite,
+	respondPairedInvite,
+	trustPairedDevice,
+} from '@/lib/pairing-api'
 import { usePairedInviteStore } from '@/store/paired-invite-store'
+import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
@@ -18,6 +23,7 @@ import {
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
 import { toastManager } from '../ui/toast'
+import { InviteMessagePreview } from './InviteMessagePreview'
 
 export function PairedInviteDialog() {
 	const { t } = useTranslation()
@@ -58,7 +64,8 @@ export function PairedInviteDialog() {
 
 		setInvite(null)
 		notifyInviteResponse(current.remote_endpoint_id, true)
-		if (location.pathname !== '/') {
+		// A message opens over whatever screen is showing.
+		if (!isTextInvite(current) && location.pathname !== '/') {
 			navigate('/')
 		}
 		try {
@@ -66,6 +73,33 @@ export function PairedInviteDialog() {
 		} catch {
 			// receiveWithTicket / accept path surfaces its own errors
 		}
+	}
+
+	/** Opens this message and stops asking for this device from now on. */
+	const trustAndAccept = async () => {
+		const current = usePairedInviteStore.getState().invite
+		if (!current) return
+		const endpointId = current.remote_endpoint_id
+		try {
+			await trustPairedDevice(endpointId, true)
+			usePairingDataStore
+				.getState()
+				.setDevices((devices) =>
+					devices.map((device) =>
+						device.endpoint_id.toLowerCase() === endpointId.toLowerCase()
+							? { ...device, trusted: true }
+							: device
+					)
+				)
+		} catch (error) {
+			// The message can still be opened; only the trust change failed.
+			console.error('Failed to trust device:', error)
+			toastManager.add({
+				title: t('common:settings.devices.trustFailed'),
+				type: 'error',
+			})
+		}
+		await accept()
 	}
 
 	const changeFolder = async () => {
@@ -91,6 +125,8 @@ export function PairedInviteDialog() {
 				? t('common:receiver.appDownloadsDefault')
 				: t('common:receiver.noFolderSelected')
 
+	const isText = invite != null && isTextInvite(invite)
+
 	return (
 		<AlertDialog
 			open={invite != null}
@@ -101,24 +137,38 @@ export function PairedInviteDialog() {
 			<AlertDialogContent>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						{t('common:receiver.receiveFromPairedTitle')}
+						{isText
+							? t('common:receiver.message.fromPairedTitle')
+							: t('common:receiver.receiveFromPairedTitle')}
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						{invite
-							? invite.total_size > 0
-								? t('common:receiver.receiveFromPairedDescription', {
-										sender: invite.sender_name,
-										count: invite.file_count,
-										size: formatFileSize(invite.total_size),
-									})
-								: t('common:receiver.receiveFromPairedDescriptionNoSize', {
-										sender: invite.sender_name,
-										count: invite.file_count,
-									})
-							: ''}
+						{isText
+							? t('common:receiver.message.wantsToSend', {
+									sender: invite.sender_name,
+								})
+							: invite
+								? invite.total_size > 0
+									? t('common:receiver.receiveFromPairedDescription', {
+											sender: invite.sender_name,
+											count: invite.file_count,
+											size: formatFileSize(invite.total_size),
+										})
+									: t('common:receiver.receiveFromPairedDescriptionNoSize', {
+											sender: invite.sender_name,
+											count: invite.file_count,
+										})
+								: ''}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
-				<div className="space-y-2 px-6 pb-4">
+				{isText ? (
+					<div className="space-y-2 px-6 pb-4">
+						<InviteMessagePreview text={invite.text_preview} />
+						<p className="text-muted-foreground text-xs">
+							{t('common:receiver.message.trustHint')}
+						</p>
+					</div>
+				) : null}
+				<div className={`space-y-2 px-6 pb-4 ${isText ? 'hidden' : ''}`}>
 					<p className="text-xs font-medium text-muted-foreground">
 						{t('common:receiver.pairedInvite.saveTo')}
 					</p>
@@ -143,13 +193,26 @@ export function PairedInviteDialog() {
 					<AlertDialogClose
 						render={
 							<Button size="sm" variant="outline">
-								{t('common:receiver.declineInvite')}
+								{isText
+									? t('common:receiver.message.ignore')
+									: t('common:receiver.declineInvite')}
 							</Button>
 						}
 						onClick={decline}
 					/>
+					{isText ? (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => void trustAndAccept()}
+						>
+							{t('common:receiver.message.trustAndOpen')}
+						</Button>
+					) : null}
 					<Button size="sm" onClick={accept}>
-						{t('common:receiver.acceptInvite')}
+						{isText
+							? t('common:receiver.message.open')
+							: t('common:receiver.acceptInvite')}
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>

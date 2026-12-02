@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "보내기",
-		"subtitle": "암호화된 피어투피어 연결을 통해 파일 또는 폴더를 공유합니다.",
+		"subtitle": "암호화된 피어투피어 연결을 통해 파일, 폴더 또는 텍스트를 공유합니다.",
 		"stoppingTransmission": "전송 중지 중...",
 		"startSharing": "공유 시작",
 		"startingShare": "공유 시작 중...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... 외 {{count}}개",
 		"browseFile": "파일 찾아보기",
 		"browseFolder": "폴더 찾아보기",
+		"browseText": "텍스트",
 		"addMoreFiles": "파일 더 추가",
 		"addMoreFolders": "폴더 더 추가",
 		"multipleItemsSelected": "{{firstName}} 외 {{count}}개",
@@ -74,8 +75,19 @@
 		"sortSize": "큰 파일 먼저",
 		"removedItem": "{{name}} 제거됨",
 		"removeItem": "{{name}} 제거",
-		"selectionCleared": "선택 해제됨",
 		"removeAll": "모두 제거",
+		"text": {
+			"title": "메시지 입력",
+			"editTitle": "메시지 편집",
+			"placeholder": "텍스트를 입력하거나 붙여넣으세요…",
+			"add": "추가",
+			"save": "저장",
+			"edit": "편집",
+			"itemLabel": "메시지",
+			"shortcutHint": "{{shortcut}}로 추가",
+			"longTextAsFile": "텍스트가 길어 메시지가 아닌 .txt 파일로 수신됩니다.",
+			"addFailed": "텍스트를 추가하지 못했습니다. 다시 시도해 주세요."
+		},
 		"addMore": "더 추가",
 		"categories": {
 			"folders": "폴더",
@@ -101,6 +113,7 @@
 		},
 		"addFile": "파일 추가",
 		"addFolder": "폴더 추가",
+		"addText": "텍스트 추가",
 		"clearSelection": "선택 해제",
 		"exitSharing": "공유 종료",
 		"pairDevice": "기기 페어링",
@@ -192,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "메시지",
+			"titleUnknown": "새 메시지",
+			"sentYou": "님이 메시지를 보냈습니다",
+			"fromPairedTitle": "페어링된 기기에서 메시지가 도착했습니다",
+			"fromNearbyTitle": "주변 기기에서 메시지가 도착했습니다",
+			"wantsToSend": "{{sender}} 님이 메시지를 보내려고 합니다.",
+			"wantsToSendNearby": "{{sender}}(확인되지 않음) 님이 메시지를 보내려고 합니다.",
+			"open": "열기",
+			"openMessage": "메시지 열기",
+			"pairAndOpen": "페어링 후 열기",
+			"trustAndOpen": "신뢰하고 열기",
+			"trustHint": "이 기기는 페어링되어 있지만 신뢰하는 기기가 아닙니다. 신뢰하면 메시지와 파일을 묻지 않고 받습니다.",
+			"ignore": "무시",
+			"copy": "복사",
+			"copied": "복사됨",
+			"save": ".txt로 저장",
+			"saved": "메시지를 저장했습니다",
+			"saveFailed": "메시지를 저장하지 못했습니다",
+			"close": "닫기",
+			"next": "다음 ({{count}}개 더)"
 		}
 	},
 	"transfer": {
@@ -207,6 +242,8 @@
 		"open": "열기",
 		"wasStopped": "전송이 완료되기 전에 중지되었습니다.",
 		"successMessage": "전송이 성공적으로 완료되었습니다.",
+		"messageDelivered": "메시지 전달 완료!",
+		"messageDeliveredDesc": "상대 기기에서 메시지를 받았습니다.",
 		"file": "파일",
 		"files": "파일",
 		"folder": "폴더",
@@ -476,5 +513,15 @@
 		"survey": "DashBeam Pro 만들기에 참여하세요: 1분 설문",
 		"maybeLater": "나중에",
 		"dontAskAgain": "다시 묻지 않기"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} 님이 메시지를 보냈습니다",
+		"nearbyMessageTitle": "주변의 {{sender}} 님이 메시지를 보내려고 합니다",
+		"messageBody": "DashBeam을 열어 확인하세요"
+	},
+	"history": {
+		"row": {
+			"message": "메시지"
+		}
 	}
 }

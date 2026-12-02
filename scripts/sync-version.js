@@ -11,6 +11,7 @@ const rootPackageJsonPath = path.join(__dirname, '../package.json')
 const tauriConfigPath = path.join(__dirname, '../src-tauri/tauri.conf.json')
 const cargoTomlPath = path.join(__dirname, '../src-tauri/Cargo.toml')
 const readmePath = path.join(__dirname, '../README.md')
+const translatedReadmeDir = path.join(__dirname, '../docs/readme')
 
 const rootPackageJson = JSON.parse(fs.readFileSync(rootPackageJsonPath, 'utf8'))
 const version = rootPackageJson.version
@@ -20,23 +21,41 @@ if (!version) {
 	process.exit(1)
 }
 
-const tauriConfig = JSON.parse(fs.readFileSync(tauriConfigPath, 'utf8'))
-tauriConfig.version = version
-fs.writeFileSync(tauriConfigPath, `${JSON.stringify(tauriConfig, null, 2)}\n`)
+// Replace in place rather than re-serialise, so a bump stays a one-line diff.
+const tauriConfig = fs.readFileSync(tauriConfigPath, 'utf8')
+const tauriVersionRe = /^(\t"version":\s*")[^"]+(")/m
+if (!tauriVersionRe.test(tauriConfig)) {
+	console.error('Error: No top-level "version" in tauri.conf.json')
+	process.exit(1)
+}
+fs.writeFileSync(
+	tauriConfigPath,
+	tauriConfig.replace(tauriVersionRe, `$1${version}$2`)
+)
 
 let cargoToml = fs.readFileSync(cargoTomlPath, 'utf8')
 cargoToml = cargoToml.replace(/^version = "[\d.]+"/m, `version = "${version}"`)
 fs.writeFileSync(cargoTomlPath, cargoToml)
 
-let readme = fs.readFileSync(readmePath, 'utf8')
-readme = readme.replace(/\/download\/v[\d.]+/g, `/download/v${version}`)
-// Release artifacts are named from tauri productName ("DashBeam").
-readme = readme.replace(/DashBeam_[\d.]+_/g, `DashBeam_${version}_`)
-readme = readme.replace(/DashBeam-v[\d.]+-/g, `DashBeam-v${version}-`)
-readme = readme.replace(/DashBeam-[\d.]+-1\./g, `DashBeam-${version}-1.`)
-readme = readme.replace(
-	/\[badge-version\]:\s*https:\/\/img\.shields\.io\/badge\/version-[\d.]+-blue/g,
-	`[badge-version]: https://img.shields.io/badge/version-${version}-blue`
-)
+// Root README plus the translations in docs/readme/.
+const readmePaths = [
+	readmePath,
+	...fs
+		.readdirSync(translatedReadmeDir)
+		.filter((name) => name.endsWith('.md'))
+		.map((name) => path.join(translatedReadmeDir, name)),
+]
 
-fs.writeFileSync(readmePath, readme)
+for (const file of readmePaths) {
+	let readme = fs.readFileSync(file, 'utf8')
+	readme = readme.replace(/\/download\/v[\d.]+/g, `/download/v${version}`)
+	// Release artifacts are named from tauri productName ("DashBeam").
+	readme = readme.replace(/DashBeam_[\d.]+_/g, `DashBeam_${version}_`)
+	readme = readme.replace(/DashBeam-v[\d.]+-/g, `DashBeam-v${version}-`)
+	readme = readme.replace(/DashBeam-[\d.]+-1\./g, `DashBeam-${version}-1.`)
+	readme = readme.replace(
+		/\[badge-version\]:\s*https:\/\/img\.shields\.io\/badge\/version-[\d.]+-blue/g,
+		`[badge-version]: https://img.shields.io/badge/version-${version}-blue`
+	)
+	fs.writeFileSync(file, readme)
+}

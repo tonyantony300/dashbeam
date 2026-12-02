@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
+import { loadChangelog } from './scripts/changelog.js'
 
 const tauriDevHost = process.env.TAURI_DEV_HOST
 
@@ -24,6 +25,9 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 		define: {
+			// Every changelog/<version>.md, newest first, for "What's new" and
+			// Settings → Changelog.
+			__BUNDLED_CHANGELOG__: JSON.stringify(loadChangelog()),
 			'import.meta.env.VITE_APP_PLATFORM': JSON.stringify(
 				isWeb ? 'web' : 'tauri'
 			),

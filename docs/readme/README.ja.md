@@ -50,23 +50,23 @@ WeTransfer、Dropbox、Google Drive に頼る必要はありますか？DashBeam
 
 ## 機能
 
-- **クロスプラットフォーム** — デスクトップ、Android、CLI、ブラウザ — ウェブ版はインストール不要
-- **どんなファイルでも、どんなサイズでも** — ファイルもフォルダも、BLAKE3 で検証
-- **マルチギガビットの速度** — 高速回線を使い切ります
-- **Nearby（近くの端末）** — LAN 上で自動検出。Pair & Send に対応
-- **ペアリング済みデバイス** — コード（リモート）または Nearby で一度ペアリングすれば、以降は ticket なしで送信
-- **信頼済みデバイス** — ペアリング済みのデバイスを自動受信に設定すれば、そのデバイスからのファイルは確認なしで届きます
-- **再開・複数同時** — 中断した転送を再開。複数の相手に同時に共有
-- **鍵で接続** — IP アドレスではなく、デバイスの識別情報で接続
-- **ローミング** — 転送中に Wi-Fi・モバイル回線・ネットワークを切り替えても切断されません
-- **コード、リンク、QR** — 受け取る側はインストール不要（ブラウザでもアプリでも）
-- **プレビューと履歴** — ダウンロード前に確認。転送ログはローカルに保存
-- **高度なデバッグモード** — 内部の動きを見えるようにする任意の診断機能
-- **プライベート** — アカウント・トラッキング・広告なし。デバイス間で直接
-- **暗号化** — TLS 1.3 でエンドツーエンド。ticket は認証付き
-- **relay のセルフホスト** — 自前の relay を使えば、リモート転送も速度制限なし（**設定 → Infra**）
-- **常に到達可能** — バックグラウンドのトレイ/サービス、通知、ログイン時に起動
-- **軽量で無料** — インストールサイズは小さく、オープンソースで制限なし
+- **クロスプラットフォーム** - デスクトップ、Android、CLI、ブラウザ - ウェブ版はインストール不要
+- **どんなファイルでも、どんなサイズでも** - ファイルもフォルダも、BLAKE3 で検証
+- **マルチギガビットの速度** - 高速回線を使い切ります
+- **Nearby（近くの端末）** - LAN 上で自動検出。Pair & Send に対応
+- **ペアリング済みデバイス** - コード（リモート）または Nearby で一度ペアリングすれば、以降は ticket なしで送信
+- **信頼済みデバイス** - ペアリング済みのデバイスを自動受信に設定すれば、そのデバイスからのファイルは確認なしで届きます
+- **再開・複数同時** - 中断した転送を再開。複数の相手に同時に共有
+- **鍵で接続** - IP アドレスではなく、デバイスの識別情報で接続
+- **ローミング** - 転送中に Wi-Fi・モバイル回線・ネットワークを切り替えても切断されません
+- **コード、リンク、QR** - 受け取る側はインストール不要（ブラウザでもアプリでも）
+- **プレビューと履歴** - ダウンロード前に確認。転送ログはローカルに保存
+- **高度なデバッグモード** - 内部の動きを見えるようにする任意の診断機能
+- **プライベート** - アカウント・トラッキング・広告なし。デバイス間で直接
+- **暗号化** - TLS 1.3 でエンドツーエンド。ticket は認証付き
+- **relay のセルフホスト** - 自前の relay を使えば、リモート転送も速度制限なし（**設定 → Infra**）
+- **常に到達可能** - バックグラウンドのトレイ/サービス、通知、ログイン時に起動
+- **軽量で無料** - インストールサイズは小さく、オープンソースで制限なし
 
 
 ## DashBeam Pro（近日公開）
@@ -103,20 +103,20 @@ DashBeam は今後も無料のオープンソースです。メールや6桁の�
   </tr>
   <tr>
     <td>💻 <b>Windows (x64)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64-setup.exe'>Setup.exe</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64_en-US.msi'>MSI</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64-portable.zip'>Portable ZIP</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64-setup.exe'>Setup.exe</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64_en-US.msi'>MSI</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64-portable.zip'>Portable ZIP</a></td>
     <td>~10 MB</td>
   </tr>
   <tr>
     <td>💻 <b>macOS (Universal)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_universal.dmg'>DashBeam.dmg</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_aarch64.dmg'>Apple Silicon</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_x64.dmg'>Intel</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_universal.dmg'>DashBeam.dmg</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_aarch64.dmg'>Apple Silicon</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_x64.dmg'>Intel</a></td>
     <td>~15 MB</td>
   </tr>
   <tr>
     <td>💻 <b>Linux (amd64)</b></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_amd64.deb'>DashBeam.deb</a></td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-0.7.2-1.x86_64.rpm'>.rpm</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam_0.7.2_amd64.AppImage'>AppImage</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_amd64.deb'>DashBeam.deb</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-0.7.3-1.x86_64.rpm'>.rpm</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam_0.7.3_amd64.AppImage'>AppImage</a></td>
     <td>~13 MB</td>
   </tr>
   <tr>
@@ -125,7 +125,7 @@ DashBeam は今後も無料のオープンソースです。メールや6桁の�
 <a href="https://play.google.com/store/apps/details?id=com.dashbeam.android"><img src="../../assets/gplay.png" height="30" alt="Get it on Google Play"></a>
 </div>
 </td>
-    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-arm64.apk'>arm64 APK</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-armv7.apk'>armv7</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.2/DashBeam-v0.7.2-universal.apk'>universal</a></td>
+    <td><a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-arm64.apk'>arm64 APK</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-armv7.apk'>armv7</a>, <a href='https://github.com/tonyantony300/dashbeam/releases/download/v0.7.3/DashBeam-v0.7.3-universal.apk'>universal</a></td>
     <td>~15 MB</td>
   </tr>
   <tr>
@@ -155,9 +155,9 @@ DashBeam は今後も無料のオープンソースです。メールや6桁の�
 ## 送信方法
 ### 近くのデバイス（推奨）
 
-同じネットワーク上のアプリは、**設定 → デバイス**の **Nearby** と、共有中の **Send to a device** の一覧に表示されます。近くのデバイスを選んで **Pair & Send** を押せば、ペアリングと転送開始を一度に行えます — 共有せずに設定からペアリングすることもできます。初回の接続時には両方の画面に確認コードが表示されます。誰から見つけられるようにするかは**設定 → ネットワーク → Your discoverability** で設定します。
+同じネットワーク上のアプリは、**設定 → デバイス**の **Nearby** と、共有中の **Send to a device** の一覧に表示されます。近くのデバイスを選んで **Pair & Send** を押せば、ペアリングと転送開始を一度に行えます - 共有せずに設定からペアリングすることもできます。初回の接続時には両方の画面に確認コードが表示されます。誰から見つけられるようにするかは**設定 → ネットワーク → Your discoverability** で設定します。
 
-[mDNS](https://en.wikipedia.org/wiki/Multicast_DNS) を使用します — ゲスト用 Wi-Fi や VPN ではブロックされていることがよくあります。一覧が空のままの場合は[トラブルシューティング](../troubleshooting.md#the-nearby-list-is-empty)をご覧ください。
+[mDNS](https://en.wikipedia.org/wiki/Multicast_DNS) を使用します - ゲスト用 Wi-Fi や VPN ではブロックされていることがよくあります。一覧が空のままの場合は[トラブルシューティング](../troubleshooting.md#the-nearby-list-is-empty)をご覧ください。
 
 ### ペアリング済みデバイス
 
@@ -165,7 +165,7 @@ DashBeam は今後も無料のオープンソースです。メールや6桁の�
 
 ### ticket・リンク・QR コードで共有（単発の転送）
 
-共有中は、カメラで読み取る **QR**、システムの共有シートを開く **Share**、ticket をそのままコピーする **Copy** が使えます。リンクは `https://app.dashbeam.net/receive?ticket=…` の形式です — Android ではアプリが開き、それ以外ではウェブ版が開くので、相手は何もインストールする必要がありません（大きなファイルにはネイティブアプリのほうが適しています）。受信欄には ticket、リンク、共有メッセージ全文のいずれを貼り付けても構いません。
+共有中は、カメラで読み取る **QR**、システムの共有シートを開く **Share**、ticket をそのままコピーする **Copy** が使えます。リンクは `https://app.dashbeam.net/receive?ticket=…` の形式です - Android ではアプリが開き、それ以外ではウェブ版が開くので、相手は何もインストールする必要がありません（大きなファイルにはネイティブアプリのほうが適しています）。受信欄には ticket、リンク、共有メッセージ全文のいずれを貼り付けても構いません。
 
 
 ## 比較
@@ -191,7 +191,7 @@ DashBeam は今後も無料のオープンソースです。メールや6桁の�
 
 DashBeam は [Iroh](https://www.iroh.computer) 上に構築されています。Iroh は、デバイス間の直接通信を簡素化する最新のピアツーピアネットワーキングスタックです。実際には、デバイスは暗号化された QUIC 経由で通信し、ファイルはコンテンツアドレス指定の blob として移動し、直接経路が利用できない場合はリレーが支援します。
 
-> **詳しい解説:** [Under the hood](https://dashbeam.net/en/under-the-hood) では同じアーキテクチャを読み物として紹介しています — ファイル名ではなくフィンガープリント、アドレスではなく名前、ホールパンチング、ローミング、そして各中継者に何が見えて何が見えないのか。
+> **詳しい解説:** [Under the hood](https://dashbeam.net/en/under-the-hood) では同じアーキテクチャを読み物として紹介しています - ファイル名ではなくフィンガープリント、アドレスではなく名前、ホールパンチング、ローミング、そして各中継者に何が見えて何が見えないのか。
 
 ### 構成要素
 
@@ -204,7 +204,7 @@ DashBeam は [Iroh](https://www.iroh.computer) 上に構築されています。
 | **Relays + hole punching** | NAT を越えた接続のブートストラップ。直接経路を交渉している間も relay がデータを運ぶ |
 | **Control protocol** (pairing) | デバイスを記憶し、共有招待を配信する長寿命チャネル |
 | **Local discovery** (mDNS) | Nearby デバイスがチケットなしで互いに見つかるためのオプションの LAN 広告 |
-| **受信リンク** | 通常の https URL に包まれた ticket — Android では App Link、それ以外ではウェブ版が開く |
+| **受信リンク** | 通常の https URL に包まれた ticket - Android では App Link、それ以外ではウェブ版が開く |
 
 ### Blobs
 
@@ -226,7 +226,7 @@ DashBeam は [Iroh](https://www.iroh.computer) 上に構築されています。
 
 チケットを共有した相手にのみ接続します。見知らぬ人に IP をブロードキャストすることはありません。これが Iroh が推奨するデフォルトの「cozy network」モデルであり、スワーム全体への flooding discovery とは異なります。
 
-endpoint id しか含まない ticket は、現在のアドレスを見つけるために公開鍵ディスカバリ（Pkarr）に頼ります。これらのレコードは endpoint の鍵自身で署名されているため、改ざんされたレコードは誤った相手に誘導するのではなく検証に失敗します — ルックアップサービスに求められる信頼は**可用性であって、完全性ではありません**。
+endpoint id しか含まない ticket は、現在のアドレスを見つけるために公開鍵ディスカバリ（Pkarr）に頼ります。これらのレコードは endpoint の鍵自身で署名されているため、改ざんされたレコードは誤った相手に誘導するのではなく検証に失敗します - ルックアップサービスに求められる信頼は**可用性であって、完全性ではありません**。
 
 ### ネットワーク越しの接続
 
@@ -238,7 +238,7 @@ endpoint id しか含まない ticket は、現在のアドレスを見つける
 
 いずれの場合も、ペイロードはエンドツーエンド暗号化されます。リレーが見るのは暗号文であり、ファイルではありません。[Iroh リレーの詳細 →](https://docs.iroh.computer/about/faq)
 
-これらのステップは順番待ちではなく、重なり合って進みます。ホールパンチングの交渉中にも relay はすでにデータを運んでいるため、直接経路の成立を待つものは何もありません — 直接経路ができれば転送が速くなるだけです。およそ 10 回に 1 回の転送は直接経路をまったく確立できず（対称型 NAT や制限の厳しい企業ネットワークなど）、最初から最後まで relay を経由します。
+これらのステップは順番待ちではなく、重なり合って進みます。ホールパンチングの交渉中にも relay はすでにデータを運んでいるため、直接経路の成立を待つものは何もありません - 直接経路ができれば転送が速くなるだけです。およそ 10 回に 1 回の転送は直接経路をまったく確立できず（対称型 NAT や制限の厳しい企業ネットワークなど）、最初から最後まで relay を経由します。
 
 ### ネットワークをまたぐローミング
 
@@ -275,7 +275,7 @@ QUIC（UDP ベース、HTTP/3 と同じ基盤）は TLS 1.3 をトランスポ�
 
 独自の iroh リレーと discovery サーバーの運用方法、DashBeam での設定方法、パブリック / セルフホストの混在構成の挙動については、[`infra/README.md`](../../infra/README.md) を参照してください（リレー: [`../../infra/relay/README.md#using-self-hosted-relays-with-dashbeam`](../../infra/relay/README.md#using-self-hosted-relays-with-dashbeam)、discovery: [`../../infra/dns/README.md`](../../infra/dns/README.md)）。
 
-以上のすべてを図解したものは — relay の運営者、ISP、ルックアップサービスがそれぞれ転送から何を知り得るのかの詳細も含めて — [Under the hood](https://dashbeam.net/en/under-the-hood) をご覧ください。
+以上のすべてを図解したものは - relay の運営者、ISP、ルックアップサービスがそれぞれ転送から何を知り得るのかの詳細も含めて - [Under the hood](https://dashbeam.net/en/under-the-hood) をご覧ください。
 
 
 ## 開発
@@ -327,7 +327,7 @@ DashBeam がデータとプライバシーをどのように扱うかについ�
 <!-- <div align="center" style="color: gray;"></div> -->
 
 [badge-website]: https://img.shields.io/badge/website-dashbeam.net-orange
-[badge-version]: https://img.shields.io/badge/version-0.7.2-blue
+[badge-version]: https://img.shields.io/badge/version-0.7.3-blue
 [badge-discord]: https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white
 [badge-platforms]: https://img.shields.io/badge/platforms-macOS%2C%20Windows%2C%20Linux%2C%20Android%2C%20CLI%2C%20-green
 [badge-sponsor]: https://img.shields.io/badge/sponsor-ff69b4
