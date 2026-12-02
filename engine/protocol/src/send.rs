@@ -807,7 +807,8 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, transfer_payload_complete};
+    use super::{is_sizes_probe_request, request_outcome, transfer_payload_complete};
+    use crate::events::PeerState;
 
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
