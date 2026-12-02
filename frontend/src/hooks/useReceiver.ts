@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { PairedInvitePayload } from '@/lib/pairing-api'
 import { IS_ANDROID, IS_IOS, IS_WEB } from '@/lib/platform'
 import {
@@ -28,7 +29,6 @@ import {
 	useReceiverActionsStore,
 	type AcceptPairedInviteOptions,
 } from '@/store/receiver-actions-store'
-import { useTransferTabStore } from '@/store/transfer-tab-store'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import { getRelayConfigArg } from '../lib/relay'
 import { getDiscoveryConfigArg } from '../lib/discovery'
@@ -129,6 +129,7 @@ export interface UseReceiverReturn {
 
 export function useReceiver(): UseReceiverReturn {
 	const { t } = useTranslation()
+	const navigate = useNavigate()
 	const [ticket, setTicket] = useState('')
 	const [isReceiving, setIsReceiving] = useState(false)
 	const [isTransporting, setIsTransporting] = useState(false)
@@ -778,7 +779,7 @@ export function useReceiver(): UseReceiverReturn {
 				return
 			}
 
-			useTransferTabStore.getState().requestTab('receive')
+			navigate('/receive')
 
 			const preview: TicketPreviewMetadata = {
 				fileName: invite.sender_name,
@@ -796,7 +797,7 @@ export function useReceiver(): UseReceiverReturn {
 
 			await receiveWithTicket(invite.blob_ticket, options?.subFolder ?? null)
 		},
-		[isSessionBusy, receiveWithTicket, showAlert, t]
+		[isSessionBusy, navigate, receiveWithTicket, showAlert, t]
 	)
 
 	const registerAcceptPairedInvite = useReceiverActionsStore(

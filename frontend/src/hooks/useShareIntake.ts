@@ -6,7 +6,6 @@ import { createShareIntake } from '@/lib/share-intake'
 import { consumeShareIntent, onShareReceived } from '@/plugins/nativeUtils'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
 import { useSenderStore } from '@/store/sender-store'
-import { useTransferTabStore } from '@/store/transfer-tab-store'
 
 const POLL_MS = 1000
 
@@ -46,10 +45,7 @@ export function useShareIntake(): void {
 				latest.current.handleFilesSelect(paths, 'file', { replace: true }),
 			setPendingTarget: (endpointId) =>
 				useSenderStore.getState().setPendingSendTarget(endpointId),
-			showSendScreen: () => {
-				useTransferTabStore.getState().requestTab('send')
-				goToSend()
-			},
+			showSendScreen: goToSend,
 			reportError: (message) => {
 				const { t } = latest.current
 				useSenderStore
