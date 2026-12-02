@@ -2045,6 +2045,39 @@ impl NodeService {
         Ok(conn)
     }
 
+    /// Test-only: dial a peer's control ALPN without sending anything yet.
+    async fn dial_control_for_tests(&self, endpoint_id: &str) -> anyhow::Result<Connection> {
+        let remote = EndpointId::from_str(endpoint_id)?;
+        let endpoint = {
+            let runtime = self.runtime.lock().await;
+            runtime.endpoint.clone()
+        };
+        let addr = build_control_connect_addr(&endpoint, remote, None);
+        tokio::time::timeout(
+            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
+            endpoint.connect(addr, CONTROL_ALPN),
+        )
+        .await
+        .context("control connect timeout")?
+        .context("control connect failed")
+    }
+
+    /// Test-only: dial a peer's control ALPN and write one `msg` on a fresh
+    /// stream, with no probe first. A peer that refuses closes the connection,
+    /// so the caller watches `closed()` on the returned connection.
+    #[doc(hidden)]
+    pub async fn send_control_message_for_tests(
+        &self,
+        endpoint_id: &str,
+        msg: &ControlMessage,
+    ) -> anyhow::Result<Connection> {
+        let conn = self.dial_control_for_tests(endpoint_id).await?;
+        let (mut send, _recv) = conn.open_bi().await.context("open bi for control message")?;
+        // The peer may close before the write lands; the close is what callers check.
+        let _ = write_message(&mut send, msg).await;
+        Ok(conn)
+    }
+
     /// Test-only: dial + probe a peer, returning the open connection so a test
     /// controls when the next message lands. The probe reply proves the peer's
     /// session loop already decided whether we count as paired.
@@ -2053,19 +2086,7 @@ impl NodeService {
         &self,
         endpoint_id: &str,
     ) -> anyhow::Result<Connection> {
-        let remote = EndpointId::from_str(endpoint_id)?;
-        let endpoint = {
-            let runtime = self.runtime.lock().await;
-            runtime.endpoint.clone()
-        };
-        let addr = build_control_connect_addr(&endpoint, remote, None);
-        let conn = tokio::time::timeout(
-            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
-            endpoint.connect(addr, CONTROL_ALPN),
-        )
-        .await
-        .context("control connect timeout")?
-        .context("control connect failed")?;
+        let conn = self.dial_control_for_tests(endpoint_id).await?;
 
         let (mut send, mut recv) = conn.open_bi().await.context("open bi for probe")?;
         write_message(&mut send, &ControlMessage::WhoAreYou).await?;
