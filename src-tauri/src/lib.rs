@@ -46,6 +46,7 @@ fn cleanup_orphaned_directories() {
                 if let Some(name) = entry.file_name().to_str() {
                     let ours = name.starts_with(engine::storage::SEND_DIR_PREFIX)
                         || name.starts_with(engine::storage::RECV_DIR_PREFIX)
+                        || name.starts_with(engine::storage::TEXT_DIR_PREFIX)
                         || engine::storage::LEGACY_DIR_PREFIXES
                             .iter()
                             .any(|p| name.starts_with(p));
@@ -155,6 +156,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_sharing,
             send_items,
+            create_text_item,
+            delete_text_items,
+            save_text_file,
             stop_sharing,
             receive_file,
             cancel_receive,

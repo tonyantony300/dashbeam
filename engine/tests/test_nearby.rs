@@ -399,7 +399,7 @@ async fn accepting_a_nearby_invite_promotes_the_sender_to_paired() {
         .await;
 
     let delivered = alice
-        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 12)
+        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 12, None)
         .await
         .expect("invite should be delivered");
     assert!(delivered, "invite must report delivered");
@@ -487,7 +487,7 @@ async fn declining_a_nearby_invite_leaves_the_sender_unpaired() {
         .await;
 
     let delivered = alice
-        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 4)
+        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 4, None)
         .await
         .expect("invite should be delivered");
     assert!(delivered);
@@ -533,7 +533,7 @@ async fn a_promoted_device_leaves_the_nearby_list() {
         .await;
 
     alice
-        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 1)
+        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 1, None)
         .await
         .unwrap();
     bob.accept_nearby_invite(&alice.endpoint_id())
@@ -563,7 +563,7 @@ async fn accept_nearby_invite_succeeds_even_if_the_sender_is_unreachable() {
         .await;
 
     alice
-        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 5)
+        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 5, None)
         .await
         .expect("invite should be delivered");
 
@@ -911,4 +911,68 @@ async fn a_recognition_refused_while_the_pairing_settles_does_not_unpair() {
             "after {elapsed_ms}ms alice's record for bob must still be Active"
         );
     }
+}
+
+#[tokio::test]
+async fn a_text_invite_arrives_flagged_with_a_capped_preview() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+
+    let long_message = format!("  {}  ", "é".repeat(1_000));
+    let delivered = alice
+        .invite_nearby_device(
+            &bob.endpoint_id(),
+            "test-blob-ticket",
+            1,
+            2_000,
+            Some(&long_message),
+        )
+        .await
+        .expect("invite should be delivered");
+    assert!(delivered);
+
+    common::wait_until("bob to receive the invite", Duration::from_secs(15), || {
+        bob.events.has_event("paired-invite-received")
+    })
+    .await;
+    let invites = bob.events.events_with_name("paired-invite-received");
+    let payload: serde_json::Value =
+        serde_json::from_str(invites[0].payload.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["kind"], "text");
+    let preview = payload["text_preview"].as_str().unwrap();
+    assert_eq!(
+        preview.chars().count(),
+        engine::MAX_TEXT_PREVIEW_CHARS + 1,
+        "the preview is capped, plus an ellipsis"
+    );
+    assert!(preview.starts_with('é') && preview.ends_with('…'));
+}
+
+#[tokio::test]
+async fn a_file_invite_carries_no_message_fields() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+
+    alice
+        .invite_nearby_device(&bob.endpoint_id(), "test-blob-ticket", 1, 12, None)
+        .await
+        .expect("invite should be delivered");
+
+    common::wait_until("bob to receive the invite", Duration::from_secs(15), || {
+        bob.events.has_event("paired-invite-received")
+    })
+    .await;
+    let invites = bob.events.events_with_name("paired-invite-received");
+    let payload: serde_json::Value =
+        serde_json::from_str(invites[0].payload.as_deref().unwrap()).unwrap();
+    assert!(payload.get("kind").is_none());
+    assert!(payload.get("text_preview").is_none());
 }

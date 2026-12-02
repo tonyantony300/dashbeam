@@ -107,14 +107,23 @@ pub fn emit_paired_invite_received(
     file_count: u32,
     total_size: u64,
     sender_name: &str,
+    kind: Option<&str>,
+    text_preview: Option<&str>,
 ) {
-    let payload = serde_json::json!({
+    // Peer-supplied: only the one known kind passes, and the preview is
+    // re-capped rather than trusted to be short.
+    let is_text = kind == Some(protocol::KIND_TEXT);
+    let mut payload = serde_json::json!({
         "blob_ticket": blob_ticket,
         "file_count": file_count,
         "total_size": total_size,
         "sender_name": sender_name,
         "remote_endpoint_id": remote_endpoint_id,
     });
+    if is_text {
+        payload["kind"] = protocol::KIND_TEXT.into();
+        payload["text_preview"] = protocol::text_preview(text_preview.unwrap_or_default()).into();
+    }
 
     let Some(handle) = app_handle else {
         return;

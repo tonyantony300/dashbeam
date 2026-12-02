@@ -32,6 +32,10 @@ pub struct ReceiveOptions {
     pub discovery_mode: DiscoveryModeOption,
     pub magic_ipv4_addr: Option<std::net::SocketAddrV4>,
     pub magic_ipv6_addr: Option<std::net::SocketAddrV6>,
+    /// The sender flagged this share as a text message: hand the text back
+    /// instead of writing a file. A hint only — anything that is not one small
+    /// UTF-8 entry is still exported as usual.
+    pub as_message: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +138,12 @@ pub struct FileMetadata {
     pub mime_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<FilePreviewItem>>,
+    /// `"text"` when the share is one short message (see `control::KIND_TEXT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Start of the message, for the ticket preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_preview: Option<String>,
 }
 
 #[derive(

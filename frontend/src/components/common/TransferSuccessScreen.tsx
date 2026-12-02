@@ -45,6 +45,7 @@ export function TransferSuccessScreen({
 }: SuccessScreenProps) {
 	const wasStopped = metadata.wasStopped || false
 	const isDirectory = metadata.pathType === 'directory'
+	const isMessage = metadata.isMessage === true
 	const { t } = useTranslation()
 	const donateLinkText = t('common:transfer.donateLink')
 	const [donatePromptBefore, donatePromptAfter = ''] = t(
@@ -71,18 +72,25 @@ export function TransferSuccessScreen({
 				<h2 className="text-2xl font-semibold mb-2">
 					{wasStopped
 						? t('common:transfer.stopped')
-						: t('common:transfer.complete')}
+						: isMessage
+							? t('common:transfer.messageDelivered')
+							: t('common:transfer.complete')}
 				</h2>
 				<p className="text-sm text-muted-foreground">
 					{wasStopped
 						? t('common:transfer.wasStopped')
-						: t('common:transfer.successMessage')}
+						: isMessage
+							? t('common:transfer.messageDeliveredDesc')
+							: t('common:transfer.successMessage')}
 				</p>
 			</div>
 
 			<div className="bg-opacity-10 rounded-lg p-4 w-full max-w-full">
 				<div className="space-y-2">
-					<div className="flex justify-between items-center">
+					{/* A message's file name is just its first line — not worth a row. */}
+					<div
+						className={`flex justify-between items-center ${isMessage ? 'hidden' : ''}`}
+					>
 						<span className="text-sm font-medium mr-2">
 							{metadata.itemCount && metadata.itemCount > 1
 								? t('common:transfer.files')

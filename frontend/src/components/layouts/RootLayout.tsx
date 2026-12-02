@@ -10,6 +10,7 @@ import { NearbyInviteDialog } from '../pairing/NearbyInviteDialog'
 import { NearbyPairRequestDialog } from '../pairing/NearbyPairRequestDialog'
 import { NearbyVerificationDialog } from '../pairing/NearbyVerificationDialog'
 import { PairedInviteDialog } from '../pairing/PairedInviteDialog'
+import { ReceivedMessageDialog } from '../receiver/ReceivedMessageDialog'
 import { ReceiverProvider } from '../receiver/ReceiverProvider'
 import { ContextMenuSync } from '../settings/system-tray/context-menu-toggle'
 import { HAS_CONTEXT_MENU_PLATFORM } from '@/hooks/use-context-menu-support'
@@ -42,6 +43,7 @@ export function RootLayout() {
 			{IS_PAIRING_CAPABLE && <NearbyPairRequestDialog />}
 			{IS_PAIRING_CAPABLE && <NearbyVerificationDialog />}
 			<SupportPromptDialog />
+			<ReceivedMessageDialog />
 			<main
 				className={
 					IS_WEB

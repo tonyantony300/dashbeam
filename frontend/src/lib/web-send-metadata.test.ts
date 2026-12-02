@@ -32,6 +32,26 @@ describe('buildWebSendMetadataForFile', () => {
 	})
 })
 
+describe('buildWebSendMetadataForFile as a message', () => {
+	it('flags a small text and carries a capped preview', () => {
+		const text = `  ${'a'.repeat(400)}  `
+		const file = new File([text], 'a.txt', { type: 'text/plain' })
+		const metadata = JSON.parse(buildWebSendMetadataForFile(file, text))
+
+		assert.equal(metadata.kind, 'text')
+		assert.equal(metadata.text_preview, `${'a'.repeat(280)}…`)
+	})
+
+	it('leaves oversized text as an ordinary file', () => {
+		const text = 'a'.repeat(64 * 1024 + 1)
+		const file = new File([text], 'a.txt', { type: 'text/plain' })
+		const metadata = JSON.parse(buildWebSendMetadataForFile(file, text))
+
+		assert.equal(metadata.kind, undefined)
+		assert.equal(metadata.text_preview, undefined)
+	})
+})
+
 describe('buildWebSendMetadataForPaths', () => {
 	it('builds single-file metadata without thumbnails', () => {
 		clearWebFiles()

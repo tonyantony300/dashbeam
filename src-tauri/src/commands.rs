@@ -258,7 +258,52 @@ pub async fn start_sharing(
     history: State<'_, Arc<TransferHistoryStore>>,
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
-    send_items(vec![path], relay, discovery, state, history, app_handle).await
+    send_items(
+        vec![path],
+        relay,
+        discovery,
+        None,
+        state,
+        history,
+        app_handle,
+    )
+    .await
+}
+
+/// Stage typed text as a `.txt` file so it can join a selection like any path.
+#[tauri::command]
+pub async fn create_text_item(text: String) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("Text is empty".to_string());
+    }
+    tokio::task::spawn_blocking(move || engine::text_item::create_text_item(&text))
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?
+        .map(|path| path.to_string_lossy().to_string())
+        .map_err(|e| format!("Failed to stage text: {e}"))
+}
+
+/// Delete staged text items the selection no longer references. Paths that are
+/// not staged text are ignored, so this can never remove a user's file.
+#[tauri::command]
+pub async fn delete_text_items(paths: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        for path in paths {
+            engine::text_item::remove_text_item(Path::new(&path));
+        }
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))
+}
+
+/// Save a received message to a file the user picked.
+#[tauri::command]
+pub async fn save_text_file(
+    app: tauri::AppHandle,
+    dest_path: String,
+    contents: String,
+) -> Result<(), String> {
+    write_text_to_destination(&app, dest_path, contents)
 }
 
 /// New interface to start_sharing multiple items at once
@@ -267,6 +312,9 @@ pub async fn send_items(
     paths: Vec<String>,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    // Set when the selection is one short text item: receivers that know the
+    // flag show the text instead of saving a file.
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
     history: State<'_, Arc<TransferHistoryStore>>,
     app_handle: tauri::AppHandle,
@@ -289,7 +337,15 @@ pub async fn send_items(
 
     let start_result = async {
         // Prepare metadata outside the state mutex.
-        let metadata = build_send_metadata(&path_bufs).await?;
+        let mut metadata = build_send_metadata(&path_bufs).await?;
+        // The flag is only honoured for what a receiver would accept as a message.
+        let is_message = message_preview.is_some()
+            && metadata.item_count == 1
+            && metadata.size <= engine::MAX_MESSAGE_BYTES as u64;
+        if is_message {
+            metadata.kind = Some(engine::KIND_TEXT.to_string());
+            metadata.text_preview = message_preview.as_deref().map(engine::text_preview);
+        }
         tracing::info!(
             first_path_stem = ?path_bufs[0].file_stem(),
             total_size = metadata.size,
@@ -314,7 +370,13 @@ pub async fn send_items(
             &history,
             TransferDirection::Send,
             TransferContext {
-                root_name: metadata.file_name.clone(),
+                // A message's file name is its first line; history keeps no text.
+                root_name: if is_message {
+                    String::new()
+                } else {
+                    metadata.file_name.clone()
+                },
+                is_message,
                 payload_bytes: metadata.size,
                 item_count: metadata.item_count,
                 path_type: path_type_from_mime(metadata.mime_type.as_deref()),
@@ -415,6 +477,8 @@ async fn build_send_metadata(paths: &[PathBuf]) -> Result<FileMetadata, String> 
             thumbnail,
             mime_type,
             items: None,
+            kind: None,
+            text_preview: None,
         });
     }
 
@@ -434,6 +498,8 @@ async fn build_send_metadata(paths: &[PathBuf]) -> Result<FileMetadata, String> 
         thumbnail,
         mime_type: Some("application/x-iroh-collection".to_string()),
         items: Some(preview_items),
+        kind: None,
+        text_preview: None,
     })
 }
 
@@ -453,8 +519,7 @@ pub async fn fetch_ticket_metadata(
         output_dir: None,
         relay_mode,
         discovery_mode,
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        ..Default::default()
     };
 
     match fetch_metadata(ticket, options).await {
@@ -507,6 +572,8 @@ pub async fn receive_file(
     sub_folder: Option<String>,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    // The sender flagged the share as a text message: show it, don't save it.
+    as_message: Option<bool>,
     state: State<'_, AppStateMutex>,
     history: State<'_, Arc<TransferHistoryStore>>,
     staged: State<'_, Arc<StagedStores>>,
@@ -549,8 +616,8 @@ pub async fn receive_file(
         output_dir: Some(output_dir.clone()),
         relay_mode,
         discovery_mode,
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        as_message: as_message.unwrap_or(false),
+        ..Default::default()
     };
 
     // Where this receive stages its partial store: inside the destination
@@ -676,6 +743,18 @@ pub async fn receive_file(
     }
 
     match result {
+        // A message was handed to the UI in `receive-completed`; nothing was
+        // written, so there is nothing to export.
+        Ok(r) if r.text.is_some() => {
+            // Android staged the receive in a per-transfer folder.
+            #[cfg(target_os = "android")]
+            {
+                let _ = std::fs::remove_dir_all(&export_root);
+                let _ = app_handle.emit("receive-export-finished", ());
+            }
+            let _ = (tree_uri, tree_display_path);
+            Ok(r.message)
+        }
         Ok(r) => {
             #[cfg(target_os = "android")]
             {
@@ -1287,8 +1366,17 @@ pub async fn export_debug_bundle(
 /// Android's save dialog runs `ACTION_CREATE_DOCUMENT`, which creates the file
 /// and hands back a `content://` URI — not a path. Writing it with `std::fs`
 /// fails and leaves the 0-byte document the dialog just created.
-#[allow(unused_variables)]
 fn write_bundle(app: &tauri::AppHandle, dest_path: String, contents: String) -> Result<(), String> {
+    write_text_to_destination(app, dest_path, contents)
+}
+
+/// Writes text to a path from the save dialog — a `content://` URI on Android.
+#[allow(unused_variables)]
+fn write_text_to_destination(
+    app: &tauri::AppHandle,
+    dest_path: String,
+    contents: String,
+) -> Result<(), String> {
     #[cfg(target_os = "android")]
     if dest_path.starts_with("content://") {
         use tauri_plugin_native_utils::{NativeUtilsExt, WriteTextToUriArgs};
@@ -1299,7 +1387,7 @@ fn write_bundle(app: &tauri::AppHandle, dest_path: String, contents: String) -> 
                 uri: dest_path,
                 contents,
             })
-            .map_err(|e| format!("Failed to write diagnostics: {e}"));
+            .map_err(|e| format!("Failed to write file: {e}"));
     }
 
     std::fs::write(&dest_path, contents).map_err(|e| format!("Failed to write {dest_path}: {e}"))
@@ -1953,6 +2041,7 @@ pub async fn invite_paired_device(
     blob_ticket: String,
     file_count: u32,
     total_size: u64,
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<InviteDelivered, String> {
     let node = {
@@ -1962,7 +2051,13 @@ pub async fn invite_paired_device(
         require_node_arc(&guard)?
     };
     let delivered = node
-        .invite_paired_device(&endpoint_id, &blob_ticket, file_count, total_size)
+        .invite_paired_device(
+            &endpoint_id,
+            &blob_ticket,
+            file_count,
+            total_size,
+            message_preview.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -2077,6 +2172,7 @@ pub async fn invite_nearby_device(
     blob_ticket: String,
     file_count: u32,
     total_size: u64,
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<InviteDelivered, String> {
     let node = {
@@ -2103,7 +2199,13 @@ pub async fn invite_nearby_device(
         });
     note_share_peer(&*state.lock().await, nearby_peer);
     let delivered = node
-        .invite_nearby_device(&endpoint_id, &blob_ticket, file_count, total_size)
+        .invite_nearby_device(
+            &endpoint_id,
+            &blob_ticket,
+            file_count,
+            total_size,
+            message_preview.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -2601,6 +2703,8 @@ mod tests {
             thumbnail: Some("data:image/jpeg;base64,ZmFrZS10aHVtYg==".to_string()),
             mime_type: Some("text/plain".to_string()),
             items: None,
+            kind: None,
+            text_preview: None,
         };
 
         let options = SendOptions {

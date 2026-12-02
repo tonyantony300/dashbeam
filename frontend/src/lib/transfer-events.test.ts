@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
 	parseCompletionPayload,
+	parseMessageCompletion,
 	parseProgressPayload,
 } from './transfer-events.js'
 
@@ -74,4 +75,23 @@ test('omits the output directory when absent or not a string', () => {
 	assert.deepEqual(parseCompletionPayload('{"durationMs":10,"outputDir":7}'), {
 		durationMs: 10,
 	})
+})
+
+test('reads the text of a message completion', () => {
+	assert.equal(
+		parseMessageCompletion(
+			'{"durationMs":5,"exportMs":0,"bytes":2,"kind":"message","text":"hi"}'
+		),
+		'hi'
+	)
+	// The web engine reports no timings.
+	assert.equal(parseMessageCompletion('{"kind":"message","text":""}'), '')
+})
+
+test('an ordinary completion is not a message', () => {
+	assert.equal(parseMessageCompletion('{"durationMs":5,"bytes":2}'), null)
+	assert.equal(parseMessageCompletion('{"kind":"message"}'), null)
+	assert.equal(parseMessageCompletion('{"kind":"file","text":"x"}'), null)
+	assert.equal(parseMessageCompletion('not json'), null)
+	assert.equal(parseMessageCompletion(null), null)
 })

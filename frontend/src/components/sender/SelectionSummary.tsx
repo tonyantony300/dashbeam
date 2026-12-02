@@ -1,4 +1,11 @@
-import { ChevronRight, FilePlus, FolderPlus, Plus } from 'lucide-react'
+import {
+	ChevronRight,
+	FilePlus,
+	FolderPlus,
+	Pencil,
+	Plus,
+	Type,
+} from 'lucide-react'
 import { Fragment, useRef, useState } from 'react'
 import { useSelectionDetails } from '@/hooks/useSelectionDetails'
 import { getPreviewFileIcon } from '@/lib/fileIcons'
@@ -8,7 +15,9 @@ import {
 	pickPreviewPaths,
 	totalSize,
 } from '@/lib/selection-summary'
+import { textSnippet } from '@/lib/text-item'
 import { formatFileSize } from '@/lib/utils'
+import { useSenderStore } from '@/store/sender-store'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { Button } from '../ui/button'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../ui/menu'
@@ -19,6 +28,8 @@ interface SelectionSummaryProps {
 	disabled: boolean
 	onAddFiles: () => Promise<void>
 	onAddFolders: () => Promise<void>
+	onAddText: () => void
+	onEditText: (path: string) => void
 	onRemove: (paths: string[], name: string) => void
 	onClear: () => void
 	undo: { message: string; onUndo: () => void } | null
@@ -34,6 +45,8 @@ export function SelectionSummary({
 	disabled,
 	onAddFiles,
 	onAddFolders,
+	onAddText,
+	onEditText,
 	onRemove,
 	onClear,
 	undo,
@@ -41,6 +54,7 @@ export function SelectionSummary({
 }: SelectionSummaryProps) {
 	const { t } = useTranslation()
 	const { mimeTypes, sizes } = useSelectionDetails(paths)
+	const textItems = useSenderStore((state) => state.textItems)
 	// The layout is chosen on opening and stays put while files are removed.
 	const [review, setReview] = useState({
 		open: false,
@@ -52,6 +66,8 @@ export function SelectionSummary({
 
 	const isSingle = paths.length === 1
 	const firstName = getPathBaseName(paths[0] ?? '')
+	// A lone text item reads as the message it is, not as its `.txt` file.
+	const singleText = isSingle ? textItems[paths[0] ?? ''] : undefined
 	const total = totalSize(paths, sizes)
 	const sizeText =
 		total === undefined
@@ -99,6 +115,10 @@ export function SelectionSummary({
 							<FolderPlus />
 							{t('common:sender.addFolder')}
 						</MenuItem>
+						<MenuItem onClick={onAddText}>
+							<Type />
+							{t('common:sender.addText')}
+						</MenuItem>
 					</MenuPopup>
 				</Menu>
 				<Button
@@ -133,7 +153,19 @@ export function SelectionSummary({
 				</div>
 
 				<div className="w-full min-w-0">
-					{isSingle ? (
+					{singleText !== undefined ? (
+						<>
+							<p
+								className="line-clamp-2 wrap-anywhere font-semibold text-base"
+								dir="auto"
+							>
+								{textSnippet(singleText)}
+							</p>
+							<p className="text-muted-foreground text-sm tabular-nums">
+								{t('common:sender.text.itemLabel')} · {sizeText}
+							</p>
+						</>
+					) : isSingle ? (
 						<>
 							<p
 								className="line-clamp-2 break-all font-semibold text-base"
@@ -164,6 +196,20 @@ export function SelectionSummary({
 						</>
 					)}
 				</div>
+
+				{singleText !== undefined && (
+					<Button
+						type="button"
+						variant="link"
+						size="sm"
+						className="underline"
+						disabled={disabled}
+						onClick={() => onEditText(paths[0] ?? '')}
+					>
+						<Pencil />
+						{t('common:sender.text.edit')}
+					</Button>
+				)}
 
 				{!isSingle && (
 					<Button
