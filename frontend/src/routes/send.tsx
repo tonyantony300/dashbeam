@@ -68,8 +68,6 @@ export function SendPage() {
 		transferProgress,
 		alertDialog,
 		pairedInviteStatus,
-		onInvitePairedDevice,
-		onInviteNearbyDevice,
 		handleFileSelect,
 		handleFilesSelect,
 		startSharing,
@@ -142,9 +140,6 @@ export function SendPage() {
 	const [offline, setOffline] = useState<{ id: string; name: string } | null>(
 		null
 	)
-	const invitedFor = useRef<string | null>(null)
-	/** Recipients already invited on the current ticket. */
-	const invitedIds = useRef(new Set<string>())
 	const firewallHintDismissed = useAppSettingStore(
 		(s) => s.firewallHintDismissed
 	)
@@ -168,34 +163,6 @@ export function SendPage() {
 		now: Date.now(),
 	})
 	const unfinished = unfinishedSends.find((s) => s.status !== 'queued')
-
-	// Invite every recipient once the share has a ticket.
-	useEffect(() => {
-		if (!ticket || !recipients) return
-		if (invitedFor.current !== ticket) {
-			invitedFor.current = ticket
-			invitedIds.current.clear()
-		}
-		const paired = usePairingDataStore.getState().devices
-		for (const id of recipients) {
-			// A remount loses invitedIds, so a recipient already answered in the store is skipped too.
-			if (invitedIds.current.has(id) || id in useSenderStore.getState().results)
-				continue
-			invitedIds.current.add(id)
-			const invite = paired.some((d) => d.endpoint_id === id)
-				? onInvitePairedDevice(id)
-				: onInviteNearbyDevice(id)
-			invite.then((ok) =>
-				setResults({ ...useSenderStore.getState().results, [id]: ok })
-			)
-		}
-	}, [
-		ticket,
-		recipients,
-		onInvitePairedDevice,
-		onInviteNearbyDevice,
-		setResults,
-	])
 
 	/** Offline devices go to the waiting list and are sent to once they are online. */
 	const queue = (ids: string[]) => {
@@ -228,7 +195,7 @@ export function SendPage() {
 			await finish()
 			return
 		}
-		for (const id of ids) invitedIds.current.delete(id)
+		useSenderStore.getState().forgetInvites(ids)
 		const current = useSenderStore.getState().recipients
 		if (add && current) {
 			setRecipients([...new Set([...current, ...ids])])
@@ -313,14 +280,12 @@ export function SendPage() {
 		setPicked([])
 		setSelecting(false)
 		setUndo(null)
-		invitedFor.current = null
 	}
 
 	const cancel = async () => {
 		await stopSharing()
 		setRecipients(null)
 		setResults({})
-		invitedFor.current = null
 	}
 
 	const openLink = async () => {

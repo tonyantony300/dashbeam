@@ -14,10 +14,13 @@ import {
 	IS_UPDATER_AVAILABLE,
 	IS_WEB,
 } from '@/lib/platform'
+import { recipientsToInvite } from '@/lib/recipient-invites'
 import { ticketFromReceiveLink } from '@/lib/receive-link'
 import { relayFallbackToastDescriptionKey } from '@/lib/relay-fallback-toast'
 import { RELAY_FELL_BACK } from '@/lib/transfer-events'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
+import { usePairingDataStore } from '@/store/pairing-data-store'
+import { useSenderStore } from '@/store/sender-store'
 import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
 import { useLaunchIntent } from '../../hooks/useLaunchIntent'
 import { useShareIntake } from '../../hooks/useShareIntake'
@@ -36,7 +39,7 @@ import {
 	PairRequestSheet,
 	VerificationSheet,
 } from '../sections/PairRequestSheet'
-import { SenderProvider } from '../sender/SenderProvider'
+import { SenderProvider, useSenderContext } from '../sender/SenderProvider'
 import { ContextMenuSync } from '../settings/system-tray/context-menu-toggle'
 import { TitleBar } from '../TitleBar'
 
@@ -62,6 +65,39 @@ function ReceiveLinkIntake() {
 			void unlisten.then((stop) => stop())
 		}
 	}, [handleTicketChange, navigate])
+
+	return null
+}
+
+/**
+ * Offers the share to each recipient once it has a ticket. Mounted app-wide so
+ * leaving Send during the undo countdown still invites the recipient.
+ */
+function RecipientInviter() {
+	const { onInvitePairedDevice, onInviteNearbyDevice } = useSenderContext()
+	const ticket = useSenderStore((s) => s.ticket)
+	const recipients = useSenderStore((s) => s.recipients)
+
+	useEffect(() => {
+		if (!ticket) return
+		const { results, invites, markInvited, setResults } =
+			useSenderStore.getState()
+		const paired = usePairingDataStore.getState().devices
+		for (const id of recipientsToInvite({
+			ticket,
+			recipients,
+			results,
+			invites,
+		})) {
+			markInvited(id, ticket)
+			const invite = paired.some((d) => d.endpoint_id === id)
+				? onInvitePairedDevice(id)
+				: onInviteNearbyDevice(id)
+			void invite.then((ok) =>
+				setResults({ ...useSenderStore.getState().results, [id]: ok })
+			)
+		}
+	}, [ticket, recipients, onInvitePairedDevice, onInviteNearbyDevice])
 
 	return null
 }
@@ -115,6 +151,7 @@ export function RootLayout() {
 			<SenderProvider>
 				<ReceiveLinkIntake />
 				<LaunchIntake />
+				<RecipientInviter />
 				{/* Mounts the periodic check as well as the banner, so this gate decides
 				    whether the app checks for updates at all — Android included. */}
 				{IS_UPDATER_AVAILABLE && !isWindowsPortable && <AppUpdater />}

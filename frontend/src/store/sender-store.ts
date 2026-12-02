@@ -24,6 +24,8 @@ export interface SenderStore {
 	recipients: string[] | null
 	/** Per recipient: whether its invite was delivered. */
 	results: Record<string, boolean>
+	/** Per recipient: the ticket its invite was offered on. Matching the current ticket means it is not offered again. */
+	invites: Record<string, string>
 
 	// UI flags
 	isLoading: boolean
@@ -49,6 +51,8 @@ export interface SenderStore {
 	clearPeerProgress: () => void
 	setRecipients: (recipients: string[] | null) => void
 	setResults: (results: Record<string, boolean>) => void
+	markInvited: (id: string, ticket: string) => void
+	forgetInvites: (ids: string[]) => void
 	setIsLoading: (loading: boolean) => void
 	setCopySuccess: (success: boolean) => void
 	setIsBroadcastMode: (enabled: boolean) => void
@@ -79,6 +83,7 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	peerProgress: {},
 	recipients: null,
 	results: {},
+	invites: {},
 	isLoading: false,
 	copySuccess: false,
 	isBroadcastMode: false,
@@ -149,6 +154,14 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	clearPeerProgress: () => set({ peerProgress: {} }),
 	setRecipients: (recipients) => set({ recipients }),
 	setResults: (results) => set({ results }),
+	markInvited: (id, ticket) =>
+		set((state) => ({ invites: { ...state.invites, [id]: ticket } })),
+	forgetInvites: (ids) =>
+		set((state) => {
+			const invites = { ...state.invites }
+			for (const id of ids) delete invites[id]
+			return { invites }
+		}),
 	setIsLoading: (isLoading) => set({ isLoading }),
 	setCopySuccess: (copySuccess) => set({ copySuccess }),
 	setIsBroadcastMode: (isBroadcastMode) => set({ isBroadcastMode }),
