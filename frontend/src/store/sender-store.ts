@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AlertDialogState, AlertType } from '../types/ui'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
+import type { PeerProgress } from '../lib/transfer-events'
 
 // Define explicit view states for predictable UI rendering
 export type SenderViewState = 'IDLE' | 'SHARING' | 'TRANSPORTING' | 'SUCCESS'
@@ -17,6 +18,8 @@ export interface SenderStore {
 	thumbnailUrl: string | null
 	transferMetadata: TransferMetadata | null
 	transferProgress: TransferProgress | null
+	/** Each recipient's own progress and outcome, keyed by endpoint id. */
+	peerProgress: Record<string, PeerProgress>
 
 	// UI flags
 	isLoading: boolean
@@ -24,6 +27,8 @@ export interface SenderStore {
 	isBroadcastMode: boolean
 	alertDialog: AlertDialogState
 	activeConnectionCount: number
+	/** Paired device to offer the next share to without asking (share-sheet shortcut or Resume). */
+	pendingSendTarget: string | null
 
 	// Actions
 	setViewState: (state: SenderViewState) => void
@@ -36,12 +41,15 @@ export interface SenderStore {
 	setThumbnailUrl: (url: string | null) => void
 	setTransferMetadata: (metadata: TransferMetadata | null) => void
 	setTransferProgress: (progress: TransferProgress | null) => void
+	setPeerProgress: (progress: PeerProgress) => void
+	clearPeerProgress: () => void
 	setIsLoading: (loading: boolean) => void
 	setCopySuccess: (success: boolean) => void
 	setIsBroadcastMode: (enabled: boolean) => void
 	toggleBroadcastMode: () => void
 	setAlertDialog: (dialog: AlertDialogState) => void
 	setActiveConnectionCount: (count: number) => void
+	setPendingSendTarget: (endpointId: string | null) => void
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 
@@ -57,9 +65,12 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	selectedPaths: [],
 	selectedPath: null,
 	pathType: null,
+	pendingSendTarget: null,
+	setPendingSendTarget: (pendingSendTarget) => set({ pendingSendTarget }),
 	thumbnailUrl: null,
 	transferMetadata: null,
 	transferProgress: null,
+	peerProgress: {},
 	isLoading: false,
 	copySuccess: false,
 	isBroadcastMode: false,
@@ -113,6 +124,21 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 		set({ transferMetadata })
 	},
 	setTransferProgress: (transferProgress) => set({ transferProgress }),
+	setPeerProgress: (progress) =>
+		set((state) => {
+			const prev = state.peerProgress[progress.endpointId]
+			const relaySince =
+				progress.route === 'relay'
+					? (prev?.relaySince ?? Date.now())
+					: undefined
+			return {
+				peerProgress: {
+					...state.peerProgress,
+					[progress.endpointId]: { ...progress, relaySince },
+				},
+			}
+		}),
+	clearPeerProgress: () => set({ peerProgress: {} }),
 	setIsLoading: (isLoading) => set({ isLoading }),
 	setCopySuccess: (copySuccess) => set({ copySuccess }),
 	setIsBroadcastMode: (isBroadcastMode) => set({ isBroadcastMode }),
@@ -151,6 +177,7 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 			thumbnailUrl: null,
 			transferMetadata: null,
 			transferProgress: null,
+			peerProgress: {},
 			isLoading: false,
 			isBroadcastMode: false,
 			activeConnectionCount: 0,

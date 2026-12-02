@@ -163,23 +163,36 @@ export async function selectSendFolder(
 	return new FileSelectedHandler(String(channel.id))
 }
 
+/**
+ * Starts copying a pending share-sheet share. `onTarget` gets the paired
+ * device's endpoint id when the share came through that device's shortcut.
+ */
 export async function consumeShareIntent(
 	onStart: (path: string, size: bigint) => void,
 	onEvent: (event: CopyProgress) => void,
 	onComplete: (paths: string[]) => void,
-	onError?: (message: string) => void
+	onError?: (message: string) => void,
+	onTarget?: (endpointId: string) => void
 ): Promise<FileSelectedHandler | null> {
 	if (!IS_TAURI) return null
 
 	const { Channel } = await import('@tauri-apps/api/core')
 	const channel = new Channel<CopyProgress>()
 	bindCopyChannel(channel, { onStart, onEvent, onComplete, onError })
-	const response = await invoke<boolean | undefined>(
-		'plugin:native-utils|consume_share_intent',
-		{ channel }
-	)
-	if (!response) return null
+	const response = await invoke<
+		{ started: boolean; targetId?: string | null } | null | undefined
+	>('plugin:native-utils|consume_share_intent', { channel })
+	if (!response?.started) return null
+	if (response.targetId) onTarget?.(response.targetId)
 	return new FileSelectedHandler(String(channel.id))
+}
+
+/** Publishes paired devices as direct targets in the Android share sheet. */
+export async function setShareTargets(
+	targets: { id: string; name: string }[]
+): Promise<void> {
+	if (!IS_TAURI) return
+	await invoke('plugin:native-utils|set_share_targets', { targets })
 }
 
 /** Fired when a share arrives while the app is already open. */

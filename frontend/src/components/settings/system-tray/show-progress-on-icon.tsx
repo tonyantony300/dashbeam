@@ -1,6 +1,6 @@
 import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
-import { FrameDescription, FrameTitle } from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 
 export function ShowProgressOnIcon() {
@@ -9,16 +9,17 @@ export function ShowProgressOnIcon() {
 	const toggle = useAppSettingStore((r) => r.toggleShowProgressOnIcon)
 
 	return (
-		<div className="flex items-center justify-between">
-			<div className="flex-1">
-				<FrameTitle>
-					{t('settings.general.systembar.showProgressOnIcon.label')}
-				</FrameTitle>
-				<FrameDescription>
-					{t('settings.general.systembar.showProgressOnIcon.description')}
-				</FrameDescription>
-			</div>
-			<Switch checked={value} onCheckedChange={toggle} />
-		</div>
+		<ListRow
+			wrap
+			title={t('settings.general.systembar.showProgressOnIcon.label')}
+			subtitle={t('settings.general.systembar.showProgressOnIcon.description')}
+			trailing={
+				<Switch
+					aria-label={t('settings.general.systembar.showProgressOnIcon.label')}
+					checked={value}
+					onCheckedChange={toggle}
+				/>
+			}
+		/>
 	)
 }

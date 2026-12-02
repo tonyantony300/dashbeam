@@ -10,6 +10,9 @@ export interface DeviceInfo {
 	os: string
 }
 
+export type Relationship = 'mine' | 'contact'
+export type AddedVia = 'in_person' | 'link'
+
 export type PairingStatus =
 	| 'active'
 	| 'unpaired-remotely'
@@ -25,6 +28,21 @@ export interface PairedDevice {
 	pairing_status: PairingStatus
 	online: boolean
 	trusted: boolean
+	relationship?: Relationship
+	added_via?: AddedVia
+}
+
+/** The name to show for a paired device: its device name (DashBeam has no personal profiles). */
+export function contactName(
+	device: Pick<PairedDevice, 'display_name'>
+): string {
+	return device.display_name
+}
+
+export function isMyDevice(
+	device: Pick<PairedDevice, 'relationship'>
+): boolean {
+	return device.relationship === 'mine'
 }
 
 export interface DevicePresencePayload {
@@ -101,6 +119,33 @@ export async function setDeviceDisplayName(
 	return invoke<DeviceInfo>('set_device_display_name', {
 		displayName,
 	})
+}
+
+/** IPC seam: `endpointId` / `relationship` match `set_paired_relationship`. */
+export async function setPairedRelationship(
+	endpointId: string,
+	relationship: Relationship
+): Promise<PairedDevice | null> {
+	if (!pairingCapable()) return null
+	return invoke<PairedDevice>('set_paired_relationship', {
+		endpointId,
+		relationship,
+	})
+}
+
+/** A one-time invite link, valid for 10 minutes. */
+export async function createInviteLink(): Promise<string> {
+	if (!pairingCapable()) {
+		throw new Error('Device pairing is not available on this platform')
+	}
+	return invoke<string>('create_invite_link')
+}
+
+/** Asks the link's owner to pair; they confirm on their side. */
+export async function acceptInviteLink(link: string): Promise<boolean> {
+	if (!pairingCapable()) return false
+	const result = await invoke<InviteDelivered>('accept_invite_link', { link })
+	return result.delivered
 }
 
 export async function getPairingTicket(): Promise<string | null> {
@@ -193,11 +238,6 @@ export async function respondPairedInvite(
 
 export type Discoverability = 'everyone' | 'paired-only' | 'off'
 
-export async function getDiscoverability(): Promise<Discoverability> {
-	if (!pairingCapable()) return 'off'
-	return invoke<Discoverability>('get_discoverability')
-}
-
 /**
  * IPC seam: the key must match the `setting` parameter of
  * `set_discoverability` in `src-tauri/src/commands.rs`. Tauri matches payload
@@ -267,23 +307,6 @@ export async function respondNearbyInvite(
 	await invoke('respond_nearby_invite', { endpointId, accept, block })
 }
 
-export function formatOsLabel(os: string | undefined | null): string {
-	switch ((os ?? '').toLowerCase()) {
-		case 'macos':
-			return 'macOS'
-		case 'windows':
-			return 'Windows'
-		case 'linux':
-			return 'Linux'
-		case 'ios':
-			return 'iOS'
-		case 'android':
-			return 'Android'
-		default:
-			return os?.trim() || ''
-	}
-}
-
 export function formatDeviceTypeLabel(
 	deviceType: string | undefined | null
 ): string {
@@ -299,39 +322,6 @@ export function formatDeviceTypeLabel(
 		default:
 			return deviceType?.trim() || 'Device'
 	}
-}
-
-export function deviceSubtitle(
-	device:
-		| Pick<PairedDevice, 'device_type' | 'os'>
-		| Pick<DeviceInfo, 'device_type' | 'os'>
-): string {
-	const typeLabel = formatDeviceTypeLabel(device.device_type)
-	const osLabel = formatOsLabel(device.os)
-	return osLabel ? `${typeLabel} ${osLabel}` : typeLabel
-}
-
-export function matchesPairedDeviceSearch(
-	device: PairedDevice,
-	query: string
-): boolean {
-	const normalizedQuery = query.trim().toLowerCase()
-	if (!normalizedQuery) return true
-
-	const searchable = [
-		device.display_name,
-		device.device_type,
-		device.os,
-		formatDeviceTypeLabel(device.device_type),
-		formatOsLabel(device.os),
-		deviceSubtitle(device),
-		device.online ? 'online' : 'offline',
-		isPairedDeviceActive(device) ? 'active' : 'unpaired',
-	]
-		.join(' ')
-		.toLowerCase()
-
-	return searchable.includes(normalizedQuery)
 }
 
 export function isPairedDeviceActive(
@@ -353,17 +343,8 @@ export function isTrustedDevice(
 	return device.trusted === true
 }
 
-/**
- * True when `endpointId` already has a paired-device record — routes an invite
- * to the paired dialog rather than the Nearby fingerprint one.
- */
-export function isKnownPairedEndpoint(
-	devices: Pick<PairedDevice, 'endpoint_id'>[],
-	endpointId: string
-): boolean {
-	const id = endpointId.toLowerCase()
-	return devices.some((device) => device.endpoint_id.toLowerCase() === id)
-}
+/** Re-exported: the known-device rule lives in `invite-routing`, which is testable. */
+export { isKnownPairedEndpoint } from './invite-routing'
 
 /** 0 = online+active, 1 = offline+active, 2 = unpaired */
 export function pairedDeviceListRank(
@@ -405,19 +386,6 @@ export function sortPairedDevicesForList(
 	return [...devices].sort((a, b) =>
 		comparePairedDevicesForList(a, b, sendCounts)
 	)
-}
-
-/** Settings list: most-sent devices first (local send-click counts), then name. */
-export function sortPairedDevicesForSettings(
-	devices: PairedDevice[],
-	sendCounts: Record<string, number>
-): PairedDevice[] {
-	return [...devices].sort((a, b) => {
-		const countA = sendCounts[a.endpoint_id.toLowerCase()] ?? 0
-		const countB = sendCounts[b.endpoint_id.toLowerCase()] ?? 0
-		if (countA !== countB) return countB - countA
-		return a.display_name.localeCompare(b.display_name)
-	})
 }
 
 export function patchDevicePresence(

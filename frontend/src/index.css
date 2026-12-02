@@ -36,6 +36,8 @@
 	--text-8xl: calc(var(--font-size-base) * 6);
 	--text-9xl: calc(var(--font-size-base) * 8);
 	--animate-skeleton: skeleton 2s -1s infinite linear;
+	--color-presence: var(--presence);
+	--color-scrim: var(--scrim);
 	--color-warning-foreground: var(--warning-foreground);
 	--color-warning: var(--warning);
 	--color-success-foreground: var(--success-foreground);
@@ -84,24 +86,6 @@
 	}
 }
 
-/*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
-@layer base {
-	*,
-	::after,
-	::before,
-	::backdrop,
-	::file-selector-button {
-		border-color: var(--color-gray-200, currentcolor);
-	}
-}
-
 @utility title-bar {
 	@apply h-10 flex items-center shrink-0;
 	@apply border-b border-border;
@@ -137,13 +121,13 @@
 	}
 
 	&.close:hover {
-		background-color: rgba(239, 68, 68, 0.8);
+		background-color: --alpha(var(--destructive) / 80%);
 	}
 }
 
 @utility close {
 	&.window-control-btn:hover {
-		background-color: rgba(239, 68, 68, 0.8);
+		background-color: --alpha(var(--destructive) / 80%);
 	}
 }
 
@@ -206,18 +190,6 @@
 	scrollbar-width: none;
 }
 
-@layer utilities {
-	:root {
-		--radius: 0.625rem;
-		--font-size-base: 15px;
-		--app-primary: rgba(37, 211, 101, 0.687);
-		--app-accent-light: rgb(45, 120, 220);
-		--app-accent: rgb(54 54 54);
-		--app-destructive: rgb(144, 60, 60);
-		--body-bg: var(--background);
-	}
-}
-
 @layer base {
 	body {
 		margin: 0;
@@ -236,99 +208,6 @@
 
 	html {
 		background: var(--background);
-	}
-
-	body.web-app-shell {
-		min-height: 100dvh;
-		overflow-x: hidden;
-		overflow-y: auto;
-		background: color-mix(in srgb, var(--background) 88%, var(--muted));
-	}
-
-	body.web-app-shell #root {
-		display: flex;
-		align-items: flex-start;
-		justify-content: center;
-		width: 100%;
-		min-height: 100dvh;
-		padding: 0 0 0.25rem;
-		box-sizing: border-box;
-	}
-
-	body.web-app-shell .web-app-shell-inner {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.75rem;
-		width: 100%;
-		flex-shrink: 0;
-	}
-
-	body.web-app-shell .web-app-layout {
-		display: flex;
-		flex-direction: column;
-		align-items: stretch;
-		width: 100%;
-		max-width: min(var(--web-app-max-width), calc(100vw - 2rem));
-		padding-inline: 1rem;
-		box-sizing: border-box;
-		flex-shrink: 0;
-	}
-
-	body.web-app-shell .web-app-frame {
-		position: relative;
-		transform: translateZ(0);
-		display: flex;
-		flex: 0 0 auto;
-		min-width: 0;
-		min-height: 0;
-		flex-direction: column;
-		width: 100%;
-		height: min(var(--web-app-max-height), calc(100dvh - 0.25rem));
-		max-width: var(--web-app-max-width);
-		max-height: var(--web-app-max-height);
-		overflow: hidden;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-	}
-
-	body.web-app-shell .web-promo-panel {
-		display: none;
-		flex: 0 0 auto;
-		width: 100%;
-		padding-inline: 1rem;
-		box-sizing: border-box;
-		align-items: stretch;
-		text-align: center;
-	}
-
-	body.web-app-shell .web-promo-panel p {
-		width: 100%;
-		max-width: none;
-	}
-
-	@media (min-width: 1024px) {
-		body.web-app-shell #root {
-			align-items: center;
-		}
-
-		body.web-app-shell .web-promo-panel {
-			display: flex;
-		}
-	}
-
-	body.web-app-shell .web-app-frame main {
-		flex: 1;
-		min-height: 0;
-	}
-
-	body.web-app-shell [data-slot="sidebar-wrapper"] {
-		height: 100%;
-		min-height: 0;
-	}
-
-	body.web-app-shell [data-slot="sidebar-container"] {
-		height: 100%;
 	}
 
 	svg {
@@ -383,54 +262,89 @@ textarea {
   ---break---
 */
 
+/*
+  Tier 1: primitives. Raw values live here and nowhere else. Never used in
+  components and not exposed as utilities (no bg-neutral-500 exists to misuse).
+*/
 :root {
+	--neutral-0: oklch(1 0 0);
+	--neutral-50: oklch(0.985 0 0);
+	--neutral-100: oklch(0.97 0 0);
+	--neutral-200: oklch(0.922 0 0);
+	--neutral-400: oklch(0.708 0 0);
+	--neutral-500: oklch(0.556 0 0);
+	--neutral-550: oklch(0.5 0 0);
+	--neutral-800: oklch(0.269 0 0);
+	--neutral-880: oklch(0.225 0 0);
+	--neutral-920: oklch(0.195 0 0);
+	--neutral-950: oklch(0.145 0 0);
+	--neutral-1000: oklch(0 0 0);
+	--red-400: oklch(0.704 0.191 22.216);
+	--red-600: oklch(0.577 0.245 27.325);
+	--emerald-400: oklch(0.765 0.177 163.223);
+	--emerald-600: oklch(0.596 0.145 163.225);
+	--emerald-700: oklch(0.508 0.118 165.612);
+	--amber-400: oklch(0.828 0.189 84.429);
+	--amber-700: oklch(0.555 0.163 48.998);
+	--blue-400: oklch(0.707 0.165 254.624);
+	--blue-700: oklch(0.488 0.243 264.376);
+}
+
+/*
+  Tier 2: semantic tokens, light. The only tier that changes per theme.
+  `x` is a surface, `x-foreground` is text and icons on it.
+  Status colours (destructive, success, warning, info) are solid fills that
+  carry their foreground, and are also legible as text on --background.
+*/
+:root {
+	color-scheme: light;
 	--safe-area-top: var(--native-inset-top, 0px);
 	--safe-area-right: var(--native-inset-right, 0px);
 	--safe-area-bottom: var(--native-inset-bottom, 0px);
 	--safe-area-left: var(--native-inset-left, 0px);
 	--radius: 0.625rem;
-	--background: var(--color-white);
-	--foreground: var(--color-neutral-800);
-	--card: var(--color-white);
-	--card-foreground: var(--color-neutral-800);
-	--popover: var(--color-white);
-	--popover-foreground: var(--color-neutral-800);
-	--primary: var(--color-neutral-800);
-	--primary-foreground: var(--color-neutral-50);
-	--secondary: --alpha(var(--color-black) / 4%);
-	--secondary-foreground: var(--color-neutral-800);
-	--muted: --alpha(var(--color-black) / 4%);
-	--muted-foreground: color-mix(
-		in srgb,
-		var(--color-neutral-500) 90%,
-		var(--color-black)
-	);
-	--accent: --alpha(var(--color-black) / 4%);
-	--accent-foreground: var(--color-neutral-800);
-	--destructive: var(--color-red-500);
-	--border: --alpha(var(--color-black) / 8%);
-	--input: --alpha(var(--color-black) / 10%);
-	--ring: var(--color-neutral-400);
-	--chart-1: oklch(0.646 0.222 41.116);
-	--chart-2: oklch(0.6 0.118 184.704);
-	--chart-3: oklch(0.398 0.07 227.392);
-	--chart-4: oklch(0.828 0.189 84.429);
-	--chart-5: oklch(0.769 0.188 70.08);
-	--sidebar: oklch(0.985 0 0);
-	--sidebar-foreground: oklch(0.145 0 0);
-	--sidebar-primary: oklch(0.205 0 0);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.97 0 0);
-	--sidebar-accent-foreground: oklch(0.205 0 0);
-	--sidebar-border: oklch(0.922 0 0);
-	--sidebar-ring: oklch(0.708 0 0);
-	--destructive-foreground: var(--color-red-700);
-	--info: var(--color-blue-500);
-	--info-foreground: var(--color-blue-700);
-	--success: var(--color-emerald-500);
-	--success-foreground: var(--color-emerald-700);
-	--warning: var(--color-amber-500);
-	--warning-foreground: var(--color-amber-700);
+	--font-size-base: 15px;
+	--background: var(--neutral-0);
+	--foreground: var(--neutral-800);
+	--card: var(--neutral-0);
+	--card-foreground: var(--neutral-800);
+	--popover: var(--neutral-0);
+	--popover-foreground: var(--neutral-800);
+	--primary: var(--neutral-800);
+	--primary-foreground: var(--neutral-50);
+	--secondary: --alpha(var(--neutral-1000) / 4%);
+	--secondary-foreground: var(--neutral-800);
+	--muted: --alpha(var(--neutral-1000) / 4%);
+	--muted-foreground: var(--neutral-550);
+	--accent: --alpha(var(--neutral-1000) / 4%);
+	--accent-foreground: var(--neutral-800);
+	--destructive: var(--red-600);
+	--destructive-foreground: var(--neutral-0);
+	--success: var(--emerald-700);
+	--success-foreground: var(--neutral-0);
+	--warning: var(--amber-700);
+	--warning-foreground: var(--neutral-0);
+	--info: var(--blue-700);
+	--info-foreground: var(--neutral-0);
+	--presence: var(--emerald-600);
+	--border: --alpha(var(--neutral-1000) / 8%);
+	--input: --alpha(var(--neutral-1000) / 10%);
+	--ring: var(--neutral-500);
+	--scrim: --alpha(var(--neutral-1000) / 32%);
+	--chart-1: var(--neutral-800);
+	--chart-2: var(--neutral-550);
+	--chart-3: var(--neutral-500);
+	--chart-4: var(--neutral-400);
+	--chart-5: var(--neutral-200);
+	--sidebar: var(--neutral-50);
+	--sidebar-foreground: var(--neutral-950);
+	--sidebar-primary: var(--neutral-800);
+	--sidebar-primary-foreground: var(--neutral-50);
+	--sidebar-accent: var(--neutral-100);
+	--sidebar-accent-foreground: var(--neutral-800);
+	--sidebar-border: var(--neutral-200);
+	--sidebar-ring: var(--neutral-500);
+	--body-bg: var(--background);
 }
 
 /*
@@ -466,57 +380,49 @@ textarea {
   ---break---
 */
 
+/* Tier 2: semantic tokens, dark. Same names, new values; raised surfaces are lighter. */
 .dark {
-	--background: color-mix(
-		in srgb,
-		var(--color-neutral-950) 95%,
-		var(--color-white)
-	);
-	--foreground: var(--color-neutral-100);
-	--card: color-mix(in srgb, var(--background) 98%, var(--color-white));
-	--card-foreground: var(--color-neutral-100);
-	--popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
-	--popover-foreground: var(--color-neutral-100);
-	--primary: var(--color-neutral-100);
-	--primary-foreground: var(--color-neutral-800);
-	--secondary: --alpha(var(--color-white) / 4%);
-	--secondary-foreground: var(--color-neutral-100);
-	--muted: --alpha(var(--color-white) / 4%);
-	--muted-foreground: color-mix(
-		in srgb,
-		var(--color-neutral-500) 90%,
-		var(--color-white)
-	);
-	--accent: --alpha(var(--color-white) / 4%);
-	--accent-foreground: var(--color-neutral-100);
-	--destructive: color-mix(
-		in srgb,
-		var(--color-red-500) 90%,
-		var(--color-white)
-	);
-	--border: --alpha(var(--color-white) / 6%);
-	--input: --alpha(var(--color-white) / 8%);
-	--ring: var(--color-neutral-500);
-	--chart-1: oklch(0.488 0.243 264.376);
-	--chart-2: oklch(0.696 0.17 162.48);
-	--chart-3: oklch(0.769 0.188 70.08);
-	--chart-4: oklch(0.627 0.265 303.9);
-	--chart-5: oklch(0.645 0.246 16.439);
-	--sidebar: oklch(0.205 0 0);
-	--sidebar-foreground: oklch(0.985 0 0);
-	--sidebar-primary: oklch(0.488 0.243 264.376);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.269 0 0);
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
-	--sidebar-ring: oklch(0.556 0 0);
-	--destructive-foreground: var(--color-red-400);
-	--info: var(--color-blue-500);
-	--info-foreground: var(--color-blue-400);
-	--success: var(--color-emerald-500);
-	--success-foreground: var(--color-emerald-400);
-	--warning: var(--color-amber-500);
-	--warning-foreground: var(--color-amber-400);
+	color-scheme: dark;
+	--background: var(--neutral-920);
+	--foreground: var(--neutral-100);
+	--card: var(--neutral-880);
+	--card-foreground: var(--neutral-100);
+	--popover: var(--neutral-880);
+	--popover-foreground: var(--neutral-100);
+	--primary: var(--neutral-100);
+	--primary-foreground: var(--neutral-800);
+	--secondary: --alpha(var(--neutral-0) / 4%);
+	--secondary-foreground: var(--neutral-100);
+	--muted: --alpha(var(--neutral-0) / 4%);
+	--muted-foreground: var(--neutral-400);
+	--accent: --alpha(var(--neutral-0) / 4%);
+	--accent-foreground: var(--neutral-100);
+	--destructive: var(--red-400);
+	--destructive-foreground: var(--neutral-950);
+	--success: var(--emerald-400);
+	--success-foreground: var(--neutral-950);
+	--warning: var(--amber-400);
+	--warning-foreground: var(--neutral-950);
+	--info: var(--blue-400);
+	--info-foreground: var(--neutral-950);
+	--presence: var(--emerald-400);
+	--border: --alpha(var(--neutral-0) / 6%);
+	--input: --alpha(var(--neutral-0) / 8%);
+	--ring: var(--neutral-500);
+	--scrim: --alpha(var(--neutral-1000) / 32%);
+	--chart-1: var(--neutral-100);
+	--chart-2: var(--neutral-400);
+	--chart-3: var(--neutral-500);
+	--chart-4: var(--neutral-550);
+	--chart-5: var(--neutral-800);
+	--sidebar: var(--neutral-880);
+	--sidebar-foreground: var(--neutral-50);
+	--sidebar-primary: var(--neutral-100);
+	--sidebar-primary-foreground: var(--neutral-800);
+	--sidebar-accent: var(--neutral-800);
+	--sidebar-accent-foreground: var(--neutral-50);
+	--sidebar-border: --alpha(var(--neutral-0) / 10%);
+	--sidebar-ring: var(--neutral-500);
 }
 
 /*
@@ -539,7 +445,6 @@ textarea {
 	--muted-foreground: oklch(0.68 0.015 260);
 	--accent: oklch(0.24 0.01 260);
 	--accent-foreground: oklch(0.92 0.01 260);
-	--destructive: oklch(0.65 0.2 25);
 	--border: oklch(1 0 0 / 8%);
 	--input: oklch(1 0 0 / 10%);
 	--ring: oklch(0.55 0.02 260);
@@ -551,13 +456,6 @@ textarea {
 	--sidebar-accent-foreground: oklch(0.92 0.01 260);
 	--sidebar-border: oklch(1 0 0 / 8%);
 	--sidebar-ring: oklch(0.55 0.02 260);
-	--destructive-foreground: oklch(0.75 0.15 25);
-	--info: var(--color-blue-400);
-	--info-foreground: var(--color-blue-300);
-	--success: var(--color-emerald-400);
-	--success-foreground: var(--color-emerald-300);
-	--warning: var(--color-amber-400);
-	--warning-foreground: var(--color-amber-300);
 }
 
 [data-theme="paper"] {
@@ -575,7 +473,6 @@ textarea {
 	--muted-foreground: oklch(0.5 0.02 60);
 	--accent: oklch(0.94 0.018 78);
 	--accent-foreground: oklch(0.28 0.02 55);
-	--destructive: var(--color-red-500);
 	--border: oklch(0.85 0.02 75);
 	--input: oklch(0.82 0.02 75);
 	--ring: oklch(0.6 0.03 60);
@@ -587,13 +484,6 @@ textarea {
 	--sidebar-accent-foreground: oklch(0.28 0.02 55);
 	--sidebar-border: oklch(0.88 0.018 75);
 	--sidebar-ring: oklch(0.6 0.03 60);
-	--destructive-foreground: var(--color-red-700);
-	--info: var(--color-blue-500);
-	--info-foreground: var(--color-blue-700);
-	--success: var(--color-emerald-600);
-	--success-foreground: var(--color-emerald-800);
-	--warning: var(--color-amber-500);
-	--warning-foreground: var(--color-amber-700);
 }
 
 [data-theme="nord"] {

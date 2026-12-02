@@ -33,6 +33,9 @@
 		"goHome": "Início"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Alguns desses arquivos não estão mais disponíveis, então nada foi enviado. O envio continua na lista até você descartá-lo."
+		},
 		"title": "Enviar",
 		"subtitle": "Compartilhe arquivos ou pastas por meio de conexões criptografadas ponto a ponto.",
 		"stoppingTransmission": "Parando transmissão...",

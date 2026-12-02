@@ -4,6 +4,7 @@ import { IS_ANDROID, IS_WEB } from '@/lib/platform'
 import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { Button } from '../ui/button'
+import { SectionHeading } from '../sections/SectionHeading'
 
 interface ReceiveSaveLocationPickerProps {
 	savePath: string
@@ -35,12 +36,13 @@ export function ReceiveSaveLocationPicker({
 				: null
 
 	return (
-		<div>
-			<p className="block text-sm font-medium mb-2">{saveLocationLabel}</p>
+		<div className="flex flex-col gap-1">
+			<SectionHeading>{saveLocationLabel}</SectionHeading>
 			<InputGroup
 				onClick={canPickSaveLocation && !disabled ? onBrowseFolder : undefined}
 				className={
-					canPickSaveLocation && !disabled ? undefined : 'cursor-default'
+					'rounded-full' +
+					(canPickSaveLocation && !disabled ? '' : ' cursor-default')
 				}
 			>
 				<InputGroupInput
@@ -53,7 +55,9 @@ export function ReceiveSaveLocationPicker({
 						<Button
 							type="button"
 							disabled={disabled}
-							size="xs"
+							size="sm"
+							variant="secondary"
+							className="rounded-full"
 							onClick={(event) => {
 								event.stopPropagation()
 								void onBrowseFolder()
@@ -65,9 +69,7 @@ export function ReceiveSaveLocationPicker({
 				) : null}
 			</InputGroup>
 			{saveLocationHint ? (
-				<p className="mt-1.5 text-xs text-muted-foreground">
-					{saveLocationHint}
-				</p>
+				<p className="text-xs text-muted-foreground">{saveLocationHint}</p>
 			) : null}
 		</div>
 	)

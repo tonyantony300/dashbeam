@@ -19,13 +19,7 @@ import { openDownloadTarget } from '@/plugins/nativeUtils'
 import { buildRelayConfigArg } from '@/lib/relay-config'
 import { useAppSettingStore } from '../../../store/app-setting'
 import { Button } from '../../ui/button'
-import {
-	Frame,
-	FrameDescription,
-	FrameFooter,
-	FramePanel,
-	FrameTitle,
-} from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 import { toastManager } from '../../ui/toast'
 
@@ -138,36 +132,36 @@ export function DebugMode() {
 	}
 
 	return (
-		<Frame>
-			<FramePanel className="flex items-center justify-between">
-				<div className="flex-1">
-					<FrameTitle>{t('settings.general.debugMode.label')}</FrameTitle>
-					<FrameDescription>
-						{t('settings.general.debugMode.description')}
-					</FrameDescription>
-					{restartRequired ? (
-						<p className="mt-1 text-sm text-muted-foreground">
-							{enabled
-								? t('settings.general.debugMode.pendingOn')
-								: t('settings.general.debugMode.pendingOff')}
-						</p>
-					) : null}
-					{error ? (
-						<p className="mt-1 text-sm text-destructive" role="alert">
-							{error}
-						</p>
-					) : null}
-				</div>
+		<ListRow
+			wrap
+			title={t('settings.general.debugMode.label')}
+			subtitle={t('settings.general.debugMode.description')}
+			trailing={
 				<Switch
+					aria-label={t('settings.general.debugMode.label')}
 					checked={enabled}
 					disabled={setDebugLogging.isPending}
 					onCheckedChange={handleToggle}
 				/>
-			</FramePanel>
+			}
+		>
+			{restartRequired ? (
+				<span className="mt-1 block text-muted-foreground text-xs">
+					{enabled
+						? t('settings.general.debugMode.pendingOn')
+						: t('settings.general.debugMode.pendingOff')}
+				</span>
+			) : null}
+			{error ? (
+				<span className="mt-1 block text-destructive text-xs" role="alert">
+					{error}
+				</span>
+			) : null}
 			{activeThisSession ? (
-				<FrameFooter className="flex-row justify-end gap-2">
+				<span className="mt-2 flex gap-2">
 					<Button
 						variant="ghost"
+						size="sm"
 						onClick={handleClear}
 						disabled={clearLogs.isPending}
 					>
@@ -175,16 +169,17 @@ export function DebugMode() {
 					</Button>
 					<Button
 						variant="secondary"
+						size="sm"
 						onClick={handleSave}
 						disabled={exportBundle.isPending}
 					>
 						{exportBundle.isPending ? (
-							<Loader2 className="mr-2 h-4 w-4 animate-spin" />
+							<Loader2 className="size-4 animate-spin" />
 						) : null}
 						{t('settings.general.debugMode.save')}
 					</Button>
-				</FrameFooter>
+				</span>
 			) : null}
-		</Frame>
+		</ListRow>
 	)
 }

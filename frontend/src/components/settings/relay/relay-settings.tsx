@@ -21,13 +21,7 @@ import { getRelayRegion } from '../../../lib/relay'
 import type { VerifyRelaysResponse } from '../../../lib/relay'
 import { cn, randomUUID } from '../../../lib/utils'
 import { Button } from '../../ui/button'
-import {
-	Frame,
-	FrameDescription,
-	FrameFooter,
-	FramePanel,
-	FrameTitle,
-} from '../../ui/frame'
+import { Hint, SettingPanel } from '../SettingPanel'
 import { Input } from '../../ui/input'
 import { Label } from '../../ui/label'
 import { RadioGroup, RadioGroupItem } from '../../ui/radio-group'
@@ -259,253 +253,243 @@ export function RelaySettings() {
 	}
 
 	return (
-		<Frame>
-			<FramePanel className="flex flex-col gap-6">
-				<div className="space-y-2">
-					<FrameTitle>{t('settings.network.relay.title')}</FrameTitle>
-					<FrameDescription>
-						{t('settings.network.relay.description')}
-					</FrameDescription>
-				</div>
-
-				<RadioGroup value={relayMode} onValueChange={handleModeChange}>
-					<button
-						type="button"
-						onClick={() => handleModeChange('default')}
-						className="flex cursor-pointer items-start gap-3 text-left"
-					>
-						<RadioGroupItem value="default" className="mt-0.5" />
-						<div>
-							<div className="text-sm font-medium">
-								{t('settings.network.relay.modeDefault')}
-							</div>
-							<div className="text-sm text-muted-foreground">
-								{t('settings.network.relay.modeDefaultDesc')}
-							</div>
+		<SettingPanel
+			title={t('settings.network.relay.title')}
+			subtitle={t('settings.network.relay.description')}
+			value={
+				relayMode === 'custom'
+					? t('settings.network.relay.modeCustom')
+					: relayMode === 'disabled'
+						? t('settings.network.relay.modeDisabled')
+						: t('settings.network.relay.modeDefault')
+			}
+		>
+			<RadioGroup value={relayMode} onValueChange={handleModeChange}>
+				<button
+					type="button"
+					onClick={() => handleModeChange('default')}
+					className="flex cursor-pointer items-start gap-3 text-left"
+				>
+					<RadioGroupItem value="default" className="mt-0.5" />
+					<div>
+						<div className="text-sm font-medium">
+							{t('settings.network.relay.modeDefault')}
 						</div>
-					</button>
-
-					<button
-						type="button"
-						onClick={() => handleModeChange('custom')}
-						className="flex cursor-pointer items-start gap-3 text-left"
-					>
-						<RadioGroupItem value="custom" className="mt-0.5" />
-						<div>
-							<div className="text-sm font-medium">
-								{t('settings.network.relay.modeCustom')}
-							</div>
-							<div className="text-sm text-muted-foreground">
-								{t('settings.network.relay.modeCustomDesc')}{' '}
-								<a
-									href={RELAY_DOCS_LINK}
-									onClick={(event) =>
-										handleExternalLinkClick(event, RELAY_DOCS_LINK)
-									}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="underline hover:text-foreground"
-								>
-									{t('settings.network.relay.docsLink')}
-								</a>
-							</div>
+						<div className="text-sm text-muted-foreground">
+							{t('settings.network.relay.modeDefaultDesc')}
 						</div>
-					</button>
-
-					{!IS_WEB && (
-						<button
-							type="button"
-							onClick={() => handleModeChange('disabled')}
-							className="flex cursor-pointer items-start gap-3 text-left"
-						>
-							<RadioGroupItem value="disabled" className="mt-0.5" />
-							<div>
-								<div className="text-sm font-medium">
-									{t('settings.network.relay.modeDisabled')}
-								</div>
-								<div className="text-sm text-muted-foreground">
-									{t('settings.network.relay.modeDisabledDesc')}
-								</div>
-							</div>
-						</button>
-					)}
-				</RadioGroup>
-
-				{relayMode === 'custom' && (
-					<div className="space-y-4 rounded-lg border border-border p-4">
-						<div className="space-y-2">
-							<Label>{t('settings.network.relay.urlsLabel')}</Label>
-							<FrameDescription>
-								{t('settings.network.relay.urlsDescription')}
-							</FrameDescription>
-						</div>
-
-						<div className="space-y-2">
-							{relayUrls.map((url, index) => {
-								const trimmed = url.trim()
-								const isValidFormat =
-									trimmed.length > 0 && isValidRelayUrl(trimmed)
-								const isInvalidFormat = trimmed.length > 0 && !isValidFormat
-								const status = isValidFormat
-									? verifyResults[trimmed]
-									: undefined
-								const region = isValidFormat ? getRelayRegion(trimmed) : null
-
-								return (
-									<div key={urlRowIdsRef.current[index]} className="space-y-1">
-										<div className="flex items-center gap-2">
-											<div className="relative flex-1">
-												{region && (
-													<CountryFlag
-														countryCode={region.countryCode}
-														title={region.regionCode.toUpperCase()}
-														aria-label={region.regionCode.toUpperCase()}
-														className="pointer-events-none absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-[0.2em]"
-														style={{ width: '1.1em', height: '1.1em' }}
-													/>
-												)}
-												<Input
-													value={url}
-													onChange={(e: ChangeEvent<HTMLInputElement>) =>
-														updateUrl(index, e.target.value)
-													}
-													placeholder="https://euc1-1.relay.example.com"
-													aria-invalid={isInvalidFormat || status === 'failed'}
-													inputMode="url"
-													maxLength={2048}
-													className={cn('pr-8', region && 'pl-7')}
-												/>
-												{status === 'checking' && (
-													<Loader2
-														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground"
-														aria-label={t('settings.network.relay.urlChecking')}
-													/>
-												)}
-												{status === 'ok' && (
-													<Check
-														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-emerald-500"
-														aria-label={t('settings.network.relay.urlVerified')}
-													/>
-												)}
-												{(status === 'failed' ||
-													(isInvalidFormat && !status)) && (
-													<AlertCircle
-														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
-														aria-hidden="true"
-													/>
-												)}
-											</div>
-											<Button
-												type="button"
-												variant="outline"
-												size="icon"
-												onClick={() => removeUrl(index)}
-												disabled={relayUrls.length === 1 && !url.trim()}
-												aria-label={t('settings.network.relay.removeUrl')}
-											>
-												<Minus className="h-4 w-4" />
-											</Button>
-										</div>
-										{isInvalidFormat && (
-											<p className="pl-1 text-xs text-destructive">
-												{t(RELAY_URL_INVALID_MESSAGE_KEY)}
-											</p>
-										)}
-										{!isInvalidFormat && status === 'failed' && (
-											<p className="pl-1 text-xs text-destructive">
-												{t('settings.network.relay.urlVerifyFailedHint')}
-											</p>
-										)}
-									</div>
-								)
-							})}
-						</div>
-
-						<Button type="button" variant="outline" size="sm" onClick={addUrl}>
-							<Plus className="mr-2 h-4 w-4" />
-							{t('settings.network.relay.addUrl')}
-						</Button>
-
-						<div className="space-y-2">
-							<div className="flex items-center justify-between gap-2">
-								<Label>{t('settings.network.relay.authTokenLabel')}</Label>
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									onClick={() => setShowAuthToken((v) => !v)}
-								>
-									{showAuthToken
-										? t('settings.network.relay.hideAuthToken')
-										: t('settings.network.relay.showAuthToken')}
-								</Button>
-							</div>
-							{showAuthToken && (
-								<Input
-									type="password"
-									value={relayAuthToken}
-									onChange={(e: ChangeEvent<HTMLInputElement>) =>
-										setRelayAuthToken(e.target.value)
-									}
-									placeholder={t('settings.network.relay.authTokenPlaceholder')}
-									autoComplete="off"
-								/>
-							)}
-							<FrameDescription>
-								{t('settings.network.relay.authTokenDescription')}
-							</FrameDescription>
-						</div>
-
-						<div className="space-y-2">
-							<div className="space-y-1">
-								<Label>{t('settings.network.relay.fallbackLabel')}</Label>
-								<FrameDescription>
-									{t('settings.network.relay.fallbackDescription')}
-								</FrameDescription>
-							</div>
-							<RadioGroup
-								value={relayFallback}
-								onValueChange={handleFallbackChange}
-								className="gap-2"
-							>
-								{RELAY_FALLBACK_OPTIONS.map((option) => (
-									<button
-										key={option.value}
-										type="button"
-										onClick={() => setRelayFallback(option.value)}
-										className="flex cursor-pointer items-start gap-3 text-left"
-									>
-										<RadioGroupItem value={option.value} className="mt-0.5" />
-										<div>
-											<div className="text-sm font-medium">
-												{t(option.labelKey)}
-											</div>
-											<div className="text-sm text-muted-foreground">
-												{t(option.descriptionKey)}
-											</div>
-										</div>
-									</button>
-								))}
-							</RadioGroup>
-						</div>
-
-						<FrameDescription>
-							{t('settings.network.relay.privacyNote')}
-						</FrameDescription>
 					</div>
-				)}
-			</FramePanel>
+				</button>
 
-			<FrameFooter className="flex-row justify-end">
+				<button
+					type="button"
+					onClick={() => handleModeChange('custom')}
+					className="flex cursor-pointer items-start gap-3 text-left"
+				>
+					<RadioGroupItem value="custom" className="mt-0.5" />
+					<div>
+						<div className="text-sm font-medium">
+							{t('settings.network.relay.modeCustom')}
+						</div>
+						<div className="text-sm text-muted-foreground">
+							{t('settings.network.relay.modeCustomDesc')}{' '}
+							<a
+								href={RELAY_DOCS_LINK}
+								onClick={(event) =>
+									handleExternalLinkClick(event, RELAY_DOCS_LINK)
+								}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="underline hover:text-foreground"
+							>
+								{t('settings.network.relay.docsLink')}
+							</a>
+						</div>
+					</div>
+				</button>
+
+				{!IS_WEB && (
+					<button
+						type="button"
+						onClick={() => handleModeChange('disabled')}
+						className="flex cursor-pointer items-start gap-3 text-left"
+					>
+						<RadioGroupItem value="disabled" className="mt-0.5" />
+						<div>
+							<div className="text-sm font-medium">
+								{t('settings.network.relay.modeDisabled')}
+							</div>
+							<div className="text-sm text-muted-foreground">
+								{t('settings.network.relay.modeDisabledDesc')}
+							</div>
+						</div>
+					</button>
+				)}
+			</RadioGroup>
+
+			{relayMode === 'custom' && (
+				<div className="space-y-4 rounded-lg border border-input p-4">
+					<div className="space-y-2">
+						<Label>{t('settings.network.relay.urlsLabel')}</Label>
+						<Hint>{t('settings.network.relay.urlsDescription')}</Hint>
+					</div>
+
+					<div className="space-y-2">
+						{relayUrls.map((url, index) => {
+							const trimmed = url.trim()
+							const isValidFormat =
+								trimmed.length > 0 && isValidRelayUrl(trimmed)
+							const isInvalidFormat = trimmed.length > 0 && !isValidFormat
+							const status = isValidFormat ? verifyResults[trimmed] : undefined
+							const region = isValidFormat ? getRelayRegion(trimmed) : null
+
+							return (
+								<div key={urlRowIdsRef.current[index]} className="space-y-1">
+									<div className="flex items-center gap-2">
+										<div className="relative flex-1">
+											{region && (
+												<CountryFlag
+													countryCode={region.countryCode}
+													title={region.regionCode.toUpperCase()}
+													aria-label={region.regionCode.toUpperCase()}
+													className="pointer-events-none absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-[0.2em]"
+													style={{ width: '1.1em', height: '1.1em' }}
+												/>
+											)}
+											<Input
+												value={url}
+												onChange={(e: ChangeEvent<HTMLInputElement>) =>
+													updateUrl(index, e.target.value)
+												}
+												placeholder="https://euc1-1.relay.example.com"
+												aria-invalid={isInvalidFormat || status === 'failed'}
+												inputMode="url"
+												maxLength={2048}
+												className={cn('pr-8', region && 'pl-7')}
+											/>
+											{status === 'checking' && (
+												<Loader2
+													className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground"
+													aria-label={t('settings.network.relay.urlChecking')}
+												/>
+											)}
+											{status === 'ok' && (
+												<Check
+													className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-success"
+													aria-label={t('settings.network.relay.urlVerified')}
+												/>
+											)}
+											{(status === 'failed' ||
+												(isInvalidFormat && !status)) && (
+												<AlertCircle
+													className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
+													aria-hidden="true"
+												/>
+											)}
+										</div>
+										<Button
+											type="button"
+											variant="outline"
+											size="icon"
+											onClick={() => removeUrl(index)}
+											disabled={relayUrls.length === 1 && !url.trim()}
+											aria-label={t('settings.network.relay.removeUrl')}
+										>
+											<Minus className="h-4 w-4" />
+										</Button>
+									</div>
+									{isInvalidFormat && (
+										<p className="pl-1 text-xs text-destructive">
+											{t(RELAY_URL_INVALID_MESSAGE_KEY)}
+										</p>
+									)}
+									{!isInvalidFormat && status === 'failed' && (
+										<p className="pl-1 text-xs text-destructive">
+											{t('settings.network.relay.urlVerifyFailedHint')}
+										</p>
+									)}
+								</div>
+							)
+						})}
+					</div>
+
+					<Button type="button" variant="outline" size="sm" onClick={addUrl}>
+						<Plus className="mr-2 h-4 w-4" />
+						{t('settings.network.relay.addUrl')}
+					</Button>
+
+					<div className="space-y-2">
+						<div className="flex items-center justify-between gap-2">
+							<Label>{t('settings.network.relay.authTokenLabel')}</Label>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								onClick={() => setShowAuthToken((v) => !v)}
+							>
+								{showAuthToken
+									? t('settings.network.relay.hideAuthToken')
+									: t('settings.network.relay.showAuthToken')}
+							</Button>
+						</div>
+						{showAuthToken && (
+							<Input
+								type="password"
+								value={relayAuthToken}
+								onChange={(e: ChangeEvent<HTMLInputElement>) =>
+									setRelayAuthToken(e.target.value)
+								}
+								placeholder={t('settings.network.relay.authTokenPlaceholder')}
+								autoComplete="off"
+							/>
+						)}
+						<Hint>{t('settings.network.relay.authTokenDescription')}</Hint>
+					</div>
+
+					<div className="space-y-2">
+						<div className="space-y-1">
+							<Label>{t('settings.network.relay.fallbackLabel')}</Label>
+							<Hint>{t('settings.network.relay.fallbackDescription')}</Hint>
+						</div>
+						<RadioGroup
+							value={relayFallback}
+							onValueChange={handleFallbackChange}
+							className="gap-2"
+						>
+							{RELAY_FALLBACK_OPTIONS.map((option) => (
+								<button
+									key={option.value}
+									type="button"
+									onClick={() => setRelayFallback(option.value)}
+									className="flex cursor-pointer items-start gap-3 text-left"
+								>
+									<RadioGroupItem value={option.value} className="mt-0.5" />
+									<div>
+										<div className="text-sm font-medium">
+											{t(option.labelKey)}
+										</div>
+										<div className="text-sm text-muted-foreground">
+											{t(option.descriptionKey)}
+										</div>
+									</div>
+								</button>
+							))}
+						</RadioGroup>
+					</div>
+
+					<Hint>{t('settings.network.relay.privacyNote')}</Hint>
+				</div>
+			)}
+			<div className="flex justify-end">
 				<Button
 					variant="secondary"
 					onClick={handleTestConnection}
 					disabled={isTesting || relayMode === 'disabled'}
 				>
-					{isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+					{isTesting ? <Loader2 className="size-4 animate-spin" /> : null}
 					{t('settings.network.relay.testConnection')}
 				</Button>
-			</FrameFooter>
-		</Frame>
+			</div>
+		</SettingPanel>
 	)
 }

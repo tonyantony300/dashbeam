@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
 import { isAutostartEnabled, setAutostart } from '../../../lib/autostart'
-import { FrameDescription, FrameTitle } from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 import { toastManager } from '../../ui/toast'
 
@@ -60,16 +60,18 @@ export function StartOnStartup() {
 	}
 
 	return (
-		<div className="flex items-center justify-between">
-			<div className="flex-1">
-				<FrameTitle>
-					{t('settings.general.systembar.runOnSystemStartup.label')}
-				</FrameTitle>
-				<FrameDescription>
-					{t('settings.general.systembar.runOnSystemStartup.description')}
-				</FrameDescription>
-			</div>
-			<Switch checked={value} disabled={busy} onCheckedChange={toggle} />
-		</div>
+		<ListRow
+			wrap
+			title={t('settings.general.systembar.runOnSystemStartup.label')}
+			subtitle={t('settings.general.systembar.runOnSystemStartup.description')}
+			trailing={
+				<Switch
+					aria-label={t('settings.general.systembar.runOnSystemStartup.label')}
+					checked={value}
+					disabled={busy}
+					onCheckedChange={toggle}
+				/>
+			}
+		/>
 	)
 }

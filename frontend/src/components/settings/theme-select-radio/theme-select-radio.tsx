@@ -1,83 +1,84 @@
-import {
-	FrameHeader,
-	FrameTitle,
-	FramePanel,
-	Frame,
-	FrameDescription,
-} from '../../ui/frame'
-import { ThemeSelectRadioItem } from './theme-select-radio-item'
-import { useThemeStore } from '../../../store'
-import { useTranslation } from '../../../i18n'
+import { ListRow } from '@/components/sections/ListRow'
 import {
 	Select,
+	SelectItem,
+	SelectPopup,
 	SelectTrigger,
 	SelectValue,
-	SelectPopup,
-	SelectItem,
-} from '../../ui/select'
-import { THEME_LABELS, type AppTheme } from '../../../types/app'
-import { LazyIcon } from '../../icons'
+} from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useTranslation } from '@/i18n'
+import { useThemeStore } from '@/store'
+import { type AppTheme, NAMED_THEMES, THEME_LABELS } from '@/types/app'
 
+const BASIC = ['auto', 'light', 'dark'] as const
+const basicKey = {
+	auto: 'common:settingsScreen.themeSystem',
+	light: 'common:settingsScreen.themeLight',
+	dark: 'common:settingsScreen.themeDark',
+} as const
+
+/** Appearance rows: System / Light / Dark segments, plus the named themes in a select. */
 export function ThemeSelectRadio() {
 	const { activeTheme, themes, setTheme } = useThemeStore()
 	const { t } = useTranslation()
-
-	const handleThemeChange = (value: string) => {
-		setTheme(value as AppTheme)
-	}
+	const named = NAMED_THEMES.filter((x) => themes.includes(x))
+	const none = t('common:settingsScreen.themeNone')
+	const isNamed = (named as readonly string[]).includes(activeTheme)
 
 	return (
-		<Frame>
-			<FrameHeader>
-				<FrameTitle>
-					<LazyIcon
-						name="Palette"
-						weight="fill"
-						size={20}
-						className="inline-block mr-2 opacity-75 sm:hidden"
-					/>
-
-					{t('settings.theme.title')}
-				</FrameTitle>
-			</FrameHeader>
-			<FramePanel className="flex flex-col gap-6">
-				{/* Mobile view - Select dropdown */}
-				<div className="sm:hidden w-full space-y-1">
-					<FrameDescription>{t('settings.theme.description')}</FrameDescription>
-					<Select value={activeTheme}>
-						<SelectTrigger size="default" className="w-full">
-							<SelectValue placeholder="Select a theme">
-								{(value: string | null) =>
-									value ? THEME_LABELS[value as AppTheme] : null
-								}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectPopup positionerClassName="!left-1/2 !-translate-x-1/2">
-							{themes.map((theme) => (
-								<SelectItem
-									key={theme}
-									value={theme}
-									onClick={() => handleThemeChange(theme)}
-								>
-									{THEME_LABELS[theme]}
-								</SelectItem>
-							))}
-						</SelectPopup>
-					</Select>
-				</div>
-
-				{/* Desktop view - Radio cards */}
-				<div className="hidden sm:flex flex-wrap gap-4 justify-start">
-					{themes.map((theme) => (
-						<ThemeSelectRadioItem
-							key={theme}
-							theme={theme}
-							isSelected={activeTheme === theme}
-							onSelect={setTheme}
-						/>
-					))}
-				</div>
-			</FramePanel>
-		</Frame>
+		<>
+			<ListRow
+				title={t('common:settingsScreen.theme')}
+				trailing={
+					<ToggleGroup
+						aria-label={t('common:settingsScreen.theme')}
+						value={isNamed ? [] : [activeTheme]}
+						onValueChange={(v) => v[0] && setTheme(v[0] as AppTheme)}
+						className="rounded-full bg-muted p-0.5"
+					>
+						{BASIC.map((x) => (
+							<ToggleGroupItem
+								key={x}
+								value={x}
+								className="rounded-full data-pressed:bg-background data-pressed:shadow-xs"
+							>
+								{t(basicKey[x])}
+							</ToggleGroupItem>
+						))}
+					</ToggleGroup>
+				}
+			/>
+			{named.length > 0 && (
+				<ListRow
+					title={t('common:settingsScreen.otherThemes')}
+					trailing={
+						<Select
+							value={isNamed ? activeTheme : null}
+							onValueChange={(v) => v && setTheme(v as AppTheme)}
+						>
+							<SelectTrigger
+								size="sm"
+								className="w-36"
+								aria-label={t('common:settingsScreen.otherThemes')}
+							>
+								<SelectValue placeholder={none}>
+									{(v: string | null) =>
+										v ? THEME_LABELS[v as AppTheme] : none
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectPopup>
+								{named.map((x) => (
+									<SelectItem key={x} value={x}>
+										{THEME_LABELS[x]}
+									</SelectItem>
+								))}
+							</SelectPopup>
+						</Select>
+					}
+				/>
+			)}
+		</>
 	)
 }

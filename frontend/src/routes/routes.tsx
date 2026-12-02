@@ -1,19 +1,11 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, redirect } from 'react-router-dom'
 import { RootLayout } from '@/components/layouts/RootLayout'
 import { getRouterBasename } from '@/lib/router-basename'
-import { SettingLayout } from '../components/layouts/SettingLayout'
-import { IndexPage } from '.'
-import { HistoryPage } from './history'
+import { HistoryPage2 } from './history-v2'
 import { NotFoundPage } from './notfound'
-import { SettingsPage } from './settings'
-import { SettingDevicesPage } from './settings.devices'
-import { SettingGeneralPage } from './settings.general'
-import { SettingNetworkPage } from './settings.network'
-
-export interface RouteConfig {
-	path: string
-	element: JSX.Element
-}
+import { ReceivePage } from './receive'
+import { SendPage } from './send'
+import { SettingsPage2 } from './settings-v2'
 
 export const routers = createBrowserRouter(
 	[
@@ -21,50 +13,28 @@ export const routers = createBrowserRouter(
 			path: '/',
 			Component: RootLayout,
 			children: [
-				{
-					index: true,
-					Component: IndexPage,
-				},
-				{
-					path: '/receive',
-					Component: IndexPage,
-				},
-				{
-					path: '/history',
-					Component: HistoryPage,
-				},
-				{
-					path: '/settings',
-					Component: SettingLayout,
-					children: [
-						{
-							index: true,
-							Component: SettingGeneralPage,
-						},
-						{
-							path: 'appearance',
-							Component: SettingsPage,
-						},
-						{
-							path: 'general',
-							element: <Navigate to="/settings" replace />,
-						},
-						{
-							path: 'network',
-							Component: SettingNetworkPage,
-						},
-						{
-							path: 'devices',
-							Component: SettingDevicesPage,
-						},
-					],
-				},
+				{ index: true, Component: SendPage },
+				{ path: '/receive', Component: ReceivePage },
+				{ path: '/history', Component: HistoryPage2 },
+				{ path: '/settings/*', Component: SettingsPage2 },
+				// Retired screens: Contacts and Me now live in Settings, Outbox in Send.
+				{ path: '/contacts', loader: () => redirect('/settings') },
+				{ path: '/me', loader: () => redirect('/settings') },
+				{ path: '/outbox', loader: () => redirect('/') },
 			],
 		},
-		{
-			path: '*',
-			Component: NotFoundPage,
-		},
+		// Dev-only UX prototype; dropped from production builds.
+		...(import.meta.env.DEV || import.meta.env.VITE_UX_PROTOTYPE === '1'
+			? [
+					{
+						path: '/__ux',
+						lazy: async () => ({
+							Component: (await import('@/ux-prototype/UxGallery')).default,
+						}),
+					},
+				]
+			: []),
+		{ path: '*', Component: NotFoundPage },
 	],
 	{ basename: getRouterBasename() }
 )

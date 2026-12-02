@@ -193,9 +193,13 @@ async function getDirectoryForRelativePath(
 async function writeBytesToDirectory(
 	dirHandle: FileSystemDirectoryHandle,
 	fileName: string,
-	bytes: Uint8Array
+	bytes: Uint8Array,
+	replace = false
 ): Promise<WebWriteConflict | undefined> {
-	const resolved = await resolveWritableFileName(dirHandle, fileName)
+	// Replace is only passed after the user chose it; the write truncates.
+	const resolved = replace
+		? { fileName, conflict: undefined }
+		: await resolveWritableFileName(dirHandle, fileName)
 	const fileHandle = await dirHandle.getFileHandle(resolved.fileName, {
 		create: true,
 	})
@@ -225,7 +229,8 @@ function deriveZipDownloadName(paths: string[]): string {
 
 async function writeCollectionToDirectory(
 	root: FileSystemDirectoryHandle,
-	files: ReceivedWebFile[]
+	files: ReceivedWebFile[],
+	replace: boolean
 ): Promise<WebWriteConflict[]> {
 	const conflicts: WebWriteConflict[] = []
 
@@ -238,7 +243,8 @@ async function writeCollectionToDirectory(
 		const conflict = await writeBytesToDirectory(
 			dirHandle,
 			fileName,
-			file.bytes
+			file.bytes,
+			replace
 		)
 		if (conflict) {
 			conflicts.push(conflict)
@@ -255,9 +261,43 @@ export async function writeReceivedFile(
 	await writeReceivedCollection([{ name: fileName, bytes }])
 }
 
-export async function writeReceivedCollection(
+/** Looks a relative path up without creating folders on the way. */
+async function existsUnder(
+	root: FileSystemDirectoryHandle,
+	relativePath: string
+): Promise<boolean> {
+	const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean)
+	const fileName = parts.pop()
+	if (!fileName) return false
+	try {
+		let dir = root
+		for (const part of parts) dir = await dir.getDirectoryHandle(part)
+		return await fileExists(dir, fileName)
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Names already in the chosen folder, asked about before writing. Empty when
+ * the files go to a browser download, which names them itself.
+ */
+export async function findExistingNames(
 	files: ReceivedWebFile[]
+): Promise<string[]> {
+	if (!cachedDirHandle || !(await ensureDirWritePermission(cachedDirHandle))) {
+		return []
+	}
+	const root = cachedDirHandle
+	const taken = await Promise.all(files.map((f) => existsUnder(root, f.name)))
+	return files.filter((_, i) => taken[i]).map((f) => f.name)
+}
+
+export async function writeReceivedCollection(
+	files: ReceivedWebFile[],
+	options: { replace?: boolean } = {}
 ): Promise<WriteCollectionResult> {
+	const replace = options.replace ?? false
 	if (!files.length) {
 		throw new Error('No files to save')
 	}
@@ -274,7 +314,8 @@ export async function writeReceivedCollection(
 				const conflict = await writeBytesToDirectory(
 					cachedDirHandle,
 					basename(files[0].name),
-					files[0].bytes
+					files[0].bytes,
+					replace
 				)
 				return {
 					savedToDirectory: true,
@@ -283,7 +324,11 @@ export async function writeReceivedCollection(
 				}
 			}
 
-			const conflicts = await writeCollectionToDirectory(cachedDirHandle, files)
+			const conflicts = await writeCollectionToDirectory(
+				cachedDirHandle,
+				files,
+				replace
+			)
 			return {
 				savedToDirectory: true,
 				zippedDownload: false,

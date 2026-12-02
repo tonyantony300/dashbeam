@@ -33,6 +33,9 @@
 		"goHome": "Ana sayfa"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Bu dosyalardan bazıları artık kullanılamıyor, bu yüzden hiçbir şey gönderilmedi. Siz kaldırana kadar gönderim listede kalır."
+		},
 		"title": "Gönder",
 		"subtitle": "Dosyaları veya klasörleri şifreli eşler arası (P2P) bağlantılarla paylaşın.",
 		"stoppingTransmission": "İletim durduruluyor...",

@@ -33,6 +33,9 @@
 		"goHome": "Accueil"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Certains de ces fichiers ne sont plus disponibles, donc rien n'a été envoyé. L'envoi reste listé jusqu'à ce que vous le supprimiez."
+		},
 		"title": "Envoyer",
 		"subtitle": "Partagez des fichiers ou dossiers via des connexions pair-à-pair chiffrées.",
 		"stoppingTransmission": "Arrêt de la transmission...",

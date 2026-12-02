@@ -2,7 +2,7 @@ import { useTranslation } from '../../../i18n'
 import { IS_DESKTOP } from '@/lib/platform'
 import { invoke } from '@/lib/platform-api'
 import { useAppSettingStore } from '../../../store/app-setting'
-import { FrameDescription, FrameTitle } from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 
 export function MinimizeSystemTray() {
@@ -23,16 +23,17 @@ export function MinimizeSystemTray() {
 	}
 
 	return (
-		<div className="flex items-center justify-between">
-			<div className="flex-1">
-				<FrameTitle>
-					{t('settings.general.systembar.minimizeToTray.label')}
-				</FrameTitle>
-				<FrameDescription>
-					{t('settings.general.systembar.minimizeToTray.description')}
-				</FrameDescription>
-			</div>
-			<Switch checked={minimizeToTray} onCheckedChange={toggle} />
-		</div>
+		<ListRow
+			wrap
+			title={t('settings.general.systembar.minimizeToTray.label')}
+			subtitle={t('settings.general.systembar.minimizeToTray.description')}
+			trailing={
+				<Switch
+					aria-label={t('settings.general.systembar.minimizeToTray.label')}
+					checked={minimizeToTray}
+					onCheckedChange={toggle}
+				/>
+			}
+		/>
 	)
 }

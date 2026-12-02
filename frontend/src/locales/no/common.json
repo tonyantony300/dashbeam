@@ -33,6 +33,9 @@
 		"goHome": "Hjem"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Noen av disse filene er ikke lenger tilgjengelige, så ingenting ble sendt. Sendingen blir stående i listen til du fjerner den."
+		},
 		"title": "Send",
 		"subtitle": "Del filer eller mapper via krypterte peer-to-peer-tilkoblinger.",
 		"stoppingTransmission": "Stopper overføring...",

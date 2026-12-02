@@ -33,6 +33,9 @@
 		"goHome": "Vai alla home"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Alcuni di questi file non sono più disponibili, quindi non è stato inviato nulla. L'invio resta nell'elenco finché non lo scarti."
+		},
 		"title": "Invia",
 		"subtitle": "Condividi file o cartelle tramite connessioni peer-to-peer cifrate.",
 		"stoppingTransmission": "Arresto trasmissione...",

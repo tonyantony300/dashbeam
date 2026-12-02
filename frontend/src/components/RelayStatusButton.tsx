@@ -87,8 +87,8 @@ export function RelayStatusButton() {
 
 	const iconClassName = cn(
 		isLoading && 'text-muted-foreground/50',
-		!isLoading && didFallBack && 'text-amber-500 dark:text-amber-400',
-		!isLoading && !didFallBack && displayKind === 'custom' && 'text-[#3660FD]',
+		!isLoading && didFallBack && 'text-warning',
+		!isLoading && !didFallBack && displayKind === 'custom' && 'text-info',
 		!isLoading &&
 			!didFallBack &&
 			displayKind === 'public' &&
@@ -186,7 +186,7 @@ export function RelayStatusButton() {
 						</button>
 						<p className="font-medium">{t(headingKey)}</p>
 						{didFallBack && (
-							<p className="mt-1 text-amber-600 text-xs dark:text-amber-400">
+							<p className="mt-1 text-warning text-xs">
 								{t('footer.relay.fellBackToPublic')}
 							</p>
 						)}

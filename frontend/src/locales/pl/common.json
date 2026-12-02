@@ -33,6 +33,9 @@
 		"goHome": "Strona główna"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Niektóre z tych plików nie są już dostępne, więc nic nie zostało wysłane. Wysyłka pozostanie na liście, dopóki jej nie odrzucisz."
+		},
 		"title": "Wyślij",
 		"subtitle": "Udostępniaj pliki lub foldery przez zaszyfrowane połączenia peer-to-peer.",
 		"stoppingTransmission": "Zatrzymywanie przesyłania...",

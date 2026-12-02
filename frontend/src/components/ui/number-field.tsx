@@ -127,7 +127,7 @@ function NumberFieldScrubArea({
 			<Label className="cursor-ew-resize" htmlFor={context.fieldId}>
 				{label}
 			</Label>
-			<NumberFieldPrimitive.ScrubAreaCursor className="drop-shadow-[0_1px_1px_#0008] filter">
+			<NumberFieldPrimitive.ScrubAreaCursor className="drop-shadow-[0_1px_1px_var(--scrim)] filter">
 				<CursorGrowIcon />
 			</NumberFieldPrimitive.ScrubAreaCursor>
 		</NumberFieldPrimitive.ScrubArea>

@@ -33,6 +33,9 @@
 		"goHome": "Zur Startseite"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Einige dieser Dateien sind nicht mehr verfügbar, daher wurde nichts gesendet. Der Vorgang bleibt in der Liste, bis du ihn verwirfst."
+		},
 		"title": "Senden",
 		"subtitle": "Dateien oder Ordner über verschlüsselte Peer-to-Peer-Verbindungen teilen.",
 		"stoppingTransmission": "Übertragung wird beendet...",
