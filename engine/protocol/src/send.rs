@@ -154,8 +154,39 @@ fn emit_active_connection_count(app_handle: &AppHandle, count: usize) {
     }
 }
 
-/// Current route per recipient endpoint id, kept by [`RouteTracking`].
-type Routes = Arc<std::sync::Mutex<HashMap<String, events::Route>>>;
+/// Per recipient endpoint id: how many connections are open, and the route of
+/// the live ones. A route is only kept while that peer has an open connection.
+#[derive(Debug, Default)]
+struct RouteBook {
+    open: HashMap<String, usize>,
+    route: HashMap<String, events::Route>,
+}
+type Routes = Arc<std::sync::Mutex<RouteBook>>;
+
+impl RouteBook {
+    fn open(&mut self, id: &str) {
+        *self.open.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// Records a route only while the peer has an open connection.
+    fn set_route(&mut self, id: &str, route: events::Route) {
+        if self.open.get(id).is_some_and(|n| *n > 0) {
+            self.route.insert(id.to_string(), route);
+        }
+    }
+
+    /// Releases one connection; the route goes only with the peer's last one.
+    fn close(&mut self, id: &str) {
+        let left = self.open.get_mut(id).map_or(0, |n| {
+            *n = n.saturating_sub(1);
+            *n
+        });
+        if left == 0 {
+            self.open.remove(id);
+            self.route.remove(id);
+        }
+    }
+}
 
 /// Wraps the blobs handler to follow each recipient's selected path, so
 /// per-recipient progress can say whether it's local, direct or relayed.
@@ -167,7 +198,11 @@ struct RouteTracking<P> {
 
 impl<P: ProtocolHandler> ProtocolHandler for RouteTracking<P> {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        n0_future::task::spawn(track_route(&connection, self.routes.clone()));
+        let id = connection.remote_id().to_string();
+        if let Ok(mut book) = self.routes.lock() {
+            book.open(&id);
+        }
+        n0_future::task::spawn(track_route(&connection, id, self.routes.clone()));
         self.inner.accept(connection).await
     }
 
@@ -176,10 +211,15 @@ impl<P: ProtocolHandler> ProtocolHandler for RouteTracking<P> {
     }
 }
 
-/// Recomputes the route on every path event until the connection is gone.
+/// Recomputes the route on every path event until the connection is gone, then
+/// releases this connection's count. The route is removed only when the peer's
+/// last connection closes, so one closing connection can't erase a live route.
 /// Holds only a weak handle so tracking never keeps a connection open.
-fn track_route(conn: &Connection, routes: Routes) -> impl std::future::Future<Output = ()> {
-    let id = conn.remote_id().to_string();
+fn track_route(
+    conn: &Connection,
+    id: String,
+    routes: Routes,
+) -> impl std::future::Future<Output = ()> {
     let mut path_events = conn.path_events();
     let weak = conn.weak_handle();
     async move {
@@ -193,12 +233,15 @@ fn track_route(conn: &Connection, routes: Routes) -> impl std::future::Future<Ou
                     events::route_for_addr(path.remote_addr())
                 });
             drop(conn);
-            if let Ok(mut routes) = routes.lock() {
-                routes.insert(id.clone(), route);
+            if let Ok(mut book) = routes.lock() {
+                book.set_route(&id, route);
             }
             if path_events.next().await.is_none() {
                 break;
             }
+        }
+        if let Ok(mut book) = routes.lock() {
+            book.close(&id);
         }
     }
 }
@@ -406,7 +449,7 @@ impl PeerReporter {
                 .routes
                 .lock()
                 .ok()
-                .and_then(|routes| routes.get(&self.endpoint_id).copied()),
+                .and_then(|book| book.route.get(&self.endpoint_id).copied()),
         }
     }
 
@@ -499,11 +542,8 @@ async fn show_provide_progress_with_logging(
                         }
                     }
                     iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
-                        if let Some(endpoint_id) = peers.remove(&msg.connection_id) {
-                            if let Ok(mut routes) = routes.lock() {
-                                routes.remove(&endpoint_id);
-                            }
-                        }
+                        // The route's count is released by its track_route task, not here.
+                        peers.remove(&msg.connection_id);
                     }
                     iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                         let is_sizes_probe_request = is_sizes_probe_request(&msg.request.ranges);
@@ -807,8 +847,8 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, request_outcome, transfer_payload_complete};
-    use crate::events::PeerState;
+    use super::{is_sizes_probe_request, request_outcome, transfer_payload_complete, RouteBook};
+    use crate::events::{PeerState, Route};
 
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
@@ -874,5 +914,26 @@ mod tests {
         assert!(transfer_payload_complete(950, 1000));
         assert!(!transfer_payload_complete(100, 1000));
         assert!(transfer_payload_complete(0, 0));
+    }
+
+    #[test]
+    fn closing_one_of_two_connections_keeps_the_live_route() {
+        let mut book = RouteBook::default();
+        book.open("peer");
+        book.open("peer");
+        book.set_route("peer", Route::Direct);
+        book.close("peer");
+        assert_eq!(book.route.get("peer"), Some(&Route::Direct));
+        book.close("peer");
+        assert!(book.route.get("peer").is_none());
+    }
+
+    #[test]
+    fn a_late_route_insert_after_the_last_close_is_ignored() {
+        let mut book = RouteBook::default();
+        book.open("peer");
+        book.close("peer");
+        book.set_route("peer", Route::Relay);
+        assert!(book.route.is_empty());
     }
 }
