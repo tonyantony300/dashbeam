@@ -38,7 +38,7 @@ export const SelectionFileRow = memo(function SelectionFileRow({
 				{name}
 			</span>
 			<span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-				{size === undefined ? '…' : size === null ? '—' : formatFileSize(size)}
+				{size === undefined ? '…' : size === null ? '-' : formatFileSize(size)}
 			</span>
 			<Button
 				type="button"

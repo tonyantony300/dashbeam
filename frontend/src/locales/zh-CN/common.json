@@ -170,7 +170,7 @@
 		"receiveFromNearbyDescription": "{{sender}} (未验证) 想要发送给你 {{count}} 个文件 ({{size}})。",
 		"receiveFromNearbyDescriptionNoSize": "{{sender}} (未验证) 想要发送给你 {{count}} 个文件。",
 		"nearbyInvite": {
-			"unverifiedSender": "未验证 — 尚未与这台设备配对",
+			"unverifiedSender": "未验证 - 尚未与这台设备配对",
 			"fingerprintLabel": "验证码",
 			"fingerprintHint": "在接受之前，请检查此代码是否与 {{sender}} 在屏幕上看到的代码一致。",
 			"fingerprintUnavailable": "无法为此设备计算验证码，因此无法安全确认。请拒绝并让发送者再试一次。"
@@ -500,7 +500,7 @@
 		"installFailed": "安装失败",
 		"installFailedDesc": "无法安装更新",
 		"portableTitle": "便携版构建",
-		"portableDescription": "你正在运行的是便携版 ZIP 文件。无法自动更新——如需升级，请从 GitHub Releases 页面下载最新的便携版。"
+		"portableDescription": "你正在运行的是便携版 ZIP 文件。无法自动更新 - 如需升级，请从 GitHub Releases 页面下载最新的便携版。"
 	},
 	"android": {
 		"preparingFile": "正在准备文件..."

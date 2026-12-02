@@ -170,7 +170,7 @@
 		"receiveFromNearbyDescription": "{{sender}} (unverified) wants to send you {{count}} file(s) ({{size}}).",
 		"receiveFromNearbyDescriptionNoSize": "{{sender}} (unverified) wants to send you {{count}} file(s).",
 		"nearbyInvite": {
-			"unverifiedSender": "Unverified — not yet paired with this device",
+			"unverifiedSender": "Unverified - not yet paired with this device",
 			"fingerprintLabel": "Verification code",
 			"fingerprintHint": "Check that this code matches what {{sender}} sees on their screen before accepting.",
 			"fingerprintUnavailable": "Couldn't compute a verification code for this device, so it can't be confirmed safely. Decline and ask the sender to try again."
@@ -525,7 +525,7 @@
 		"installFailed": "Installation Failed",
 		"installFailedDesc": "Failed to install update",
 		"portableTitle": "Portable build",
-		"portableDescription": "You're running the portable ZIP. Auto-update isn't available — download the latest portable build from GitHub Releases when you want to upgrade.",
+		"portableDescription": "You're running the portable ZIP. Auto-update isn't available - download the latest portable build from GitHub Releases when you want to upgrade.",
 		"downloadingTitle": "Downloading version {{version}}",
 		"installingTitle": "Installing update…",
 		"readyTitle": "Version {{version}} is ready",

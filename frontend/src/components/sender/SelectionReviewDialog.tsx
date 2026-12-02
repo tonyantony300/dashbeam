@@ -298,7 +298,7 @@ function ReviewBody({
 														? formatFileSize(size)
 														: size === undefined
 															? '…'
-															: '—'}
+															: '-'}
 												</span>
 											</span>
 										</CollapsibleTrigger>

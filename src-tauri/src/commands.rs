@@ -1275,7 +1275,7 @@ pub async fn export_debug_bundle(
     let remaining = MAX_BUNDLE_BYTES.saturating_sub(out.len());
     match crate::logging::read_logs(&log_dir, remaining) {
         Ok(logs) if logs.is_empty() => {
-            out.push_str("(no logs captured — enable debug mode and restart)\n");
+            out.push_str("(no logs captured - enable debug mode and restart)\n");
         }
         Ok(logs) => out.push_str(&logs),
         Err(error) => out.push_str(&format!("(failed to read logs: {error})\n")),

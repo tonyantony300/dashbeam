@@ -170,7 +170,7 @@
 		"receiveFromNearbyDescription": "{{sender}} (non vérifié) souhaite vous envoyer {{count}} fichier(s) ({{size}}).",
 		"receiveFromNearbyDescriptionNoSize": "{{sender}} (non vérifié) souhaite vous envoyer {{count}} fichier(s).",
 		"nearbyInvite": {
-			"unverifiedSender": "Non vérifié — pas encore associé à cet appareil",
+			"unverifiedSender": "Non vérifié - pas encore associé à cet appareil",
 			"fingerprintLabel": "Code de vérification",
 			"fingerprintHint": "Vérifiez que ce code correspond bien à ce que {{sender}} voit sur son écran avant de l'accepter.",
 			"fingerprintUnavailable": "Impossible de générer un code de vérification pour cet appareil, il n'est donc pas possible de confirmer l'identité de l'expéditeur en toute sécurité. Refusez la demande et demandez à l'expéditeur de réessayer."
