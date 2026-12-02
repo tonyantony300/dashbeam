@@ -6,8 +6,8 @@ name: 'ios'
 # Repository secrets (see scripts/ios-ci-signing.sh for signing):
 #   IOS_DISTRIBUTION_CERTIFICATE           base64 Apple Distribution .p12
 #   IOS_DISTRIBUTION_CERTIFICATE_PASSWORD  its export password
-#   IOS_APP_PROFILE                        base64 App Store profile, com.dashbeam.desktop
-#   IOS_SHARE_EXTENSION_PROFILE            base64 App Store profile, com.dashbeam.desktop.ShareExtension
+#   IOS_APP_PROFILE                        base64 App Store profile, net.dashbeam.app
+#   IOS_SHARE_EXTENSION_PROFILE            base64 App Store profile, net.dashbeam.app.ShareExtension
 #   APP_STORE_CONNECT_API_KEY_ID           App Store Connect API key id
 #   APP_STORE_CONNECT_API_ISSUER_ID        its issuer id
 #   APP_STORE_CONNECT_API_KEY              contents of AuthKey_<id>.p8

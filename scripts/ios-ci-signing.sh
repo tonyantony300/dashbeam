@@ -23,7 +23,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 apple_dir="$root/src-tauri/gen/apple"
-app_id="$(node -p "require('$root/src-tauri/tauri.conf.json').identifier")"
+# iOS uses its own bundle id (tauri.ios.conf.json); com.dashbeam.desktop was
+# taken on the App Store side.
+app_id="$(node -p "require('$root/src-tauri/tauri.ios.conf.json').identifier || require('$root/src-tauri/tauri.conf.json').identifier")"
 extension_id="$app_id.ShareExtension"
 
 # --- certificate -> temporary keychain ---------------------------------------

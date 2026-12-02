@@ -2,7 +2,7 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["9H7RVQAP36.com.dashbeam.desktop"],
+        "appIDs": ["9H7RVQAP36.net.dashbeam.app", "9H7RVQAP36.com.dashbeam.desktop"],
         "components": [{ "/": "/receive", "comment": "Receive shared tickets" }]
       }
     ]
