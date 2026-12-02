@@ -133,6 +133,9 @@ jobs:
       # Homebrew's LLVM itself. CC stays unset so the iOS build uses Apple clang.
       - name: Install build tools
         run: |
+          # rust-toolchain.toml's `1.91` is a separate rustup toolchain from the
+          # action's `1.91.0`, so add the targets to the one cargo will use.
+          rustup target add aarch64-apple-ios wasm32-unknown-unknown
           brew install llvm xcodegen
           cargo install wasm-bindgen-cli --version 0.2.126 --locked
           gem install xcodeproj --no-document
