@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useNavigate } from 'react-router-dom'
 import { toastManager } from '@/components/ui/toast'
 import { HAS_CONTEXT_MENU_PLATFORM } from '@/hooks/use-context-menu-support'
 import { useIsWindowsPortable } from '@/hooks/use-windows-portable'
 import { useTranslation } from '@/i18n'
-import { listen } from '@/lib/platform-api'
+import { listen, listenForReceiveLinks } from '@/lib/platform-api'
 import {
 	IS_ANDROID,
 	IS_LINUX,
@@ -14,6 +14,7 @@ import {
 	IS_UPDATER_AVAILABLE,
 	IS_WEB,
 } from '@/lib/platform'
+import { ticketFromReceiveLink } from '@/lib/receive-link'
 import { relayFallbackToastDescriptionKey } from '@/lib/relay-fallback-toast'
 import { RELAY_FELL_BACK } from '@/lib/transfer-events'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
@@ -25,7 +26,10 @@ import { SupportPromptDialog } from '../common/SupportPromptDialog'
 import { FileCopyProgressDialog } from '../common/FileCopyProgressDialog'
 import { DeviceNodeSync } from '../pairing/DeviceNodeSync'
 import { NearbyInviteDialog } from '../pairing/NearbyInviteDialog'
-import { ReceiverProvider } from '../receiver/ReceiverProvider'
+import {
+	ReceiverProvider,
+	useReceiverContext,
+} from '../receiver/ReceiverProvider'
 import { IncomingRequestSheet } from '../sections/IncomingRequestSheet'
 import {
 	PairRequestSheet,
@@ -38,6 +42,26 @@ import { TitleBar } from '../TitleBar'
 /** Share-sheet intake for the whole app; inside SenderProvider so it can reach the sender. */
 function ShareIntake() {
 	useShareIntake()
+	return null
+}
+
+/** A receive link (deep link, or the page's own URL on load) fills the receive form. */
+function ReceiveLinkIntake() {
+	const { handleTicketChange } = useReceiverContext()
+	const navigate = useNavigate()
+
+	useEffect(() => {
+		const unlisten = listenForReceiveLinks((url) => {
+			const ticket = ticketFromReceiveLink(url)
+			if (!ticket) return
+			handleTicketChange(ticket)
+			navigate('/receive')
+		})
+		return () => {
+			void unlisten.then((stop) => stop())
+		}
+	}, [handleTicketChange, navigate])
+
 	return null
 }
 
@@ -82,6 +106,7 @@ export function RootLayout() {
 	return (
 		<ReceiverProvider>
 			<SenderProvider>
+				<ReceiveLinkIntake />
 				{/* Mounts the periodic check as well as the banner, so this gate decides
 				    whether the app checks for updates at all — Android included. */}
 				{IS_UPDATER_AVAILABLE && !isWindowsPortable && <AppUpdater />}
