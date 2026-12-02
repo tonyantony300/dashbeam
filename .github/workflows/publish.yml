@@ -520,7 +520,8 @@ jobs:
         id: setup-ndk
         with:
           ndk-version: r28b
-          local-cache: true
+          # Restored NDK snapshots kept losing clang (exit 127 at link time); download fresh.
+          local-cache: false
 
       - name: NDK and SDK env
         shell: bash
