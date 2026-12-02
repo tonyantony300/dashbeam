@@ -96,7 +96,7 @@ export function recordSend(
 				...input,
 				status: keepQueued ? 'queued' : input.status,
 				confirmedAt: previous?.confirmedAt,
-				id: previous?.id ?? String(ctx.now),
+				id: previous?.id ?? crypto.randomUUID(),
 				at: previous?.at ?? ctx.now,
 			},
 			...rest,

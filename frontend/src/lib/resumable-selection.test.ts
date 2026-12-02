@@ -226,6 +226,17 @@ test('the next due send needs an online device, present files and no pending que
 	assert.equal(nextDueSend(paused, ctx(true)), null)
 })
 
+test('two sends recorded in the same millisecond get different ids', () => {
+	const first = recordSend([], { ...base, paths: ['/a'] }, desktop)
+	const both = recordSend(
+		first,
+		{ ...base, endpointId: 'e2', paths: ['/a'] },
+		desktop
+	)
+	assert.equal(both.length, 2)
+	assert.notEqual(both[0].id, both[1].id)
+})
+
 test('records persisted before the outbox existed still load', () => {
 	const legacy = [
 		{
