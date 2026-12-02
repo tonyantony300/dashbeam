@@ -153,6 +153,7 @@ function RenameDeviceModal({
 	onClose: () => void
 	onSave: (name: string) => Promise<void>
 }) {
+	const formId = useId()
 	const { t } = useTranslation()
 	const [name, setName] = useState(initialName)
 	const [saving, setSaving] = useState(false)
@@ -163,7 +164,7 @@ function RenameDeviceModal({
 
 	const handleSave = async () => {
 		const trimmed = name.trim()
-		if (!trimmed) return
+		if (saving || !trimmed) return
 		setSaving(true)
 		try {
 			await onSave(trimmed)
@@ -191,6 +192,15 @@ function RenameDeviceModal({
 			}}
 		>
 			<AlertDialogContent>
+				<form
+					hidden
+					id={formId}
+					onSubmit={(event) => {
+						event.preventDefault()
+						void handleSave()
+					}}
+					onReset={onClose}
+				/>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
@@ -201,6 +211,7 @@ function RenameDeviceModal({
 					</Label>
 					<Input
 						id="device-display-name"
+						form={formId}
 						value={name}
 						maxLength={64}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
@@ -212,14 +223,10 @@ function RenameDeviceModal({
 					/>
 				</div>
 				<AlertDialogFooter>
-					<Button type="button" variant="outline" onClick={onClose}>
+					<Button type="reset" form={formId} variant="outline">
 						{t('common:cancel')}
 					</Button>
-					<Button
-						type="button"
-						disabled={saving || !name.trim()}
-						onClick={handleSave}
-					>
+					<Button type="submit" form={formId} disabled={saving || !name.trim()}>
 						{t('common:settings.devices.saveName')}
 					</Button>
 				</AlertDialogFooter>
