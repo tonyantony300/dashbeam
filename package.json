@@ -23,7 +23,7 @@
 		"sync-version": "node ./scripts/sync-version.js",
 		"validate-version": "node ./scripts/validate-version.js",
 		"test:lib": "node ./scripts/run-lib-tests.js",
-		"lint": "biome lint && node scripts/check-raw-colors.js && tsc --noEmit --skipLibCheck",
+		"lint": "biome lint && node scripts/check-raw-colors.js && node scripts/check-contrast.js && tsc --noEmit --skipLibCheck",
 		"lint:colors": "node scripts/check-raw-colors.js",
 		"check:contrast": "node scripts/check-contrast.js",
 		"lint:fix": "biome lint --fix",
