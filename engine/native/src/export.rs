@@ -44,8 +44,9 @@ pub fn find_conflicts(collection: &Collection, output_dir: &Path) -> anyhow::Res
 /// `Replace` only applies to the names in `shown` (the conflicts the user
 /// answered for); any other name that collides is kept under a free name.
 /// Every file is exported under a free name first. Originals are replaced only
-/// after all exports succeeded, so a failed export leaves them untouched. Those
-/// free-name copies are kept, since they may hold the only copy of the data.
+/// after all exports succeeded, so a failed export leaves them untouched. On
+/// failure the free-name copies are removed, unless a blob was moved out of the
+/// store: then a copy may hold the only copy of the data, so they are kept.
 /// Only regular files are replaced; a folder in the way is kept and the file renamed.
 ///
 /// `ExportMode::TryReference` moves each blob out of the store instead of
@@ -62,11 +63,15 @@ pub async fn export_to_directory(
     let mut conflicts = Vec::new();
     // (name, free-name copy, original) for every file to swap in at the end.
     let mut swaps: Vec<(String, PathBuf, PathBuf)> = Vec::new();
-
+    // Free-name copies written by this call, and whether a blob left the store.
+    let mut copies: Vec<PathBuf> = Vec::new();
+    let mut moved_any = false;
+    let filled: anyhow::Result<()> = async {
     for (name, hash) in collection.iter() {
         let desired_target = get_export_path(output_dir, name)?;
         let mut replace = None;
-        let target = if desired_target.exists() {
+        let renamed = desired_target.exists();
+        let target = if renamed {
             let resolved = resolve_conflict_path(&desired_target)?;
             if policy == ConflictPolicy::Replace
                 && desired_target.is_file()
@@ -84,6 +89,9 @@ pub async fn export_to_directory(
             desired_target
         };
 
+        if renamed {
+            copies.push(target.clone());
+        }
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(|e| {
                 anyhow::anyhow!("failed creating export parent {}: {}", parent.display(), e)
@@ -100,6 +108,7 @@ pub async fn export_to_directory(
                     false
                 }
             };
+        moved_any |= moved;
         if !moved {
             export_blob(db, *hash, &target, ExportMode::Copy)
                 .await
@@ -109,6 +118,18 @@ pub async fn export_to_directory(
         if let Some(original) = replace {
             swaps.push((name.clone(), target, original));
         }
+    }
+    Ok(())
+    }
+    .await;
+    if let Err(err) = filled {
+        // Once a blob has moved out of the store, a copy may be the only one left.
+        if !moved_any {
+            for copy in &copies {
+                let _ = std::fs::remove_file(copy);
+            }
+        }
+        return Err(err);
     }
 
     // Every export succeeded; now swap each copy over its original. Replaces in
@@ -292,5 +313,40 @@ mod tests {
     fn get_export_path_allows_normal() {
         let p = get_export_path(Path::new("/tmp/test"), "subdir/file.txt").unwrap();
         assert_eq!(p, PathBuf::from("/tmp/test/subdir/file.txt"));
+    }
+
+    #[tokio::test]
+    async fn a_failed_copy_export_removes_its_free_name_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = iroh_blobs::store::mem::MemStore::new();
+        let notes = db.add_slice(b"new notes").await.unwrap().hash;
+        let b = db.add_slice(b"new b").await.unwrap().hash;
+        std::fs::create_dir_all(dir.path().join("pkg")).unwrap();
+        std::fs::write(dir.path().join("pkg").join("notes.txt"), b"old notes").unwrap();
+        // A file where the folder `sub` must go makes that export fail.
+        std::fs::write(dir.path().join("pkg").join("sub"), b"not a folder").unwrap();
+        let collection: Collection = [("pkg/notes.txt", notes), ("pkg/sub/b.txt", b)]
+            .into_iter()
+            .collect();
+
+        let result = export_to_directory(
+            &db,
+            collection,
+            dir.path(),
+            ExportMode::Copy,
+            ConflictPolicy::Replace,
+            &["pkg/notes.txt".to_string()],
+        )
+        .await;
+
+        assert!(result.is_err());
+        assert!(
+            !dir.path().join("pkg").join("notes (1).txt").exists(),
+            "the copy made before the failure is removed"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("pkg").join("notes.txt")).unwrap(),
+            b"old notes"
+        );
     }
 }

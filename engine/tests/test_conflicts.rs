@@ -228,6 +228,12 @@ async fn replace_that_fails_partway_leaves_the_originals_intact() {
         "old notes",
         "an original must not be replaced when another export fails"
     );
+    // Same volume, so the blob was moved out of the store: its copy is the only one.
+    assert_eq!(
+        std::fs::read_to_string(recv_dir.join("pkg").join("notes (1).txt")).unwrap(),
+        "new notes",
+        "a copy that holds a moved blob must be kept"
+    );
     drop(share);
 }
 
