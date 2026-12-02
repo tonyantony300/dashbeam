@@ -547,7 +547,11 @@ async fn show_provide_progress_with_logging(
                         }
                     }
                     iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
-                        peers.remove(&msg.connection_id);
+                        if let Some(endpoint_id) = peers.remove(&msg.connection_id) {
+                            if let Ok(mut routes) = routes.lock() {
+                                routes.remove(&endpoint_id);
+                            }
+                        }
                     }
                     iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                         let is_sizes_probe_request = is_sizes_probe_request(&msg.request.ranges);
