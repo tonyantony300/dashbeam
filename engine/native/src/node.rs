@@ -544,6 +544,8 @@ impl ControlProtocol {
                 device_type,
                 os,
             } => {
+                let device_type = peer_label(device_type, protocol::identity::default_device_type);
+                let os = peer_label(os, String::new);
                 crate::pairing_util::emit_nearby_pair_request(
                     &self.ctx.app_handle,
                     &remote.to_string(),
@@ -633,8 +635,8 @@ impl ControlProtocol {
                 let request = PendingNearbyInvite {
                     display_name: protocol::normalize_display_name(&sender_name)
                         .unwrap_or_else(|_| short_remote(&remote_id)),
-                    device_type,
-                    os: os.clone(),
+                    device_type: peer_label(device_type, protocol::identity::default_device_type),
+                    os: peer_label(os, String::new),
                     added_via: AddedVia::Link,
                 };
                 {
@@ -2136,6 +2138,17 @@ pub(crate) fn short_remote(endpoint_id: &str) -> String {
     endpoint_id.chars().take(10).collect()
 }
 
+/// A peer-sent device type or OS label, capped at 32 chars. Empty or too long
+/// falls back, so a hostile peer cannot fill the pairing UI or the record.
+fn peer_label(value: String, fallback: impl FnOnce() -> String) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 32 {
+        fallback()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn load_allowed_from_store(paired_store: &PairedDeviceStore) -> anyhow::Result<HashSet<EndpointId>> {
     let mut allowed = HashSet::new();
     for device in paired_store.list()? {
@@ -2571,6 +2584,16 @@ mod tests {
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
         }
+    }
+
+    #[test]
+    fn peer_label_keeps_short_values_and_falls_back_otherwise() {
+        let fallback = || "desktop".to_string();
+        assert_eq!(peer_label(" laptop ".into(), fallback), "laptop");
+        assert_eq!(peer_label(String::new(), fallback), "desktop");
+        assert_eq!(peer_label("   ".into(), fallback), "desktop");
+        assert_eq!(peer_label("x".repeat(32), fallback), "x".repeat(32));
+        assert_eq!(peer_label("x".repeat(33), fallback), "desktop");
     }
 
     #[test]
