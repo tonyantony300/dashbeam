@@ -6,6 +6,7 @@ import {
 	applyPresencePatch,
 	usePairedDeviceEvents,
 } from '@/hooks/usePairedDeviceEvents'
+import { canOfferInvite } from '@/lib/invite-routing'
 import { incrementPairedSendCount } from '@/lib/paired-send-counts'
 import {
 	inviteNearbyDevice,
@@ -493,14 +494,7 @@ export function useSender(): UseSenderReturn {
 			})
 			return false
 		}
-		if (pairedInviteStatus[endpointId] === 'sending') return false
-		const anotherInviteInFlight = Object.entries(pairedInviteStatus).some(
-			([id, status]) =>
-				id !== endpointId && (status === 'sending' || status === 'sent')
-		)
-		if (anotherInviteInFlight || pairedInviteStatus[endpointId] === 'sent') {
-			return false
-		}
+		if (!canOfferInvite(pairedInviteStatus, endpointId)) return false
 		if (invite.unreachable) {
 			toastManager.add({
 				title: t('common:sender.pairedDevices.inviteFailed'),

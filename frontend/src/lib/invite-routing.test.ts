@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+	canOfferInvite,
 	decideInvite,
 	isKnownPairedEndpoint,
 	parseInvitePayload,
@@ -8,6 +9,20 @@ import {
 	parseJsonObject,
 } from './invite-routing.js'
 import type { PairedDevice } from './pairing-api.js'
+
+describe('canOfferInvite', () => {
+	it('lets a second recipient be offered while the first is sent', () => {
+		assert.equal(canOfferInvite({ a: 'sent' }, 'b'), true)
+		assert.equal(canOfferInvite({ a: 'sending' }, 'b'), true)
+	})
+
+	it('blocks only the same device while its own invite is sending or sent', () => {
+		assert.equal(canOfferInvite({ a: 'sending' }, 'a'), false)
+		assert.equal(canOfferInvite({ a: 'sent' }, 'a'), false)
+		assert.equal(canOfferInvite({ a: 'failed' }, 'a'), true)
+		assert.equal(canOfferInvite({}, 'a'), true)
+	})
+})
 
 const device = (
 	endpoint_id: string,

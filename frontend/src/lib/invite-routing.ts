@@ -22,6 +22,19 @@ export function isKnownPairedEndpoint(
 	return devices.some((device) => device.endpoint_id.toLowerCase() === id)
 }
 
+/**
+ * A share can be offered to `endpointId` unless that device's own invite is
+ * sending or sent. Other devices' invites never block it: one share goes to
+ * several recipients.
+ */
+export function canOfferInvite(
+	statuses: Partial<Record<string, string>>,
+	endpointId: string
+): boolean {
+	const status = statuses[endpointId]
+	return status !== 'sending' && status !== 'sent'
+}
+
 /** JSON text of an object, or `null`. Event payloads arrive as text. */
 export function parseJsonObject(raw: unknown): Record<string, unknown> | null {
 	try {
