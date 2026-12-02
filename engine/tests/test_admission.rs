@@ -87,7 +87,10 @@ async fn a_peer_with_a_live_link_token_gets_through() {
     let (host, link) = host_with_open_link().await;
     let stranger = spawn_node("stranger").await;
 
-    assert!(stranger.accept_invite_link(&link).await.expect("redeem link"));
+    assert!(stranger
+        .accept_invite_link(&link)
+        .await
+        .expect("redeem link"));
     wait_until("host to see the link request", DEADLINE, || {
         host.events.has_event("nearby-pair-request-received")
     })
