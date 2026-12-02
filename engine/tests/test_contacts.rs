@@ -76,10 +76,16 @@ async fn an_invite_link_pairs_both_sides_once_the_host_accepts() {
     assert_eq!(record(&bob, &alice_id).unwrap().added_via, AddedVia::Link);
     assert_eq!(record(&bob, &alice_id).unwrap().display_name, "alice");
 
-    // One-time: a third device can't reuse it.
+    // One-time: a third device can't reuse it, and is told so.
     let carol = spawn_node("carol").await;
-    let _ = carol.accept_invite_link(&link).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let err = carol
+        .accept_invite_link(&link)
+        .await
+        .expect_err("a spent link is refused");
+    assert_eq!(
+        err.to_string(),
+        "This invite link has expired or was already used"
+    );
     let requests = alice
         .events
         .events_with_name("nearby-pair-request-received");

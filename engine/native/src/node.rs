@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use iroh::endpoint::{
-    presets, AfterHandshakeOutcome, Connection, Endpoint, EndpointHooks, RelayMode, Side,
+    presets, AfterHandshakeOutcome, Connection, ConnectionError, Endpoint, EndpointHooks, RelayMode, Side,
 };
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::address_lookup::pkarr::{PkarrPublisher, PkarrResolver};
@@ -62,6 +62,8 @@ impl AccessState {
 /// Grace period for an unpaired peer's direct path to appear — the handshake
 /// can complete over the relay before hole punching validates a direct path.
 const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
+/// Close code the host uses when an invite link is unknown, expired or spent.
+const LINK_REJECTED: u32 = 401;
 
 /// Waits up to [`UNPAIRED_DIRECT_PATH_DEADLINE`] for `conn` to have a direct
 /// (non-relay) path. Not a LAN check — a successful hole punch counts too —
@@ -301,7 +303,7 @@ impl ControlProtocol {
                     }
                     invite_received |= matches!(other, ControlMessage::Invite { .. });
                     if self
-                        .handle_paired_control_message(&remote, &keying, other, peer_is_paired)
+                        .handle_paired_control_message(&remote, &keying, other, peer_is_paired, &conn)
                         .await
                     {
                         break;
@@ -498,7 +500,7 @@ impl ControlProtocol {
             }
 
             let unpaired_now = self
-                .handle_paired_control_message(&remote, &keying, msg, peer_is_paired)
+                .handle_paired_control_message(&remote, &keying, msg, peer_is_paired, &conn)
                 .await;
             if unpaired_now {
                 // Close so the sender's delivery wait resolves promptly.
@@ -517,13 +519,15 @@ impl ControlProtocol {
         Ok(())
     }
 
-    /// Returns true when the peer unpaired us and the session should close.
+    /// Returns true when the session should close: the peer unpaired us, or
+    /// its invite link was refused (the connection is already closed then).
     async fn handle_paired_control_message(
         &self,
         remote: &EndpointId,
         keying: &[u8],
         msg: ControlMessage,
         peer_is_paired: bool,
+        conn: &Connection,
     ) -> bool {
         match msg {
             ControlMessage::Invite {
@@ -636,8 +640,10 @@ impl ControlProtocol {
                 {
                     let mut access = self.ctx.access.write().await;
                     if !access.redeem_invite_link(&token, std::time::Instant::now()) {
-                        tracing::debug!("ignoring link pair request from {remote}: bad or used token");
-                        return false;
+                        // Tell the redeemer, so its accept doesn't wait for an answer that never comes.
+                        tracing::debug!("refusing link pair request from {remote}: bad or used token");
+                        conn.close(LINK_REJECTED.into(), b"invite link expired");
+                        return true;
                     }
                     access.link_requests.insert(
                         remote_id.clone(),
@@ -1412,6 +1418,14 @@ impl NodeService {
             .await
             .context("write LinkPairRequest message")?;
         drop(send);
+        // A refused link is closed by the host straight away; a pending or accepted one stays open.
+        if let Ok(ConnectionError::ApplicationClosed(close)) =
+            tokio::time::timeout(Duration::from_secs(5), conn.closed()).await
+        {
+            if close.error_code == LINK_REJECTED.into() {
+                anyhow::bail!("This invite link has expired or was already used");
+            }
+        }
         tokio::spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(15), conn.closed()).await;
         });
