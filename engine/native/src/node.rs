@@ -1414,7 +1414,7 @@ impl NodeService {
         drop(send);
         // A refused link is closed by the host straight away; a pending or accepted one stays open.
         if let Ok(ConnectionError::ApplicationClosed(close)) =
-            tokio::time::timeout(Duration::from_secs(5), conn.closed()).await
+            tokio::time::timeout(Duration::from_millis(1500), conn.closed()).await
         {
             if close.error_code == LINK_REJECTED.into() {
                 anyhow::bail!("This invite link has expired or was already used");
