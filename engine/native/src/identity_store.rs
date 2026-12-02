@@ -55,11 +55,15 @@ pub fn load_or_create_secret(data_dir: &Path) -> Result<SecretLoadOutcome> {
     let keychain_secret = read_keychain_secret()?;
 
     match (file_secret, keychain_secret) {
-        (Some(file), Some(keychain)) if secrets_equal(&file, &keychain) => Ok(SecretLoadOutcome {
-            secret: file,
-            source: SecretSource::IdentityFile,
-        }),
+        (Some(file), Some(keychain)) if secrets_equal(&file, &keychain) => {
+
+            Ok(SecretLoadOutcome {
+                secret: file,
+                source: SecretSource::IdentityFile,
+            })
+        }
         (Some(file), Some(_keychain)) => {
+
             sync_keychain_best_effort(&file);
             Ok(SecretLoadOutcome {
                 secret: file,
@@ -107,7 +111,10 @@ fn read_identity_file(path: &Path) -> Result<Option<SecretKey>> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     match parse_secret_bytes(&bytes) {
         Ok(secret) => Ok(Some(secret)),
-        Err(_err) => Ok(None),
+        Err(_err) => {
+
+            Ok(None)
+        }
     }
 }
 
@@ -140,19 +147,24 @@ fn read_keychain_secret() -> Result<Option<SecretKey>> {
     };
     match parse_secret_hex(&hex) {
         Ok(secret) => Ok(Some(secret)),
-        Err(_err) => Ok(None),
+        Err(_err) => {
+
+            Ok(None)
+        }
     }
 }
 
 fn sync_keychain_best_effort(secret: &SecretKey) {
     let hex = HEXLOWER.encode(&secret.to_bytes());
     match secret_store::save_secret_hex(&hex) {
-        Ok(()) => match secret_store::load_secret_hex() {
-            Ok(Some(stored)) if stored == hex => {}
-            Ok(Some(_)) => {}
-            Ok(None) => {}
-            Err(_err) => {}
-        },
+        Ok(()) => {
+            match secret_store::load_secret_hex() {
+                Ok(Some(stored)) if stored == hex => {}
+                Ok(Some(_)) => {},
+                Ok(None) => {},
+                Err(_err) => {}
+            }
+        }
         Err(_err) => {}
     }
 }
@@ -196,7 +208,9 @@ mod tests {
         let secret = SecretKey::generate();
         let path = identity_key_path(dir.path());
         write_identity_file(&path, &secret).expect("write");
-        let loaded = read_identity_file(&path).expect("read").expect("some");
+        let loaded = read_identity_file(&path)
+            .expect("read")
+            .expect("some");
         assert!(secrets_equal(&secret, &loaded));
     }
 
@@ -238,9 +252,7 @@ mod tests {
         secret_store::save_secret_hex(&hex).expect("write keychain");
         let roundtrip = secret_store::load_secret_hex().expect("read keychain");
         if roundtrip.as_deref() != Some(hex.as_str()) {
-            eprintln!(
-                "skipping keychain_migrates_when_file_missing: OS keychain roundtrip unavailable"
-            );
+            eprintln!("skipping keychain_migrates_when_file_missing: OS keychain roundtrip unavailable");
             let _ = secret_store::delete_secret();
             return;
         }

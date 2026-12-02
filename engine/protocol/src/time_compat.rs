@@ -32,7 +32,10 @@ where
 /// Real deadline in the browser: `n0_future`'s timer wraps `setTimeout` in a
 /// `SendWrapper`, so it stays `Send` for iroh protocol handlers.
 #[cfg(target_arch = "wasm32")]
-pub async fn timeout<F, T>(duration: Duration, future: F) -> Result<T, n0_future::time::Elapsed>
+pub async fn timeout<F, T>(
+    duration: Duration,
+    future: F,
+) -> Result<T, n0_future::time::Elapsed>
 where
     F: std::future::Future<Output = T>,
 {

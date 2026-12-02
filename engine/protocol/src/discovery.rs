@@ -65,7 +65,9 @@ pub fn parse_pkarr_relay_url(url: &str) -> Result<url::Url, String> {
     match parsed.scheme() {
         "https" => Ok(parsed),
         "http" if is_loopback_discovery_host(host) => Ok(parsed),
-        "http" => Err("Plain HTTP discovery URLs are only allowed for loopback hosts".to_string()),
+        "http" => {
+            Err("Plain HTTP discovery URLs are only allowed for loopback hosts".to_string())
+        }
         _ => Err("Discovery (pkarr) URL scheme must be https or loopback http".to_string()),
     }
 }
@@ -99,7 +101,9 @@ pub fn parse_dns_origin(origin: Option<&str>) -> Result<Option<String>, String> 
         return Err("DNS origin must not contain whitespace or control characters".to_string());
     }
     if raw.contains("://") || raw.contains('/') || raw.contains('@') || raw.contains(':') {
-        return Err("DNS origin must be a hostname (e.g. example.com), not a URL".to_string());
+        return Err(
+            "DNS origin must be a hostname (e.g. example.com), not a URL".to_string(),
+        );
     }
 
     let without_dot = raw.trim_end_matches('.');
@@ -112,24 +116,26 @@ pub fn parse_dns_origin(origin: Option<&str>) -> Result<Option<String>, String> 
         return Err("DNS origin must be a hostname (e.g. example.com)".to_string());
     }
 
-    if !without_dot.split('.').all(is_valid_dns_origin_label) {
+    if !without_dot
+        .split('.')
+        .all(is_valid_dns_origin_label)
+    {
         return Err("DNS origin contains an invalid hostname label".to_string());
     }
 
     Ok(Some(without_dot.to_ascii_lowercase()))
 }
 
-pub fn build_discovery_mode(
-    arg: Option<DiscoveryConfigArg>,
-) -> Result<DiscoveryModeOption, String> {
+pub fn build_discovery_mode(arg: Option<DiscoveryConfigArg>) -> Result<DiscoveryModeOption, String> {
     match arg {
         None => Ok(DiscoveryModeOption::Default),
         Some(arg) => match arg.mode.as_str() {
             "default" => Ok(DiscoveryModeOption::Default),
             "custom" => {
-                let url = arg.pkarr_relay_url.as_deref().ok_or_else(|| {
-                    "A pkarr relay URL is required for custom discovery".to_string()
-                })?;
+                let url = arg
+                    .pkarr_relay_url
+                    .as_deref()
+                    .ok_or_else(|| "A pkarr relay URL is required for custom discovery".to_string())?;
                 let pkarr_relay_url = parse_pkarr_relay_url(url)?;
                 let dns_origin = parse_dns_origin(arg.dns_origin.as_deref())?;
                 Ok(DiscoveryModeOption::Custom {
@@ -155,7 +161,9 @@ pub struct VerifyDiscoveryResponse {
 ///
 /// Does not validate NS delegation / port 53 (`dns_origin`).
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn verify_discovery(arg: DiscoveryConfigArg) -> Result<VerifyDiscoveryResponse, String> {
+pub async fn verify_discovery(
+    arg: DiscoveryConfigArg,
+) -> Result<VerifyDiscoveryResponse, String> {
     verify_discovery_within(arg, DISCOVERY_PROBE_TIMEOUT).await
 }
 
@@ -364,13 +372,7 @@ mod tests {
             let seen = requests.clone();
             tokio::spawn(async move {
                 while let Ok((socket, _)) = listener.accept().await {
-                    tokio::spawn(handle(
-                        socket,
-                        put_status,
-                        delay,
-                        seen.clone(),
-                        store.clone(),
-                    ));
+                    tokio::spawn(handle(socket, put_status, delay, seen.clone(), store.clone()));
                 }
             });
             (url, requests)
@@ -458,11 +460,7 @@ mod tests {
             .expect("a working pkarr server should verify");
 
         let requests = requests.lock().unwrap().clone();
-        assert_eq!(
-            requests.len(),
-            2,
-            "expected one PUT and one GET: {requests:?}"
-        );
+        assert_eq!(requests.len(), 2, "expected one PUT and one GET: {requests:?}");
         assert_eq!(requests[0].0, "PUT");
         assert_eq!(requests[1].0, "GET");
         assert!(requests[0].1.starts_with("/pkarr/"));
