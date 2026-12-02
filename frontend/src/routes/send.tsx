@@ -169,8 +169,7 @@ export function SendPage() {
 	})
 	const unfinished = unfinishedSends.find((s) => s.status !== 'queued')
 
-	// Invite every recipient once the share has a ticket. All calls start in the same
-	// tick so the hook's one-invite-at-a-time guard (stale closure) lets each through.
+	// Invite every recipient once the share has a ticket.
 	useEffect(() => {
 		if (!ticket || !recipients) return
 		if (invitedFor.current !== ticket) {
