@@ -198,6 +198,10 @@ export function SendPage() {
 		useSenderStore.getState().forgetInvites(ids)
 		const current = useSenderStore.getState().recipients
 		if (add && current) {
+			// A recipient that already answered in this share (e.g. failed) is sent to again.
+			const results = { ...useSenderStore.getState().results }
+			for (const id of ids) delete results[id]
+			setResults(results)
 			setRecipients([...new Set([...current, ...ids])])
 		} else {
 			setResults({})
