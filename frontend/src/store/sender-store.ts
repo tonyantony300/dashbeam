@@ -20,6 +20,10 @@ export interface SenderStore {
 	transferProgress: TransferProgress | null
 	/** Each recipient's own progress and outcome, keyed by endpoint id. */
 	peerProgress: Record<string, PeerProgress>
+	/** Who the current send goes to; null = not sending to recipients. Kept here so leaving Send does not lose it. */
+	recipients: string[] | null
+	/** Per recipient: whether its invite was delivered. */
+	results: Record<string, boolean>
 
 	// UI flags
 	isLoading: boolean
@@ -43,6 +47,8 @@ export interface SenderStore {
 	setTransferProgress: (progress: TransferProgress | null) => void
 	setPeerProgress: (progress: PeerProgress) => void
 	clearPeerProgress: () => void
+	setRecipients: (recipients: string[] | null) => void
+	setResults: (results: Record<string, boolean>) => void
 	setIsLoading: (loading: boolean) => void
 	setCopySuccess: (success: boolean) => void
 	setIsBroadcastMode: (enabled: boolean) => void
@@ -71,6 +77,8 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	transferMetadata: null,
 	transferProgress: null,
 	peerProgress: {},
+	recipients: null,
+	results: {},
 	isLoading: false,
 	copySuccess: false,
 	isBroadcastMode: false,
@@ -139,6 +147,8 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 			}
 		}),
 	clearPeerProgress: () => set({ peerProgress: {} }),
+	setRecipients: (recipients) => set({ recipients }),
+	setResults: (results) => set({ results }),
 	setIsLoading: (isLoading) => set({ isLoading }),
 	setCopySuccess: (copySuccess) => set({ copySuccess }),
 	setIsBroadcastMode: (isBroadcastMode) => set({ isBroadcastMode }),

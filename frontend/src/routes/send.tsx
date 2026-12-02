@@ -132,9 +132,11 @@ export function SendPage() {
 	const [picked, setPicked] = useState<string[]>(() =>
 		sendTo && selectedPaths.length ? [sendTo] : []
 	)
-	/** Who the current send goes to; null = not sending to recipients. */
-	const [recipients, setRecipients] = useState<string[] | null>(null)
-	const [results, setResults] = useState<Record<string, boolean>>({})
+	// In the store, not local state: leaving Send mid-transfer must not lose them.
+	const recipients = useSenderStore((s) => s.recipients)
+	const results = useSenderStore((s) => s.results)
+	const setRecipients = useSenderStore((s) => s.setRecipients)
+	const setResults = useSenderStore((s) => s.setResults)
 	const [linkOpen, setLinkOpen] = useState(false)
 	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
 	const [offline, setOffline] = useState<{ id: string; name: string } | null>(
@@ -143,8 +145,6 @@ export function SendPage() {
 	const invitedFor = useRef<string | null>(null)
 	/** Recipients already invited on the current ticket. */
 	const invitedIds = useRef(new Set<string>())
-	const recipientsRef = useRef<string[] | null>(null)
-	recipientsRef.current = recipients
 	const firewallHintDismissed = useAppSettingStore(
 		(s) => s.firewallHintDismissed
 	)
@@ -179,14 +179,24 @@ export function SendPage() {
 		}
 		const paired = usePairingDataStore.getState().devices
 		for (const id of recipients) {
-			if (invitedIds.current.has(id)) continue
+			// A remount loses invitedIds, so a recipient already answered in the store is skipped too.
+			if (invitedIds.current.has(id) || id in useSenderStore.getState().results)
+				continue
 			invitedIds.current.add(id)
 			const invite = paired.some((d) => d.endpoint_id === id)
 				? onInvitePairedDevice(id)
 				: onInviteNearbyDevice(id)
-			invite.then((ok) => setResults((r) => ({ ...r, [id]: ok })))
+			invite.then((ok) =>
+				setResults({ ...useSenderStore.getState().results, [id]: ok })
+			)
 		}
-	}, [ticket, recipients, onInvitePairedDevice, onInviteNearbyDevice])
+	}, [
+		ticket,
+		recipients,
+		onInvitePairedDevice,
+		onInviteNearbyDevice,
+		setResults,
+	])
 
 	/** Offline devices go to the waiting list and are sent to once they are online. */
 	const queue = (ids: string[]) => {
@@ -220,8 +230,9 @@ export function SendPage() {
 			return
 		}
 		for (const id of ids) invitedIds.current.delete(id)
-		if (add && recipientsRef.current) {
-			setRecipients((prev) => [...new Set([...(prev ?? []), ...ids])])
+		const current = useSenderStore.getState().recipients
+		if (add && current) {
+			setRecipients([...new Set([...current, ...ids])])
 		} else {
 			setResults({})
 			useSenderStore.getState().clearPeerProgress()
@@ -248,6 +259,19 @@ export function SendPage() {
 		)
 		return () => clearTimeout(timer)
 	}, [undo])
+
+	// Leaving Send during the undo countdown sends now instead of cancelling.
+	const sendRef = useRef(send)
+	sendRef.current = send
+	const undoRef = useRef(undo)
+	undoRef.current = undo
+	useEffect(
+		() => () => {
+			const pending = undoRef.current
+			if (pending) void sendRef.current([pending.id], true)
+		},
+		[]
+	)
 
 	const tapRecipient = (id: string) => {
 		if (selecting)
