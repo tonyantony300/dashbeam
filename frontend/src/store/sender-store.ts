@@ -201,6 +201,10 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 			transferMetadata: null,
 			transferProgress: null,
 			peerProgress: {},
+			// Only teardown reaches here; a finished transfer keeps them for the Sent screen.
+			recipients: null,
+			results: {},
+			invites: {},
 			isLoading: false,
 			isBroadcastMode: false,
 			activeConnectionCount: 0,

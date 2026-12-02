@@ -312,3 +312,29 @@ test('stopping after offering to two devices records one paused send each', asyn
 		['a', 'b']
 	)
 })
+
+test('a finished share keeps its recipients until Done clears them', async () => {
+	const h = harness()
+	useSenderStore.setState({
+		...sharing,
+		recipients: ['dev-1'],
+		results: { 'dev-1': true },
+		invites: { 'dev-1': 'ticket' },
+	})
+	h.transfer.onTransferStarted()
+	const done = h.transfer.onTransferCompleted({ durationMs: 1 })
+	h.fire(10)
+	await done
+
+	const finished = useSenderStore.getState()
+	assert.equal(finished.viewState, 'SUCCESS')
+	assert.deepEqual(finished.recipients, ['dev-1'])
+
+	await h.transfer.stopSharing()
+
+	const state = useSenderStore.getState()
+	assert.equal(state.viewState, 'IDLE')
+	assert.equal(state.recipients, null)
+	assert.deepEqual(state.results, {})
+	assert.deepEqual(state.invites, {})
+})
