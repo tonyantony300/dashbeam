@@ -1,7 +1,10 @@
+import { useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
+import { toastManager } from '@/components/ui/toast'
 import { HAS_CONTEXT_MENU_PLATFORM } from '@/hooks/use-context-menu-support'
 import { useIsWindowsPortable } from '@/hooks/use-windows-portable'
 import { useTranslation } from '@/i18n'
+import { listen } from '@/lib/platform-api'
 import {
 	IS_ANDROID,
 	IS_LINUX,
@@ -11,6 +14,8 @@ import {
 	IS_UPDATER_AVAILABLE,
 	IS_WEB,
 } from '@/lib/platform'
+import { relayFallbackToastDescriptionKey } from '@/lib/relay-fallback-toast'
+import { RELAY_FELL_BACK } from '@/lib/transfer-events'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
 import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
 import { useShareIntake } from '../../hooks/useShareIntake'
@@ -56,6 +61,23 @@ export function RootLayout() {
 	const { data: isWindowsPortable = false } = useIsWindowsPortable()
 	useTrayLabels()
 	useAutostartFirstRun()
+
+	// Surface the custom->public relay fallback at transfer time so a user who
+	// chose "custom for privacy" is not silently put on public relays.
+	useEffect(() => {
+		const unlisten = listen<string>(RELAY_FELL_BACK, (event) => {
+			const descriptionKey = relayFallbackToastDescriptionKey(event.payload)
+			if (!descriptionKey) return
+			toastManager.add({
+				title: t('footer.relay.fellBackToastTitle'),
+				description: t(descriptionKey),
+				type: 'warning',
+			})
+		})
+		return () => {
+			void unlisten.then((stop) => stop())
+		}
+	}, [t])
 
 	return (
 		<ReceiverProvider>
