@@ -480,6 +480,8 @@ impl PairedConnectionManager {
                     file_count,
                     total_size,
                     sender_name,
+                    kind,
+                    text_preview,
                 } => {
 
                     emit_paired_invite_received(
@@ -489,6 +491,8 @@ impl PairedConnectionManager {
                         file_count,
                         total_size,
                         &sender_name,
+                        kind.as_deref(),
+                        text_preview.as_deref(),
                     );
                 }
                 ControlMessage::InviteResponse { response, .. } => {

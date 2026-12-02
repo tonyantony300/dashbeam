@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronUp, Download } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, MessageSquare } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { getPreviewFileIcon } from '../../lib/fileIcons'
+import { KIND_TEXT } from '../../lib/text-item'
 import { formatFileSize } from '../../lib/utils'
 import type { TicketInputProps } from '../../types/receiver'
 import type { TicketPreviewMetadata } from '../../types/transfer'
@@ -38,8 +39,11 @@ function TicketPreviewCard({
 		: getThumbnailSrc(previewMetadata.thumbnail)
 	const previewItems = previewMetadata.items ?? []
 	const canExpandPreviewList = previewItems.length > 1
-	const previewDisplayName =
-		canExpandPreviewList && isPreviewListExpanded
+	// A text message previews as what it says, not as its `.txt` file.
+	const isMessage = previewMetadata.kind === KIND_TEXT
+	const previewDisplayName = isMessage
+		? t('common:receiver.message.label')
+		: canExpandPreviewList && isPreviewListExpanded
 			? t('common:receiver.multipleFilesFound')
 			: previewMetadata.itemCount > 1
 				? t('common:receiver.previewMultipleItems', {
@@ -78,9 +82,18 @@ function TicketPreviewCard({
 				</div>
 				<div className="min-w-0 flex-1">
 					<p className="text-sm font-medium truncate">{previewDisplayName}</p>
-					<p className="text-xs text-muted-foreground">
-						{formatFileSize(previewMetadata.size)}
-					</p>
+					{isMessage && previewMetadata.textPreview ? (
+						<p
+							dir="auto"
+							className="wrap-anywhere line-clamp-2 text-muted-foreground text-xs"
+						>
+							{previewMetadata.textPreview}
+						</p>
+					) : (
+						<p className="text-xs text-muted-foreground">
+							{formatFileSize(previewMetadata.size)}
+						</p>
+					)}
 				</div>
 				{canExpandPreviewList ? (
 					<Button
@@ -207,7 +220,16 @@ export function TicketInput({
 				disabled={!ticket.trim() || isReceiving}
 				className="w-full"
 			>
-				{t('common:receiver.download')} <Download className="h-8 w-8" />
+				{previewMetadata?.kind === KIND_TEXT ? (
+					<>
+						{t('common:receiver.message.openMessage')}{' '}
+						<MessageSquare className="h-8 w-8" />
+					</>
+				) : (
+					<>
+						{t('common:receiver.download')} <Download className="h-8 w-8" />
+					</>
+				)}
 			</Button>
 		</div>
 	)

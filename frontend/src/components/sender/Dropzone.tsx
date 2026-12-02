@@ -16,6 +16,8 @@ export function Dropzone({
 	onToggleFullPath,
 	onAddFiles,
 	onAddFolders,
+	onAddText,
+	onEditText,
 	onRemoveSelectedPaths,
 	onClearSelection,
 	onRestoreSelectedPaths,
@@ -210,6 +212,8 @@ export function Dropzone({
 								disabled={isLoading}
 								onAddFiles={onAddFiles}
 								onAddFolders={onAddFolders}
+								onAddText={onAddText}
+								onEditText={onEditText}
 								onRemove={removeWithUndo}
 								onClear={clearSelection}
 								undo={undo}

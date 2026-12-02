@@ -18,7 +18,10 @@ export function webSendEntryType(paths: string[]): WebSendEntryType {
 	return 'file'
 }
 
-export async function collectWebSendPayload(paths: string[]): Promise<{
+export async function collectWebSendPayload(
+	paths: string[],
+	messageText?: string
+): Promise<{
 	names: string[]
 	bytesList: Uint8Array[]
 	entryType: WebSendEntryType
@@ -62,6 +65,6 @@ export async function collectWebSendPayload(paths: string[]): Promise<{
 		names,
 		bytesList,
 		entryType: webSendEntryType(paths),
-		metadataJson: buildWebSendMetadataForPaths(paths),
+		metadataJson: buildWebSendMetadataForPaths(paths, messageText),
 	}
 }

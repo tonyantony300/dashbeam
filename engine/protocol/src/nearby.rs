@@ -117,6 +117,8 @@ mod tests {
             file_count: 1,
             total_size: 10,
             sender_name: "s".to_string(),
+            kind: None,
+            text_preview: None,
         }));
         assert!(unpaired_message_allowed(&ControlMessage::InviteResponse {
             session_id: String::new(),

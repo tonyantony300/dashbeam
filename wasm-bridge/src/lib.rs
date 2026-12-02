@@ -319,9 +319,7 @@ pub async fn fetch_ticket_metadata(
     let options = ReceiveOptions {
         output_dir: None,
         relay_mode,
-        discovery_mode: Default::default(),
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        ..Default::default()
     };
 
     let metadata = fetch_metadata(ticket, options).await.map_err(js_err)?;
@@ -338,9 +336,7 @@ pub async fn receive_file(
     let options = ReceiveOptions {
         output_dir: None,
         relay_mode,
-        discovery_mode: Default::default(),
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        ..Default::default()
     };
 
     let WasmReceiveResult { files } =

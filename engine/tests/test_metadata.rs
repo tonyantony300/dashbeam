@@ -18,6 +18,8 @@ async fn e2e_metadata_preview() {
         thumbnail: Some("data:image/png;base64,dGVzdA==".into()),
         mime_type: Some("text/plain".into()),
         items: None,
+        kind: None,
+        text_preview: None,
     };
 
     let share = start_share(source, SendOptions::default(), None, Some(metadata.clone()))
@@ -55,6 +57,8 @@ async fn e2e_metadata_multi_item() {
         thumbnail: None,
         mime_type: None,
         items: None,
+        kind: None,
+        text_preview: None,
     };
 
     let share = start_share_items(

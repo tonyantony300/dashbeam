@@ -14,7 +14,9 @@ import {
 	wasmVerifyRelays,
 } from './wasm-bridge-client'
 import { dispatchWebEvent, subscribeWebEvent } from './web-event-bus'
+import { decodeMessage, textItemFileName } from './text-item'
 import {
+	clearWebFile,
 	getWebFile,
 	isWebDirectory,
 	listWebFileEntriesUnderPath,
@@ -93,7 +95,11 @@ async function invokeWebTransfer<T>(
 				throw new Error('No file selected')
 			}
 
-			const payload = await collectWebSendPayload(paths)
+			const messagePreview = args?.messagePreview
+			const payload = await collectWebSendPayload(
+				paths,
+				typeof messagePreview === 'string' ? messagePreview : undefined
+			)
 			const ticket = await wasmSendItems(
 				payload.names,
 				payload.bytesList,
@@ -122,6 +128,16 @@ async function invokeWebTransfer<T>(
 				name,
 				bytes: bytesList[index]!,
 			}))
+
+			// A flagged message is shown, not saved — unless it isn't one after all.
+			const message = args?.asMessage ? decodeMessage(files) : null
+			if (message !== null) {
+				dispatchWebEvent(
+					'receive-completed',
+					JSON.stringify({ kind: 'message', text: message })
+				)
+				return 'Received a message' as T
+			}
 
 			const writeResult = await writeReceivedCollection(files)
 
@@ -226,6 +242,24 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		// Web sizes are read from memory, so there is no walk to stop.
 		case 'cancel_file_size':
 			return undefined as T
+		case 'create_text_item': {
+			const text = String(args?.text ?? '')
+			// The key doubles as the name the receiver sees, so keep it clean
+			// and only number it when it would collide.
+			const base = textItemFileName(text)
+			let name = base
+			for (let n = 1; getWebFile(name) || isWebDirectory(name); n++) {
+				name = base.replace(/\.txt$/, ` (${n}).txt`)
+			}
+			registerWebFile(name, new File([text], name, { type: 'text/plain' }))
+			return name as T
+		}
+		case 'delete_text_items': {
+			for (const path of (args?.paths as string[] | undefined) ?? []) {
+				clearWebFile(path)
+			}
+			return undefined as T
+		}
 		case 'get_sharing_status':
 			return getWebSharingTicket() as T
 		case 'get_node_status':

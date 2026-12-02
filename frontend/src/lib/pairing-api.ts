@@ -45,6 +45,14 @@ export interface PairedInvitePayload {
 	total_size: number
 	sender_name: string
 	remote_endpoint_id: string
+	/** `'text'` when the share is one short message, shown instead of saved. */
+	kind?: string
+	/** Start of the message, available before accepting. */
+	text_preview?: string
+}
+
+export function isTextInvite(invite: PairedInvitePayload): boolean {
+	return invite.kind === 'text'
 }
 
 export interface PairedInviteResponsePayload {
@@ -168,7 +176,9 @@ export async function invitePairedDevice(
 	endpointId: string,
 	blobTicket: string,
 	fileCount: number,
-	totalSize: number
+	totalSize: number,
+	/** Set when the share is one text message. */
+	messagePreview?: string
 ): Promise<boolean> {
 	if (!pairingCapable()) return false
 	const result = await invoke<InviteDelivered>('invite_paired_device', {
@@ -176,6 +186,7 @@ export async function invitePairedDevice(
 		blobTicket,
 		fileCount,
 		totalSize,
+		messagePreview,
 	})
 	return result.delivered
 }
@@ -237,7 +248,9 @@ export async function inviteNearbyDevice(
 	endpointId: string,
 	blobTicket: string,
 	fileCount: number,
-	totalSize: number
+	totalSize: number,
+	/** Set when the share is one text message. */
+	messagePreview?: string
 ): Promise<boolean> {
 	if (!pairingCapable()) return false
 	const result = await invoke<InviteDelivered>('invite_nearby_device', {
@@ -245,6 +258,7 @@ export async function inviteNearbyDevice(
 		blobTicket,
 		fileCount,
 		totalSize,
+		messagePreview,
 	})
 	return result.delivered
 }

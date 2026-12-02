@@ -66,6 +66,19 @@ export function buildInviteNotification(
 
 		case 'invite-paired':
 		case 'invite-nearby': {
+			// The text itself stays out of the banner: it would sit on the lock
+			// screen and in the notification history.
+			if (payload.kind === 'text') {
+				return {
+					title: t(
+						kind === 'invite-nearby'
+							? 'common:notifications.nearbyMessageTitle'
+							: 'common:notifications.messageTitle',
+						{ sender: name(payload.sender_name, t) }
+					),
+					body: t('common:notifications.messageBody'),
+				}
+			}
 			const count = Number(payload.file_count) || 0
 			const size = Number(payload.total_size) || 0
 			const titleKey =
@@ -85,6 +98,14 @@ export function buildInviteNotification(
 		}
 
 		case 'invite-auto-accepted': {
+			if (payload.kind === 'text') {
+				return {
+					title: t('common:notifications.messageTitle', {
+						sender: name(payload.sender_name, t),
+					}),
+					body: t('common:notifications.messageBody'),
+				}
+			}
 			const count = Number(payload.file_count) || 0
 			const size = Number(payload.total_size) || 0
 			return {

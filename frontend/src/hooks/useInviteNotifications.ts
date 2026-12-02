@@ -3,10 +3,7 @@ import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import { isKnownPairedEndpoint } from '@/lib/pairing-api'
 import { shouldAutoAccept } from '@/lib/auto-accept'
-import {
-	pairingDataHydrated,
-	usePairingDataStore,
-} from '@/store/pairing-data-store'
+import { pairedDevicesForInvite } from '@/store/pairing-data-store'
 import {
 	buildInviteNotification,
 	type NotificationKind,
@@ -77,10 +74,9 @@ export function useInviteNotifications(): void {
 					// Without this wait a paired sender's invite briefly looks
 					// unpaired and gets announced as "nearby". Same guard the
 					// dialog listeners use.
-					await pairingDataHydrated()
-					if (disposed) return
-					const { devices } = usePairingDataStore.getState()
 					const endpointId = String(payload.remote_endpoint_id ?? '')
+					const devices = await pairedDevicesForInvite(endpointId)
+					if (disposed) return
 					if (!isKnownPairedEndpoint(devices, endpointId)) {
 						notify('invite-nearby', payload)
 						return

@@ -35,6 +35,35 @@ describe('buildInviteNotification', () => {
 		})
 	})
 
+	it('announces a text message without quoting it', () => {
+		const payload = {
+			blob_ticket: 't',
+			file_count: 1,
+			total_size: 14,
+			sender_name: 'Tony MBP',
+			remote_endpoint_id: 'abc',
+			kind: 'text',
+			text_preview: 'my secret plan',
+		}
+		const message = {
+			title: 'common:notifications.messageTitle(sender=Tony MBP)',
+			body: 'common:notifications.messageBody',
+		}
+
+		assert.deepEqual(
+			buildInviteNotification('invite-paired', payload, deps),
+			message
+		)
+		assert.deepEqual(
+			buildInviteNotification('invite-auto-accepted', payload, deps),
+			message
+		)
+		assert.deepEqual(buildInviteNotification('invite-nearby', payload, deps), {
+			title: 'common:notifications.nearbyMessageTitle(sender=Tony MBP)',
+			body: 'common:notifications.messageBody',
+		})
+	})
+
 	it('omits the size when total_size is zero', () => {
 		const result = buildInviteNotification(
 			'invite-paired',

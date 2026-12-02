@@ -14,6 +14,10 @@ export interface SenderStore {
 	selectedPaths: string[]
 	selectedPath: string | null
 	pathType: 'file' | 'directory' | null
+	/** Typed text behind a selected path, keyed by that path. */
+	textItems: Record<string, string>
+	/** Text paths an edit replaced; an undo must not bring them back. */
+	retiredTextPaths: string[]
 	thumbnailUrl: string | null
 	transferMetadata: TransferMetadata | null
 	transferProgress: TransferProgress | null
@@ -32,6 +36,10 @@ export interface SenderStore {
 	addSelectedPaths: (paths: string[]) => void
 	removeSelectedPaths: (paths: string[]) => void
 	setSelectedPath: (path: string | null) => void
+	setTextItem: (path: string, text: string) => void
+	/** Swap an edited text item in place, keeping its position. */
+	replaceTextItem: (oldPath: string, newPath: string, text: string) => void
+	clearTextItems: () => void
 	setPathType: (type: 'file' | 'directory' | null) => void
 	setThumbnailUrl: (url: string | null) => void
 	setTransferMetadata: (metadata: TransferMetadata | null) => void
@@ -57,6 +65,8 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	selectedPaths: [],
 	selectedPath: null,
 	pathType: null,
+	textItems: {},
+	retiredTextPaths: [],
 	thumbnailUrl: null,
 	transferMetadata: null,
 	transferProgress: null,
@@ -107,6 +117,22 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 		}),
 	setSelectedPath: (selectedPath) =>
 		set({ selectedPath, selectedPaths: selectedPath ? [selectedPath] : [] }),
+	setTextItem: (path, text) =>
+		set((state) => ({ textItems: { ...state.textItems, [path]: text } })),
+	replaceTextItem: (oldPath, newPath, text) =>
+		set((state) => {
+			const { [oldPath]: _replaced, ...rest } = state.textItems
+			const selectedPaths = state.selectedPaths.map((path) =>
+				path === oldPath ? newPath : path
+			)
+			return {
+				textItems: { ...rest, [newPath]: text },
+				retiredTextPaths: [...state.retiredTextPaths, oldPath],
+				selectedPaths,
+				selectedPath: selectedPaths[0] ?? null,
+			}
+		}),
+	clearTextItems: () => set({ textItems: {}, retiredTextPaths: [] }),
 	setPathType: (pathType) => set({ pathType }),
 	setThumbnailUrl: (thumbnailUrl) => set({ thumbnailUrl }),
 	setTransferMetadata: (transferMetadata) => {
@@ -148,6 +174,8 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 			selectedPaths: [],
 			selectedPath: null,
 			pathType: null,
+			textItems: {},
+			retiredTextPaths: [],
 			thumbnailUrl: null,
 			transferMetadata: null,
 			transferProgress: null,

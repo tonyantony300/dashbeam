@@ -97,11 +97,13 @@ export function TransferHistoryRow({
 
 	const summary = summarizeTransferItems(record)
 	const title =
-		summary.kind === 'named'
-			? summary.name
-			: summary.kind === 'counted'
-				? t('common:history.row.items', { count: summary.count })
-				: t('common:history.row.unknownItem')
+		summary.kind === 'message'
+			? t('common:history.row.message')
+			: summary.kind === 'named'
+				? summary.name
+				: summary.kind === 'counted'
+					? t('common:history.row.items', { count: summary.count })
+					: t('common:history.row.unknownItem')
 
 	const peerLabel = resolvePeerLabel(record, pairedDevices)
 	const peerText =

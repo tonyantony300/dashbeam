@@ -91,6 +91,28 @@ pub async fn download(
         let downloaded =
             download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
 
+        if options.as_message {
+            if let Some(text) = read_message_text(&db, &downloaded.collection).await {
+                // `kind` lets history tell a message from a saved file; the
+                // text itself is for the UI only.
+                let completion = serde_json::json!({
+                    "durationMs": downloaded.download_duration_ms,
+                    "exportMs": 0,
+                    "bytes": downloaded.payload_size,
+                    "kind": "message",
+                    "text": text,
+                });
+                emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+                return anyhow::Ok((
+                    downloaded.total_files,
+                    downloaded.payload_size,
+                    downloaded.stats,
+                    0,
+                    Some(text),
+                ));
+            }
+        }
+
         let export_start = std::time::Instant::now();
         if export_mode == ExportMode::TryReference {
             moved_out.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -122,10 +144,11 @@ pub async fn download(
             downloaded.payload_size,
             downloaded.stats,
             conflicts.len(),
+            None,
         ))
     };
 
-    let (total_files, payload_size, _stats, conflict_count) = match select! {
+    let (total_files, payload_size, _stats, conflict_count, text) = match select! {
         result = transfer => result,
         _ = cancel_rx => {
             if keep_for_resume() {
@@ -178,7 +201,29 @@ pub async fn download(
     Ok(ReceiveResult {
         message,
         file_path: output_dir,
+        text,
     })
+}
+
+/// The collection's content as message text, or `None` when it is not one
+/// small UTF-8 entry — the sender's "this is a message" flag is only a hint.
+async fn read_message_text(
+    db: &iroh_blobs::api::Store,
+    collection: &iroh_blobs::format::collection::Collection,
+) -> Option<String> {
+    let mut entries = collection.iter();
+    let (_name, hash) = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    // Size first: `get_bytes` would load a mislabelled huge file into memory.
+    match db.blobs().status(*hash).await {
+        Ok(iroh_blobs::api::blobs::BlobStatus::Complete { size })
+            if size <= protocol::MAX_MESSAGE_BYTES as u64 => {}
+        _ => return None,
+    }
+    let bytes = db.blobs().get_bytes(*hash).await.ok()?;
+    String::from_utf8(bytes.to_vec()).ok()
 }
 
 /// Delete a finished receive store, retrying briefly while the OS releases its files.
@@ -226,6 +271,8 @@ mod tests {
             thumbnail: Some("data:image/jpeg;base64,e2e_test_thumbnail=".into()),
             mime_type: Some("text/plain".into()),
             items: None,
+            kind: None,
+            text_preview: None,
         };
 
         let send_opts = SendOptions {
@@ -243,9 +290,7 @@ mod tests {
         let recv_opts = ReceiveOptions {
             output_dir: None,
             relay_mode: RelayModeOption::Default,
-            discovery_mode: Default::default(),
-            magic_ipv4_addr: None,
-            magic_ipv6_addr: None,
+            ..Default::default()
         };
 
         let fetched = protocol::fetch_metadata(result.ticket, recv_opts)

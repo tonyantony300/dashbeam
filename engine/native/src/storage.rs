@@ -17,6 +17,8 @@ pub static TEMP_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub const SEND_DIR_PREFIX: &str = ".dashbeam-send-";
 /// Directory name prefix of every partial-receive blob store.
 pub const RECV_DIR_PREFIX: &str = ".dashbeam-recv-";
+/// Prefix of a directory holding one staged text item (see `text_item`).
+pub const TEXT_DIR_PREFIX: &str = ".dashbeam-text-";
 /// Prefixes older builds used. Never created any more; the shell still sweeps
 /// them at launch so an upgrade leaves nothing behind in the temp dir.
 pub const LEGACY_DIR_PREFIXES: [&str; 2] = [".sendme-send-", ".sendme-recv-"];

@@ -1,5 +1,6 @@
 import { Square } from 'lucide-react'
 import { useTranslation } from '../../i18n/react-i18next-compat'
+import { useSenderStore } from '../../store/sender-store'
 import { StatusIndicator } from '../common/StatusIndicator'
 import { Button } from '../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
@@ -26,6 +27,12 @@ export function SharingActiveHeader({
 	onStopSharing,
 }: SharingActiveHeaderProps) {
 	const { t } = useTranslation()
+	const textItems = useSenderStore((state) => state.textItems)
+	// Typed text is named by what it is, not by its staged `.txt` file.
+	const nameOf = (path: string | null | undefined) =>
+		path && path in textItems
+			? t('common:sender.text.itemLabel')
+			: path?.split('/').pop() || ''
 
 	return (
 		<div className="flex w-full items-start justify-between gap-3">
@@ -36,17 +43,17 @@ export function SharingActiveHeader({
 							<strong className="mr-1">{t('common:sender.fileLabel')}</strong>{' '}
 							{selectedPaths.length > 1
 								? t('common:sender.multipleFilesSelected', {
-										name: selectedPaths[0]?.split('/').pop() || '',
+										name: nameOf(selectedPaths[0]),
 										count: selectedPaths.length - 1,
 									})
-								: selectedPath?.split('/').pop()}
+								: nameOf(selectedPath)}
 						</p>
 					</TooltipTrigger>
 					<TooltipContent className="max-w-xs" side="inline-end">
 						<ul className="list-disc pl-4 text-left max-h-60 overflow-auto">
 							{selectedPaths.map((path) => (
 								<li key={path} className="text-xs">
-									{path.split('/').pop()}
+									{nameOf(path)}
 								</li>
 							))}
 						</ul>

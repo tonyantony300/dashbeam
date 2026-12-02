@@ -243,6 +243,8 @@ impl ControlProtocol {
                     file_count,
                     total_size,
                     sender_name,
+                    kind,
+                    text_preview,
                 } => {
                     let allowed = self.is_allowed(&remote).await;
 
@@ -252,19 +254,16 @@ impl ControlProtocol {
                         continue;
                     }
                     invite_received = true;
-                    let payload = serde_json::json!({
-                        "blob_ticket": blob_ticket,
-                        "file_count": file_count,
-                        "total_size": total_size,
-                        "sender_name": sender_name,
-                        "remote_endpoint_id": remote.to_string(),
-                    });
-                    if let Some(handle) = &self.ctx.app_handle {
-                        let _ = handle.emit_event_with_payload(
-                            "paired-invite-received",
-                            &payload.to_string(),
-                        );
-                    }
+                    crate::pairing_util::emit_paired_invite_received(
+                        &self.ctx.app_handle,
+                        &remote.to_string(),
+                        &blob_ticket,
+                        file_count,
+                        total_size,
+                        &sender_name,
+                        kind.as_deref(),
+                        text_preview.as_deref(),
+                    );
                 }
                 ControlMessage::InviteResponse { response, .. } => {
                     let response_str = match response {
@@ -557,6 +556,8 @@ impl ControlProtocol {
                 file_count,
                 total_size,
                 sender_name,
+                kind,
+                text_preview,
             } => {
 
                 crate::pairing_util::emit_paired_invite_received(
@@ -566,6 +567,8 @@ impl ControlProtocol {
                     file_count,
                     total_size,
                     &sender_name,
+                    kind.as_deref(),
+                    text_preview.as_deref(),
                 );
             }
             ControlMessage::PairRequest {
@@ -1202,12 +1205,15 @@ impl NodeService {
         ticket.encode()
     }
 
+    /// `message_preview` marks the share as one short text message; the
+    /// receiver then shows it instead of saving a file.
     pub async fn invite_paired_device(
         &self,
         remote_endpoint_id: &str,
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
     ) -> anyhow::Result<bool> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
         debug!(
@@ -1225,8 +1231,15 @@ impl NodeService {
             anyhow::bail!("unknown paired device");
         }
 
-        self.deliver_invite(remote_endpoint_id, blob_ticket, file_count, total_size, true)
-            .await
+        self.deliver_invite(
+            remote_endpoint_id,
+            blob_ticket,
+            file_count,
+            total_size,
+            message_preview,
+            true,
+        )
+        .await
     }
 
     /// Sends an already-minted share ticket to a nearby device — the same wire
@@ -1238,6 +1251,7 @@ impl NodeService {
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
     ) -> anyhow::Result<bool> {
         let nearby_device = self
             .nearby
@@ -1251,7 +1265,14 @@ impl NodeService {
 
         // No cached session is possible for a device we've never talked to.
         let delivered = self
-            .deliver_invite(endpoint_id, blob_ticket, file_count, total_size, false)
+            .deliver_invite(
+                endpoint_id,
+                blob_ticket,
+                file_count,
+                total_size,
+                message_preview,
+                false,
+            )
             .await?;
         if !delivered {
             return Ok(false);
@@ -1335,6 +1356,7 @@ impl NodeService {
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
         use_cached_session: bool,
     ) -> anyhow::Result<bool> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
@@ -1406,6 +1428,8 @@ impl NodeService {
             file_count,
             total_size,
             sender_name: self.identity.display_name(),
+            kind: message_preview.map(|_| protocol::KIND_TEXT.to_string()),
+            text_preview: message_preview.map(protocol::text_preview),
         };
         if let Err(err) = write_message(&mut send, &invite).await {
 

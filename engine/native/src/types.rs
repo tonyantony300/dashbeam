@@ -67,4 +67,7 @@ impl SendResult {
 pub struct ReceiveResult {
     pub message: String,
     pub file_path: PathBuf,
+    /// The received text when the share was shown as a message; nothing was
+    /// written to `file_path` in that case.
+    pub text: Option<String>,
 }
