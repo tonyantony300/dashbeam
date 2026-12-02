@@ -284,7 +284,7 @@ Consultez [CONTRIBUTING.md](../../CONTRIBUTING.md#development-setup) pour les pr
 
 ## Rejoignez notre [Discord](https://discord.gg/xwb7z22Eve) pour contribuer
 
-La meilleure façon de contribuer est de rejoindre notre Discord et de dire bonjour. Présentez-vous et partagez vos compétences ou centres d'intérêt — que ce soit le code, les tests, le design ou autre chose. Vous pouvez aussi signaler des problèmes, suggérer des corrections ou proposer des idées. Les mainteneurs sont là pour vous guider à chaque étape.
+La meilleure façon de contribuer est de rejoindre notre Discord et de dire bonjour. Présentez-vous et partagez vos compétences ou centres d'intérêt - que ce soit le code, les tests, le design ou autre chose. Vous pouvez aussi signaler des problèmes, suggérer des corrections ou proposer des idées. Les mainteneurs sont là pour vous guider à chaque étape.
 
 C'est le meilleur endroit pour obtenir du contexte, s'aligner sur la direction et collaborer avec la [communauté](https://discord.gg/xwb7z22Eve).
 

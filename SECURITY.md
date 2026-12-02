@@ -2,12 +2,12 @@
 
 ## Reporting a vulnerability
 
-**Please do not open a public GitHub issue for security vulnerabilities.** A public report tells everyone — including potential attackers — about the issue before it's fixed.
+**Please do not open a public GitHub issue for security vulnerabilities.** A public report tells everyone - including potential attackers - about the issue before it's fixed.
 
 ### Preferred: GitHub private vulnerability report
 
 1. Go to the repo's **Security** tab → **Report a vulnerability**
-2. Fill in the form — only the maintainers will see it
+2. Fill in the form - only the maintainers will see it
 3. We'll work with you privately and credit you in the fix
 
 Direct link: [Report a vulnerability](https://github.com/tonyantony300/dashbeam/security/advisories/new)
@@ -41,7 +41,7 @@ In scope:
 
 Out of scope:
 
-- Vulnerabilities in third-party dependencies — please report those upstream (e.g. Iroh, Tauri)
+- Vulnerabilities in third-party dependencies - please report those upstream (e.g. Iroh, Tauri)
 - Issues that require physical access to an unlocked device
 - Social engineering of users
 - Public relay operators you do not control (report infra bugs in DashBeam's relay code; operator misconfiguration is out of scope)

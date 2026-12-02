@@ -284,7 +284,7 @@ Consulte [CONTRIBUTING.md](../../CONTRIBUTING.md#development-setup) para pré-re
 
 ## Entre no nosso [Discord](https://discord.gg/xwb7z22Eve) para contribuir
 
-A melhor forma de contribuir é entrar no nosso Discord e dizer oi. Apresente-se e compartilhe suas habilidades ou interesses — seja programação, testes, design ou outra coisa. Você também pode abrir issues, sugerir correções ou propor ideias. Os mantenedores estão lá para orientar você em cada etapa.
+A melhor forma de contribuir é entrar no nosso Discord e dizer oi. Apresente-se e compartilhe suas habilidades ou interesses - seja programação, testes, design ou outra coisa. Você também pode abrir issues, sugerir correções ou propor ideias. Os mantenedores estão lá para orientar você em cada etapa.
 
 É o melhor lugar para obter contexto, alinhar direção e colaborar com a [comunidade](https://discord.gg/xwb7z22Eve).
 

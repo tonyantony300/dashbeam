@@ -34,7 +34,7 @@
 
 Darmowe narzędzie open source do transferu plików, które wykorzystuje możliwości nowoczesnej sieci peer-to-peer, umożliwiając bezpośredni transfer plików bez przechowywania ich na serwerach w chmurze.
 
-Po co polegać na WeTransfer, Dropbox czy Google Drive, skoro można niezawodnie i łatwo przesyłać pliki bezpośrednio — z szyfrowaniem end-to-end i bez ujawniania danych osobowych?
+Po co polegać na WeTransfer, Dropbox czy Google Drive, skoro można niezawodnie i łatwo przesyłać pliki bezpośrednio - z szyfrowaniem end-to-end i bez ujawniania danych osobowych?
 
 <div align="center">
 
@@ -280,11 +280,11 @@ Ilustrowaną wersję wszystkiego powyżej – wraz z pełnym opisem tego, czego 
 
 ## Rozwój
 
-Zobacz [CONTRIBUTING.md](../../CONTRIBUTING.md#development-setup) — wymagania wstępne, lokalna konfiguracja, instrukcje budowania i testowanie.
+Zobacz [CONTRIBUTING.md](../../CONTRIBUTING.md#development-setup) - wymagania wstępne, lokalna konfiguracja, instrukcje budowania i testowanie.
 
 ## Dołącz do naszego [Discord](https://discord.gg/xwb7z22Eve), aby współtworzyć
 
-Najlepszym sposobem na współtworzenie jest dołączenie do naszego Discorda i powiedzenie cześć. Przedstaw się i podziel swoimi umiejętnościami lub zainteresowaniami — czy to programowanie, testowanie, design, czy coś innego. Możesz też zgłaszać issue, proponować poprawki lub przedstawiać pomysły. Maintainerzy poprowadzą Cię na każdym kroku.
+Najlepszym sposobem na współtworzenie jest dołączenie do naszego Discorda i powiedzenie cześć. Przedstaw się i podziel swoimi umiejętnościami lub zainteresowaniami - czy to programowanie, testowanie, design, czy coś innego. Możesz też zgłaszać issue, proponować poprawki lub przedstawiać pomysły. Maintainerzy poprowadzą Cię na każdym kroku.
 
 To najlepsze miejsce, aby zdobyć kontekst, uzgodnić kierunek i współpracować ze [społecznością](https://discord.gg/xwb7z22Eve).
 

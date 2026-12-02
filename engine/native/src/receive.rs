@@ -152,7 +152,7 @@ pub async fn download(
         result = transfer => result,
         _ = cancel_rx => {
             if keep_for_resume() {
-                tracing::info!("Download cancelled by user — preserving partial store for resume");
+                tracing::info!("Download cancelled by user - preserving partial store for resume");
                 cleanup_guard.disarm();
             }
             db2.shutdown().await?;
