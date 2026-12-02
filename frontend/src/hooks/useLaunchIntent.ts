@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSenderContext } from '@/components/sender/SenderProvider'
 import { invoke, listen } from '@/lib/platform-api'
+import { useSenderStore } from '@/store/sender-store'
 
 /**
  * A file opened with DashBeam (the OS "Open with" or a launch argument) becomes
@@ -16,6 +17,8 @@ export function useLaunchIntent(): void {
 
 	useEffect(() => {
 		const applyIntent = (path: string) => {
+			// A live share keeps its selection; the file is ignored, not appended to it.
+			if (useSenderStore.getState().viewState !== 'IDLE') return
 			const { handleFilesSelect, navigate } = latest.current
 			navigate('/')
 			void handleFilesSelect([path], undefined, { replace: true })
