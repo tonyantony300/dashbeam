@@ -3,13 +3,7 @@ import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
 import { useUpdaterStore } from '../../../store/updater-store'
 import { Button } from '../../ui/button'
-import {
-	FrameTitle,
-	FrameDescription,
-	Frame,
-	FramePanel,
-	FrameFooter,
-} from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 import {
 	useCheckForUpdatesMutation,
@@ -69,36 +63,34 @@ export function AutoUpdate() {
 
 	if (isPortable) {
 		return (
-			<Frame>
-				<FramePanel>
-					<FrameTitle>{t('updater.portableTitle')}</FrameTitle>
-					<FrameDescription>
-						{t('updater.portableDescription')}
-					</FrameDescription>
-				</FramePanel>
-			</Frame>
+			<ListRow
+				wrap
+				title={t('updater.portableTitle')}
+				subtitle={t('updater.portableDescription')}
+			/>
 		)
 	}
 
 	return (
-		<Frame>
-			<FramePanel className="flex items-center justify-between">
-				<div className="flex-1">
-					<FrameTitle>
-						{t('settings.general.autoCheckUpdates.label')}
-					</FrameTitle>
-					<FrameDescription>
-						{t('settings.general.autoCheckUpdates.description')}
-					</FrameDescription>
-				</div>
-				<Switch checked={value} onCheckedChange={toggle} />
-			</FramePanel>
+		<>
+			<ListRow
+				wrap
+				title={t('settings.general.autoCheckUpdates.label')}
+				subtitle={t('settings.general.autoCheckUpdates.description')}
+				trailing={
+					<Switch
+						aria-label={t('settings.general.autoCheckUpdates.label')}
+						checked={value}
+						onCheckedChange={toggle}
+					/>
+				}
+			/>
 
 			{/* Status lands inline; the update state lives in the store, so this and
 			    the banner can never disagree or start two downloads. */}
 			{phase !== 'idle' && (
-				<FramePanel className="flex flex-col gap-3">
-					<p className="text-sm text-muted-foreground">
+				<li className="flex flex-col gap-3 px-3 py-2">
+					<p className="text-muted-foreground text-sm">
 						{phase === 'available' &&
 							t('updater.newVersionAvailableInline', { version })}
 						{phase === 'available' && downloadUrl
@@ -140,43 +132,43 @@ export function AutoUpdate() {
 					)}
 
 					{phase === 'ready' && <RestartToUpdate />}
-				</FramePanel>
+				</li>
 			)}
 
 			{/* Always offered: auto-check only runs every few hours. */}
-			<FrameFooter className="flex-row flex-wrap items-center justify-between gap-3">
-				<div className="text-muted-foreground text-xs">
-					<p>
-						{t('updater.currentVersion', { version: VERSION_DISPLAY })}
-						{' · '}
-						<button
-							type="button"
-							className="underline underline-offset-2 hover:text-foreground"
-							onClick={() =>
-								openWhatsNew({ version: VERSION, installed: true })
-							}
-						>
-							{t('updater.whatsNew')}
-						</button>
-					</p>
-					{lastChecked && (
-						<p>{t('updater.lastChecked', { time: lastChecked })}</p>
-					)}
-				</div>
-				<Button
-					variant="secondary"
-					onClick={handleCheckForUpdates}
-					disabled={
-						checkForUpdates.isPending ||
-						(phase !== 'idle' && phase !== 'available')
-					}
+			<ListRow
+				wrap
+				title={t('updater.currentVersion', { version: VERSION_DISPLAY })}
+				subtitle={
+					lastChecked
+						? t('updater.lastChecked', { time: lastChecked })
+						: undefined
+				}
+				trailing={
+					<Button
+						variant="secondary"
+						size="sm"
+						onClick={handleCheckForUpdates}
+						disabled={
+							checkForUpdates.isPending ||
+							(phase !== 'idle' && phase !== 'available')
+						}
+					>
+						{checkForUpdates.isPending ? (
+							<Loader2 className="size-4 animate-spin" />
+						) : null}
+						{t('updater.checkForUpdates')}
+					</Button>
+				}
+			>
+				<button
+					type="button"
+					className="mt-0.5 rounded-sm text-muted-foreground text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					onClick={() => openWhatsNew({ version: VERSION, installed: true })}
 				>
-					{checkForUpdates.isPending ? (
-						<Loader2 className="mr-2 h-4 w-4 animate-spin" />
-					) : null}
-					{t('updater.checkForUpdates')}
-				</Button>
-			</FrameFooter>
-		</Frame>
+					{t('updater.whatsNew')}
+				</button>
+			</ListRow>
+		</>
 	)
 }

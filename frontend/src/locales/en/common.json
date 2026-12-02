@@ -1,6 +1,59 @@
 {
 	"appTitle": "DashBeam",
 	"send": "Send",
+	"sendScreen": {
+		"title": "Send",
+		"sendTo": "Send to",
+		"sending": "Sending",
+		"sent": "Sent",
+		"cancel": "Cancel",
+		"sendMore": "Send more",
+		"asking": "Asking…",
+		"waitingAccept": "Waiting for them to accept",
+		"delivered": "Delivered",
+		"failed": "Couldn't reach this device",
+		"keepsGoing": "You can close this screen — it keeps going.",
+		"items": "{{count}} items",
+		"copyLink": "Copy link",
+		"linkTitle": "Link",
+		"someoneWithLink": "Someone with the link",
+		"stopSharing": "Stop sharing",
+		"unfinishedTitle": "A send didn't finish",
+		"unfinishedBody": "{{name}} stopped before it was delivered.",
+		"offlineTitle": "{{name}} is offline. This will send when it's back.",
+		"waitingFor": "Waiting for {{name}}",
+		"sendToCount": "Send to {{count}}",
+		"doneSelecting": "Done",
+		"myDevices": "My devices",
+		"nearbyStatus": "Nearby",
+		"online": "Online",
+		"willSendWhenBack": "Offline · sends when it's back",
+		"acceptsAutomatically": "Accepts automatically",
+		"pairDevice": "Pair a device",
+		"someoneElse": "Send with a link or QR",
+		"otherPaired": "Other paired devices",
+		"selectMultiple": "Select multiple",
+		"emptyDevices": "No devices yet. Open DashBeam on your other device on the same Wi-Fi, or pair one.",
+		"emptyNearby": "Nobody nearby right now.",
+		"undoSecondsLeft": "{{count}} seconds left to undo",
+		"keepOpenLink": "Keep DashBeam open until they finish",
+		"linkSheetTitle": "Send with a link or QR",
+		"copy": "Copy",
+		"hiddenHint": "{{name}} may be hidden. Ask them to set Who can see me to Everyone nearby.",
+		"retry": "Retry",
+		"done": "Done",
+		"failedTitle": "Not sent",
+		"declined": "Declined",
+		"peerFailed": "Didn't finish. Retry to send it again.",
+		"routeLocal": "On local network",
+		"routeDirect": "Direct",
+		"routeRelay": "Via relay",
+		"relayHint": "No direct connection, so it's slower. A VPN, firewall or strict network can block one. Try the same Wi-Fi, or allow DashBeam through the firewall.",
+		"firewallHintTitle": "Windows may be blocking local transfers",
+		"firewallHintBody": "This device is on your network, but the transfer is going through the relay. Windows Firewall often blocks local connections for DashBeam.",
+		"firewallHintHelp": "How to fix it",
+		"firewallHintDismiss": "Don't show again"
+	},
 	"webPreview": {
 		"banner": "Preview mode - file transfers require the desktop app.",
 		"transferUnavailable": "File transfer is not available in the web preview. Download the desktop app to send and receive files."
@@ -11,7 +64,6 @@
 		"linksLabel": "Get the desktop app and project links",
 		"download": "See download options",
 		"website": "Website",
-		"compare": "Compare with other P2P tools",
 		"community": "Community",
 		"github": "GitHub",
 		"buyMeACoffee": "Buy me a coffee"
@@ -21,11 +73,8 @@
 	"undo": "Undo",
 	"cancel": "Cancel",
 	"confirm": "Confirm",
-	"loading": "Loading...",
 	"browse": "Browse",
 	"donate": "Donate",
-	"privacyPolicy": "Privacy Policy",
-	"license": "License",
 	"notFound": {
 		"title": "Page Not Found",
 		"subtitle": "The page you're looking for doesn't exist or has been moved.",
@@ -33,55 +82,13 @@
 		"goHome": "Go Home"
 	},
 	"sender": {
-		"title": "Send",
-		"subtitle": "Share files or folders via encrypted peer-to-peer connections.",
 		"stoppingTransmission": "Stopping transmission...",
-		"startSharing": "Start Sharing",
-		"startingShare": "Starting Share...",
-		"stopSharing": "Stop Sharing",
 		"exitSharing": "Exit sharing",
-		"shareThisTicket": "One time share ticket",
-		"sendThisTicket": "Send this ticket to the person who wants to receive your file",
-		"keepAppOpen": "Keep this app open while others download your files",
-		"fileLabel": "File:",
-		"listeningForConnection": "Listening for connection",
-		"sharingInProgress": "Sharing in progress",
-		"transferCompleted": "Transfer completed",
 		"filesBeingTransmitted": "Files are being transmitted",
-		"preparingForTransport": "Preparing for transport...",
-		"pleaseWaitProcessing": "Please wait while we process your files for sharing...",
-		"dropFilesHere": "Drop files or folders here",
-		"dragAndDrop": "Drag & drop",
-		"orBrowse": "or browse to select files or folders",
-		"fileSelected": "File selected",
-		"folderSelected": "Folder selected",
-		"itemSelected": "Item selected",
-		"multipleFilesSelected": "{{name}} ... and {{count}} more",
-		"browseFile": "Browse File",
-		"browseFolder": "Browse Folder",
-		"pairDevice": "Pair Device",
 		"addMoreFiles": "Add more files",
 		"addMoreFolders": "Add more folders",
-		"addFile": "Add file",
-		"addFolder": "Add folder",
-		"addMore": "Add more",
 		"clearSelection": "Clear selection",
-		"multipleItemsSelected": "{{firstName}} and {{count}} more",
 		"removeFromSelection": "Remove from selection",
-		"itemCount": "{{count}} items",
-		"calculatingSize": "Calculating size…",
-		"sizeUnavailable": "Size unavailable",
-		"reviewFiles": "Review files",
-		"searchFiles": "Search files",
-		"noMatches": "No files match your search.",
-		"sortLabel": "Sort by",
-		"sortAdded": "Order added",
-		"sortName": "Name",
-		"sortSize": "Largest first",
-		"removedItem": "Removed {{name}}",
-		"removeItem": "Remove {{name}}",
-		"selectionCleared": "Selection cleared",
-		"removeAll": "Remove all",
 		"categories": {
 			"folders": "Folders",
 			"photos": "Photos",
@@ -91,20 +98,8 @@
 			"archives": "Archives",
 			"other": "Other"
 		},
-		"copyToClipboard": "Copy to clipboard",
-		"shareReceiveLink": "Share receive link",
-		"copyReceiveLink": "Copy receive link",
-		"showReceiveQr": "Show receive QR code",
-		"receiveQrTitle": "Receive QR",
-		"scanToReceive": "Scan to receive",
-		"shareMessageIntro": "Private transfer - Sent with DashBeam",
 		"description": "Description (optional)",
 		"broadcastMode": {
-			"index": "Broadcast",
-			"on": {
-				"label": "You are broadcasting",
-				"description": "Multiple people with the ticket can download files concurrently in broadcast mode."
-			},
 			"off": {
 				"label": "Private sharing",
 				"description": "Only the person you share the ticket with can download the file."
@@ -114,8 +109,6 @@
 			"connectedTitle": "Connected devices",
 			"yourDevicesTitle": "Send to paired device",
 			"pair": "Pair",
-			"send": "Send",
-			"sending": "Sending…",
 			"sent": "Sent",
 			"failed": "Retry",
 			"inviteSent": "Invite sent",
@@ -134,39 +127,24 @@
 			"unknownPeer": "Unknown device"
 		},
 		"sharingActive": {
-			"devicesButton": "Send to a device",
-			"or": "or",
 			"devices": {
-				"title": "Send to a device",
-				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
-				"pairedSection": "Paired",
-				"nearbySection": "Nearby - Pair & Send",
-				"nearbyEmpty": "No devices nearby.",
-				"emptyTitle": "No paired devices yet",
-				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
-				"nodeUnavailable": "Device sending is unavailable right now. You can still use One-time transfer from the other tab.",
-				"manageInSettings": "Pair devices in Settings",
-				"searchPlaceholder": "Search paired devices",
-				"searchNoResults": "No paired devices match your search."
+				"searchPlaceholder": "Search paired devices"
 			},
 			"link": {
 				"waiting": "Waiting for someone to use your link",
 				"hint": "Anyone with this link can receive your files.",
 				"transferInProgress": "Transfer in progress - open One-time transfer to see details."
 			}
+		},
+		"unfinished": {
+			"noDevice": "Shared with a link",
+			"resume": "Resume",
+			"missingBody": "Some of these files are no longer available, so nothing was sent. The send stays listed until you discard it."
 		}
 	},
 	"receiver": {
-		"title": "Receive Files",
-		"receiveFromPairedTitle": "Incoming file from paired device",
-		"receiveFromPairedDescription": "{{sender}} wants to send you {{count}} file(s) ({{size}}). Accept to start downloading.",
-		"receiveFromPairedDescriptionNoSize": "{{sender}} wants to send you {{count}} file(s). Accept to start downloading.",
 		"acceptInvite": "Accept",
 		"declineInvite": "Decline",
-		"pairedInvite": {
-			"saveTo": "Save to",
-			"changeFolder": "Change folder"
-		},
 		"receiveFromNearbyTitle": "Incoming file from a nearby device",
 		"receiveFromNearbyDescription": "{{sender}} (unverified) wants to send you {{count}} file(s) ({{size}}).",
 		"receiveFromNearbyDescriptionNoSize": "{{sender}} (unverified) wants to send you {{count}} file(s).",
@@ -176,17 +154,11 @@
 			"fingerprintHint": "Check that this code matches what {{sender}} sees on their screen before accepting.",
 			"fingerprintUnavailable": "Couldn't compute a verification code for this device, so it can't be confirmed safely. Decline and ask the sender to try again."
 		},
-		"nearbyPairRequest": {
-			"title": "Pairing request",
-			"description": "{{sender}} wants to pair with this device.",
-			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
-		},
 		"receiveBusyTitle": "Download already in progress",
 		"receiveBusyDescription": "Wait for the current download to finish before accepting another file.",
 		"openReceiveTabHint": "Open the Receive tab once, then try again.",
-		"subtitle": "Download files from sender using encrypted peer-to-peer connections over the internet.",
-		"saveToFolder": "Save to folder:",
-		"saveLocation": "Save location:",
+		"saveToFolder": "Save to folder",
+		"saveLocation": "Save location",
 		"noFolderSelected": "No folder selected",
 		"browserDownloadsFallback": "Browser downloads folder",
 		"browserDownloadsHint": "This browser cannot pick a save folder. Files will download to your default downloads location.",
@@ -196,52 +168,18 @@
 		"downloadFallbackDescription": "Files were saved to the app download folder: {{path}}",
 		"downloadFallbackSafDescription": "Could not write to the selected folder. Files were kept in the app download folder: {{path}}",
 		"conflictsMore": "... and {{count}} more",
-		"pasteTicket": "Paste the ticket here:",
-		"ticketPlaceholder": "DashBeam receive ticket...",
-		"howToReceive": "How to receive files",
-		"instruction1": "Sender must be online and sharing a file",
-		"instruction2": "Get a ticket from the sender",
-		"instruction3": "Paste the ticket in the text area",
-		"instruction4": "Click download to start receiving",
-		"instruction5": "Files will be saved to your selected folder",
-		"keepAppOpen": "Keep this app open while downloading files",
 		"connectingToSender": "Connecting to sender",
-		"previewMultipleItems": "{{name}} ... and {{count}} more",
-		"multipleFilesFound": "Multiple files found",
-		"expandPreviewList": "Show file list",
-		"collapsePreviewList": "Hide file list",
-		"downloadingInProgress": "Downloading in progress",
 		"downloadCompleted": "Download completed",
 		"downloadCompletedWithConflicts": "Download completed with name conflicts resolved",
 		"downloadedFile": "Downloaded File",
-		"stopReceiving": "Stop receiving",
-		"download": "Download"
+		"stopReceiving": "Stop receiving"
 	},
 	"transfer": {
-		"progress": "Transfer Progress",
-		"speed": "Speed",
-		"eta": "ETA",
 		"timeRemaining": "Time Remaining",
 		"calculating": "Calculating...",
-		"complete": "Transfer Complete!",
-		"stopped": "Transmission Stopped",
 		"newTransfer": "New Transfer",
-		"done": "Done",
-		"open": "Open",
-		"wasStopped": "The transfer was stopped before completion.",
-		"successMessage": "Your transfer has been completed successfully.",
-		"file": "File",
-		"files": "Files",
-		"folder": "Folder",
 		"fileName": "File name",
-		"fileSize": "File size",
-		"folderSize": "Folder size",
-		"downloadPath": "Download path",
-		"duration": "Duration",
-		"avgSpeed": "Avg Speed",
-		"multipleFiles": "{{count}} Files",
-		"donatePrompt": "If you love the experience, please consider {{link}}. Thanks!",
-		"donateLink": "donating"
+		"multipleFiles": "{{count}} Files"
 	},
 	"errors": {
 		"sharingFailed": "Sharing Failed",
@@ -261,24 +199,16 @@
 		"openFolderUnavailableDesc": "Files were saved to the app's private folder, which cannot be opened in a file manager. Choose a download folder before receiving to open it here."
 	},
 	"settings": {
-		"title": "Settings",
 		"navItems": {
-			"appearance": "Theme & Language",
-			"general": "General",
-			"devices": "Devices",
-			"infra": "Infra",
 			"network": "Network"
 		},
 		"theme": {
-			"description": "Select your preferred theme",
-			"title": "Appearance",
 			"light": "Light",
 			"dark": "Dark",
 			"auto": "System"
 		},
 		"language": {
 			"title": "Language",
-			"description": "Select your preferred language",
 			"noResults": "No languages found"
 		},
 		"general": {
@@ -288,7 +218,6 @@
 				"description": "The app will automatically check for updates on startup"
 			},
 			"systembar": {
-				"title": "Startup & background",
 				"runOnSystemStartup": {
 					"label": "Start DashBeam when I sign in",
 					"description": "Launch in the background at login so paired devices can see you're online"
@@ -317,21 +246,12 @@
 				}
 			},
 			"broadcast": {
-				"title": "Broadcast",
 				"showToggle": {
 					"label": "Show broadcast toggle while sharing",
 					"description": "Display a broadcast switch on the sharing screen so multiple receivers can download the same files at once."
 				}
 			},
-			"relayStatus": {
-				"title": "Relay",
-				"showToggle": {
-					"label": "Show relay status in the footer",
-					"description": "Display a relay indicator in the footer showing which relay you're connected to and its address."
-				}
-			},
 			"notifications": {
-				"title": "Notifications",
 				"label": "Show system notifications",
 				"description": "Get notified about pair requests, incoming files, and completed downloads when DashBeam isn't in front of you"
 			},
@@ -350,86 +270,26 @@
 			}
 		},
 		"devices": {
-			"title": "Paired devices",
-			"description": "Pair your devices once, then send files without copying tickets.",
-			"desktopOnly": "Device pairing is available in the desktop and Android apps.",
 			"nodeUnavailableTitle": "Device pairing is unavailable",
 			"nodeUnavailableHint": "Manual tickets and file sharing still work normally.",
 			"relayChangePairedHint": "Paired devices stay listed. Paired send may not work until both devices can reach each other on the new network setup.",
-			"thisDevice": "This device",
-			"thisDeviceHint": "Name shown to devices you pair with. OS and device type are detected automatically.",
-			"deviceName": "Device name",
-			"deviceNamePlaceholder": "e.g. Tony’s MacBook",
-			"rename": "Rename",
-			"trust": "Trust",
-			"trustAria": "Trust {{name}}",
-			"trustFailed": "Could not change trust",
-			"trustConfirmTitle": "Trust {{name}}?",
-			"trustConfirmBody": "Trusting this device lets it put any file on this system without asking you first - including files that turn out to be malicious. Only trust a device you own or control.",
-			"trustConfirmAction": "Trust device",
-			"renameThisDevice": "Rename this device",
-			"renameThisDeviceHint": "Choose a name that helps you recognize this computer when pairing.",
-			"renameDevice": "Rename paired device",
-			"renameDeviceHint": "This only changes the name on this device - it does not rename the other side.",
-			"saveName": "Save name",
-			"nameSaved": "Device name saved",
-			"nameSaveFailed": "Could not save device name",
 			"pairNewDevice": "Pair new device",
 			"showQrCode": "Show pairing code",
-			"enterCode": "Enter pairing code",
 			"hostHint": "Scan or copy this code on the device you want to pair. You can close this dialog - pairing stays open until it expires.",
 			"hostExpiresIn": "Expires in {{seconds}}s.",
-			"hostStillOpen": "Waiting for a device to join - pairing open for {{seconds}}s.",
 			"hostOpenedToast": "Pairing open for {{seconds}}s",
 			"hostClosedToast": "Pairing window closed",
 			"copyOpensPairingHint": "Copy the code to open pairing for 3 minutes. Paste it on the other device.",
-			"cancelPairing": "Cancel pairing",
-			"joinHint": "Paste the pairing code from your other device.",
-			"codePlaceholder": "Paste pairing code",
-			"pairingCode": "Pairing code",
-			"pairDevice": "Pair",
-			"pairing": "Pairing…",
-			"noPairedDevices": "No paired devices yet",
-			"noPairedDevicesHint": "Pair another phone or computer to send files without sharing tickets each time.",
 			"searchPlaceholder": "Search paired devices",
-			"searchNoResults": "No paired devices match your search.",
-			"devicePaired": "Device paired",
 			"pairFailed": "Pairing failed",
-			"deviceRemoved": "Device removed",
-			"removeFailed": "Could not remove device",
-			"removeDevice": "Remove device",
-			"removingDevice": "Removing device…",
-			"removeConfirmTitle": "Remove {{name}}?",
-			"removeConfirmBody": "This device will be unpaired. You will have to pair again with a new code before you can send files between them.",
-			"removeConfirmAction": "Remove device",
 			"statusOnline": "Online",
 			"statusOffline": "Offline",
 			"statusConnecting": "Connecting...",
 			"statusUnpaired": "Unpaired",
 			"statusRePairRequired": "Re-pair required",
-			"unpairedHint": "This device removed the pairing. Remove it from your list.",
 			"deviceUnpairedToast": "{{name}} unpaired this device",
-			"copied": "Pairing code copied",
 			"nearby": {
-				"heading": "Nearby",
-				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
-				"empty": "No devices found nearby.",
-				"unverified": "Unverified",
-				"pair": "Pair",
-				"pairing": "Pairing…",
-				"pairDeclined": "{{name}} declined the pairing request",
-				"inviteFailed": "Couldn't reach this device",
-				"unavailableTitle": "Nearby is unavailable",
-				"discoverabilityPairedOnlyHint": "Nearby devices can see that this device exists, but not its name.",
-				"discoverabilityOffHint": "This device won't appear on the local network. You can still find and send to others.",
-				"discoverabilityTitle": "Your discoverability",
-				"discoverabilityDescription": "Control how other devices on your local network can find this device.",
-				"discoverabilityEveryone": "Everyone",
-				"discoverabilityEveryoneDesc": "Your device and its name are visible to all nearby devices on the local network.",
-				"discoverabilityPairedOnly": "Paired only",
-				"discoverabilityPairedOnlyDesc": "Nearby devices can see that this device exists, but not its name.",
-				"discoverabilityOff": "Off",
-				"discoverabilityOffDesc": "This device won't appear on the local network. You can still find and send to others."
+				"inviteFailed": "Couldn't reach this device"
 			}
 		},
 		"network": {
@@ -509,7 +369,6 @@
 	},
 	"updater": {
 		"newUpdateTitle": "New update!",
-		"newVersionAvailable": "New version {{version}} is available.",
 		"newVersionAvailableInline": "A new version is available - {{version}}",
 		"updateNow": "Update now",
 		"later": "Later",
@@ -593,8 +452,10 @@
 		}
 	},
 	"pairing": {
+		"title": "Pair a device",
+		"codeAria": "Code {{code}}",
+		"codeNote": "On the other device, open Pair a device and enter this code. Or enter its code below.",
 		"verification": {
-			"title": "Confirm it's you",
 			"description": "Waiting for {{name}} to accept.",
 			"unavailable": "Couldn't compute a verification code for this device. {{name}} won't be able to confirm it's you.",
 			"close": "Close"
@@ -602,19 +463,18 @@
 	},
 	"history": {
 		"title": "History",
+		"from": "From {{name}}",
+		"to": "To {{name}}",
 		"clearAll": "Clear all",
 		"clearAllConfirmTitle": "Clear all history?",
 		"clearAllConfirmBody": "This removes every transfer from this list and frees any leftover partial downloads. It does not delete files you have already received.",
 		"clearAllDone": "History cleared",
 		"clearAllFailed": "Could not clear history",
-		"removeFailed": "Could not remove that transfer",
 		"filters": {
-			"all": "All",
 			"completed": "Completed",
 			"failed": "Failed",
 			"cancelled": "Cancelled",
-			"interrupted": "Interrupted",
-			"count": "{{count}} shown"
+			"interrupted": "Interrupted"
 		},
 		"status": {
 			"inProgress": "In progress",
@@ -624,44 +484,151 @@
 			"interrupted": "Interrupted"
 		},
 		"empty": {
-			"title": "Nothing here yet",
-			"filtered": "No transfers match this filter.",
+			"title": "No transfers yet",
 			"description": "Files you send and receive will be listed here."
 		},
 		"row": {
-			"items": "{{count}} items",
 			"devices": "{{count}} devices",
-			"directionSent": "Sent",
-			"directionReceived": "Received",
 			"unknownItem": "Unknown item",
 			"unknownDevice": "Unknown device",
-			"duration": "Time taken",
-			"speed": "Speed",
-			"savedTo": "Saved to",
-			"error": "What went wrong",
-			"toggleDetails": "Show details",
-			"conflicts": "{{count}} files were renamed to avoid overwriting existing ones.",
-			"remove": "Remove from history",
-			"removeConfirmTitle": "Remove this transfer?",
-			"removeConfirmBody": "This removes the entry from your history. Files you already received stay on this device.",
-			"removeConfirmBodyResumable": "This removes the entry from your history and frees the {{size}} of leftover partial data, so this transfer can no longer be resumed. Files you already received stay on this device.",
-			"open": "Open",
 			"openFailed": "Could not open that transfer",
 			"missingTitle": "Files are no longer there",
 			"missingBody": "Nothing from this transfer is left in {{path}}. It was moved or deleted after the transfer finished.",
 			"unknownDestination": "its destination"
 		},
-		"temp": {
-			"cleared": "Space freed",
-			"clearFailed": "Could not free that space",
-			"clearSized": "Free up {{size}}"
-		},
 		"settings": {
-			"title": "Transfer history",
 			"description": "Keep a record of what you send and receive on this device.",
 			"toggle": "Record transfers",
 			"toggleHint": "Turning this off stops new entries. Anything already recorded stays until you clear it."
 		}
+	},
+	"contacts": {
+		"online": "Online",
+		"offline": "Offline",
+		"seen": "Seen {{when}}",
+		"myDevices": "My devices",
+		"emptyBody": "Add your other devices and the people you send to.",
+		"nameOnDevice": "Name on this device",
+		"addedByLink": "Added by link",
+		"notAccepting": "Not delivered: {{name}} isn’t accepting files from this device.",
+		"acceptWithoutAsking": "Accept without asking",
+		"isMyDevice": "This is my device",
+		"isMyDeviceHint": "Shown under My devices",
+		"remove": "Remove contact",
+		"save": "Save",
+		"failed": "That didn’t work. Try again.",
+		"editName": "Edit name",
+		"add": {
+			"tabQr": "My QR",
+			"tabNearby": "Nearby",
+			"tabLink": "Link",
+			"noCode": "Your code isn’t ready yet.",
+			"pastePlaceholder": "Paste their code",
+			"join": "Add",
+			"copied": "Code copied",
+			"add": "Add",
+			"onThisNetwork": "On this Wi-Fi",
+			"nearbyScanning": "Looking for people on this Wi-Fi…",
+			"nearbyEmptyTitle": "No one found nearby. Check that:",
+			"nearbyReasonWifi": "You’re both on the same Wi-Fi",
+			"nearbyReasonOpen": "DashBeam is open on their device",
+			"nearbyReasonVisible": "Their discoverability is set to “Everyone”",
+			"nearbyReasonNetwork": "You’re not on a guest or work network. These often hide devices from each other.",
+			"nearbyBlocked": "This network doesn’t let devices find each other",
+			"nearbyNotSupported": "Nearby isn’t available on this device",
+			"nearbyFallbackBody": "You can still add them with a QR code or link. Those work on any network.",
+			"nearbyDetails": "Details",
+			"showQr": "Show QR code",
+			"shareLink": "Share link",
+			"typeCode": "Type a code instead",
+			"nearbyNote": "Names and photos appear after you’re connected.",
+			"createLink": "Create a one-time link",
+			"linkNote": "Works once, for 10 minutes. You’ll confirm before they’re added.",
+			"pasteLink": "Paste their invite link",
+			"linkSent": "Sent. They’ll confirm on their side.",
+			"linkFailed": "Couldn’t use that link",
+			"linkUnreachable": "Their device didn’t answer. Make sure DashBeam is open there.",
+			"added": "{{name}} added",
+			"deviceAdded": "{{name}} is yours now",
+			"done": "Done"
+		},
+		"request": {
+			"title": "New contact",
+			"wantsToAdd": "{{name}} wants to add you",
+			"codeHint": "{{name}}’s screen should show the same code. Accept only if it matches.",
+			"viaLink": "{{name}} used your invite link. Accept only if you sent it to them."
+		},
+		"verify": {
+			"title": "Check the code",
+			"codeHint": "{{name}}’s screen should show the same code."
+		}
+	},
+	"receiveScreen": {
+		"title": "Receive",
+		"receive": "Receive",
+		"placeholder": "Paste a DashBeam link",
+		"iosTitle": "Keep DashBeam open to receive",
+		"iosBody": "iPhone pauses apps in the background. Your contacts can still send when you open it.",
+		"sender": "Sender",
+		"receiving": "Receiving",
+		"received": "Received",
+		"stopped": "Stopped",
+		"done": "Done",
+		"showInFolder": "Show in folder",
+		"conflictTitle": "Already in the folder",
+		"keepBoth": "Keep both",
+		"replace": "Replace",
+		"visibleAs": "Visible as {{name}}",
+		"visibilityTitle": "Who can see me",
+		"visibilityEveryone": "Everyone nearby",
+		"visibilityPaired": "Paired devices",
+		"visibilityNobody": "No one",
+		"visibilityEveryoneHint": "Nearby devices can see {{name}} and send you files.",
+		"visibilityPairedHint": "Only your paired devices can send you files.",
+		"visibilityNobodyHint": "You're hidden. Paired devices can still send to you.",
+		"offerWaiting": "{{name}} wants to send {{what}}",
+		"viewOffer": "View",
+		"receivedFrom": "Received from {{name}}",
+		"visibilityFailed": "Couldn't change who can see you",
+		"haveCode": "Have a code or link?"
+	},
+	"incoming": {
+		"oneFile": "1 file",
+		"files": "{{count}} files",
+		"accept": "Accept",
+		"decline": "Decline",
+		"unknownSender": "A paired device"
+	},
+	"incomingRequest": {
+		"title": "{{name}} wants to send you",
+		"savesTo": "saves to {{path}}"
+	},
+	"outboxScreen": {
+		"waitingOnline": "Sends when they’re online",
+		"sendingSoon": "Sending soon",
+		"stillSendQuestion": "Waiting over a week. Still send?",
+		"stillSend": "Still send",
+		"missing": "Files were moved or deleted",
+		"checkAgain": "Check the files again"
+	},
+	"settingsScreen": {
+		"title": "Settings",
+		"receiving": "Receiving",
+		"app": "App",
+		"about": "About",
+		"version": "Version",
+		"relay": "Relay",
+		"thisDevice": "This device",
+		"deviceName": "Device name",
+		"pairedDevices": "Paired devices",
+		"advanced": "Advanced",
+		"theme": "Appearance",
+		"themeSystem": "System",
+		"themeLight": "Light",
+		"themeDark": "Dark",
+		"otherThemes": "More themes",
+		"themeNone": "None",
+		"back": "Back"
 	},
 	"supportPrompt": {
 		"title": "Enjoying DashBeam?",
@@ -674,5 +641,26 @@
 		"survey": "Help shape DashBeam Pro: take the 1-minute survey",
 		"maybeLater": "Maybe later",
 		"dontAskAgain": "Don't ask again"
+	},
+	"nav": {
+		"history": "History",
+		"main": "Main",
+		"send": "Send",
+		"receive": "Receive",
+		"settings": "Settings",
+		"waiting": "{{count}} waiting"
+	},
+	"selection": {
+		"from": "From {{name}}",
+		"more": "+ {{count}} more",
+		"edit": "Edit"
+	},
+	"drop": {
+		"prompt": "Drop files or folders here",
+		"promptTouch": "Choose what to send",
+		"files": "Choose files",
+		"folder": "Folder",
+		"photos": "Photos",
+		"dropHere": "Drop to add"
 	}
 }

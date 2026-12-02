@@ -33,6 +33,9 @@
 		"goHome": "Domů"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Některé z těchto souborů už nejsou k dispozici, takže nic nebylo odesláno. Odeslání zůstane v seznamu, dokud ho nezahodíte."
+		},
 		"title": "Odeslat",
 		"subtitle": "Sdílejte soubory nebo složky pomocí šifrovaného peer-to-peer spojení.",
 		"stoppingTransmission": "Zastavování přenosu...",

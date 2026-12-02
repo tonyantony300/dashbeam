@@ -33,6 +33,9 @@
 		"goHome": "Kezdőlap"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Néhány fájl már nem érhető el, ezért semmi nem lett elküldve. A küldés addig marad a listán, amíg el nem vetted."
+		},
 		"title": "Küldés",
 		"subtitle": "Fájlok és könyvtárak megosztása titkosított közvetlen kapcsolaton keresztül az interneten át.",
 		"stoppingTransmission": "Átvitel leállítása...",

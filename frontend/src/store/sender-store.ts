@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AlertDialogState, AlertType } from '../types/ui'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
+import type { PeerProgress } from '../lib/transfer-events'
 
 // Define explicit view states for predictable UI rendering
 export type SenderViewState = 'IDLE' | 'SHARING' | 'TRANSPORTING' | 'SUCCESS'
@@ -17,6 +18,14 @@ export interface SenderStore {
 	thumbnailUrl: string | null
 	transferMetadata: TransferMetadata | null
 	transferProgress: TransferProgress | null
+	/** Each recipient's own progress and outcome, keyed by endpoint id. */
+	peerProgress: Record<string, PeerProgress>
+	/** Who the current send goes to; null = not sending to recipients. Kept here so leaving Send does not lose it. */
+	recipients: string[] | null
+	/** Per recipient: whether its invite was delivered. */
+	results: Record<string, boolean>
+	/** Per recipient: the ticket its invite was offered on. Matching the current ticket means it is not offered again. */
+	invites: Record<string, string>
 
 	// UI flags
 	isLoading: boolean
@@ -24,6 +33,8 @@ export interface SenderStore {
 	isBroadcastMode: boolean
 	alertDialog: AlertDialogState
 	activeConnectionCount: number
+	/** Paired device to offer the next share to without asking (share-sheet shortcut or Resume). */
+	pendingSendTarget: string | null
 
 	// Actions
 	setViewState: (state: SenderViewState) => void
@@ -36,12 +47,19 @@ export interface SenderStore {
 	setThumbnailUrl: (url: string | null) => void
 	setTransferMetadata: (metadata: TransferMetadata | null) => void
 	setTransferProgress: (progress: TransferProgress | null) => void
+	setPeerProgress: (progress: PeerProgress) => void
+	clearPeerProgress: () => void
+	setRecipients: (recipients: string[] | null) => void
+	setResults: (results: Record<string, boolean>) => void
+	markInvited: (id: string, ticket: string) => void
+	forgetInvites: (ids: string[]) => void
 	setIsLoading: (loading: boolean) => void
 	setCopySuccess: (success: boolean) => void
 	setIsBroadcastMode: (enabled: boolean) => void
 	toggleBroadcastMode: () => void
 	setAlertDialog: (dialog: AlertDialogState) => void
 	setActiveConnectionCount: (count: number) => void
+	setPendingSendTarget: (endpointId: string | null) => void
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 
@@ -57,9 +75,15 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	selectedPaths: [],
 	selectedPath: null,
 	pathType: null,
+	pendingSendTarget: null,
+	setPendingSendTarget: (pendingSendTarget) => set({ pendingSendTarget }),
 	thumbnailUrl: null,
 	transferMetadata: null,
 	transferProgress: null,
+	peerProgress: {},
+	recipients: null,
+	results: {},
+	invites: {},
 	isLoading: false,
 	copySuccess: false,
 	isBroadcastMode: false,
@@ -113,6 +137,31 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 		set({ transferMetadata })
 	},
 	setTransferProgress: (transferProgress) => set({ transferProgress }),
+	setPeerProgress: (progress) =>
+		set((state) => {
+			const prev = state.peerProgress[progress.endpointId]
+			const relaySince =
+				progress.route === 'relay'
+					? (prev?.relaySince ?? Date.now())
+					: undefined
+			return {
+				peerProgress: {
+					...state.peerProgress,
+					[progress.endpointId]: { ...progress, relaySince },
+				},
+			}
+		}),
+	clearPeerProgress: () => set({ peerProgress: {} }),
+	setRecipients: (recipients) => set({ recipients }),
+	setResults: (results) => set({ results }),
+	markInvited: (id, ticket) =>
+		set((state) => ({ invites: { ...state.invites, [id]: ticket } })),
+	forgetInvites: (ids) =>
+		set((state) => {
+			const invites = { ...state.invites }
+			for (const id of ids) delete invites[id]
+			return { invites }
+		}),
 	setIsLoading: (isLoading) => set({ isLoading }),
 	setCopySuccess: (copySuccess) => set({ copySuccess }),
 	setIsBroadcastMode: (isBroadcastMode) => set({ isBroadcastMode }),
@@ -151,6 +200,11 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 			thumbnailUrl: null,
 			transferMetadata: null,
 			transferProgress: null,
+			peerProgress: {},
+			// Only teardown reaches here; a finished transfer keeps them for the Sent screen.
+			recipients: null,
+			results: {},
+			invites: {},
 			isLoading: false,
 			isBroadcastMode: false,
 			activeConnectionCount: 0,

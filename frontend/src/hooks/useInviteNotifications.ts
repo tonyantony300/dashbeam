@@ -1,8 +1,12 @@
 import { useEffect } from 'react'
 import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
-import { isKnownPairedEndpoint } from '@/lib/pairing-api'
-import { shouldAutoAccept } from '@/lib/auto-accept'
+import {
+	decideInvite,
+	parseInvitePayload,
+	parseInviteResponsePayload,
+	parseJsonObject,
+} from '@/lib/invite-routing'
 import {
 	pairingDataHydrated,
 	usePairingDataStore,
@@ -41,20 +45,10 @@ export function useInviteNotifications(): void {
 			void sendSystemNotification(content)
 		}
 
-		const parse = (raw: unknown): Record<string, unknown> | null => {
-			try {
-				const value = JSON.parse(String(raw))
-				return typeof value === 'object' && value !== null
-					? (value as Record<string, unknown>)
-					: null
-			} catch {
-				return null
-			}
-		}
-
-		const register = async (
+		const register = async <T>(
 			event: string,
-			handler: (payload: Record<string, unknown>) => void
+			parse: (raw: unknown) => T | null,
+			handler: (payload: T) => void
 		) => {
 			const stop = await listen(event, (e: { payload: unknown }) => {
 				const payload = parse(e.payload)
@@ -68,41 +62,42 @@ export function useInviteNotifications(): void {
 		}
 
 		const setup = async () => {
-			await register('nearby-pair-request-received', (payload) => {
-				notify('pair-request', payload)
-			})
+			await register(
+				'nearby-pair-request-received',
+				parseJsonObject,
+				(payload) => {
+					notify('pair-request', payload)
+				}
+			)
 
-			await register('paired-invite-received', (payload) => {
-				void (async () => {
-					// Without this wait a paired sender's invite briefly looks
-					// unpaired and gets announced as "nearby". Same guard the
-					// dialog listeners use.
-					await pairingDataHydrated()
-					if (disposed) return
-					const { devices } = usePairingDataStore.getState()
-					const endpointId = String(payload.remote_endpoint_id ?? '')
-					if (!isKnownPairedEndpoint(devices, endpointId)) {
-						notify('invite-nearby', payload)
-						return
-					}
-					// A trusted device's transfer starts with nobody watching, so
-					// the banner says it is already happening rather than asking.
-					notify(
-						shouldAutoAccept(devices, endpointId)
-							? 'invite-auto-accepted'
-							: 'invite-paired',
-						payload
-					)
-				})()
-			})
+			await register(
+				'paired-invite-received',
+				parseInvitePayload,
+				(payload) => {
+					void (async () => {
+						// Without this wait a paired sender's invite briefly looks
+						// unpaired and gets announced as "nearby". Same guard the
+						// dialog listeners use.
+						await pairingDataHydrated()
+						if (disposed) return
+						const { devices } = usePairingDataStore.getState()
+						const { notice } = decideInvite(payload, devices)
+						notify(notice, payload)
+					})()
+				}
+			)
 
-			await register('paired-invite-response', (payload) => {
-				// An accept leads into a transfer that reports itself.
-				if (payload.response !== 'declined') return
-				notify('invite-declined', payload)
-			})
+			await register(
+				'paired-invite-response',
+				parseInviteResponsePayload,
+				(payload) => {
+					// An accept leads into a transfer that reports itself.
+					if (payload.response !== 'declined') return
+					notify('invite-declined', payload)
+				}
+			)
 
-			await register('device-paired', (payload) => {
+			await register('device-paired', parseJsonObject, (payload) => {
 				notify('device-paired', payload)
 			})
 		}

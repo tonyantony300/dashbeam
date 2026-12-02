@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNodeCapability } from '@/hooks/useNodeCapability'
 import { getMeasuredSize } from '@/hooks/useSelectionDetails'
+import { useSupportPromptStore } from '@/store/support-prompt-store'
 import {
 	applyPresencePatch,
 	usePairedDeviceEvents,
 } from '@/hooks/usePairedDeviceEvents'
+import { canOfferInvite } from '@/lib/invite-routing'
 import { incrementPairedSendCount } from '@/lib/paired-send-counts'
 import {
 	inviteNearbyDevice,
@@ -12,9 +14,17 @@ import {
 	isPairedDeviceActive,
 	listPairedDevices,
 	type PairedDevice,
+	sortPairedDevicesForList,
 } from '@/lib/pairing-api'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
+import { getPairedSendCounts } from '@/lib/paired-send-counts'
+import { setShareTargets } from '@/plugins/nativeUtils'
 import { invoke, listen, type UnlistenFn } from '@/lib/platform-api'
+import { createOutgoingTransfer } from '@/lib/outgoing-transfer'
+import {
+	type UnfinishedSend,
+	resumeUnfinishedSend,
+} from '@/lib/resumable-selection'
 import { mergeRestoredPaths } from '@/lib/selection-summary'
 import {
 	getWebPreviewErrorMessage,
@@ -22,17 +32,19 @@ import {
 } from '@/lib/web-preview-error'
 import { useNearbyStore } from '@/store/nearby-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
-import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { toastManager } from '../components/ui/toast'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import { getDiscoveryConfigArg } from '../lib/discovery'
 import { getRelayConfigArg } from '../lib/relay'
 import { copyTextToClipboard } from '../lib/utils'
 import { useSenderStore } from '../store/sender-store'
+import { useUnfinishedSendsStore } from '../store/unfinished-sends-store'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
 import type { AlertType } from '../types/ui'
 import {
+	PEER_PROGRESS,
 	parseCompletionPayload,
+	parsePeerProgress,
 	parseProgressPayload,
 } from '../lib/transfer-events'
 
@@ -71,7 +83,8 @@ export interface UseSenderReturn {
 	) => Promise<void>
 	handleFilesSelect: (
 		paths: string[],
-		pathType?: 'file' | 'directory'
+		pathType?: 'file' | 'directory',
+		options?: { replace?: boolean }
 	) => Promise<void>
 	clearSelectedPath: () => void
 	removeSelectedPaths: (paths: string[]) => void
@@ -82,10 +95,24 @@ export interface UseSenderReturn {
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 	resetForNewTransfer: () => Promise<void>
+	resumeSend: (
+		send: UnfinishedSend,
+		options?: { reportMissing?: () => void }
+	) => Promise<boolean>
 }
 
+// A share aimed at a device waits this long for presence before it is reported unsent.
+const PENDING_SEND_TARGET_WAIT_MS = 30_000
+
+/**
+ * Mounted once by SenderProvider. The share lifecycle lives here, not in the
+ * Send screen, so a completion that arrives while Settings is open still lands.
+ */
 export function useSender(): UseSenderReturn {
 	const { t } = useTranslation()
+	// Read at call time, so alert text follows the current language.
+	const translate = useRef(t)
+	translate.current = t
 
 	// Get store state and actions
 	const {
@@ -101,22 +128,14 @@ export function useSender(): UseSenderReturn {
 		transferProgress,
 		isBroadcastMode,
 		activeConnectionCount,
-		setViewState,
-		setTicket,
-		setSelectedPaths,
 		addSelectedPaths,
 		removeSelectedPaths: removeSelectedPathsFromStore,
+		setSelectedPaths,
 		setPathType,
-		setIsLoading,
 		setCopySuccess,
-		setTransferMetadata,
-		setTransferProgress,
-		setIsBroadcastMode,
+		setActiveConnectionCount,
 		showAlert,
 		closeAlert,
-		resetToIdle,
-		resetForBroadcast,
-		setActiveConnectionCount,
 	} = useSenderStore()
 
 	const [pairedDevices, setPairedDevices] = useState<PairedDevice[]>([])
@@ -156,6 +175,25 @@ export function useSender(): UseSenderReturn {
 		void refreshPairedDevices()
 	}, [refreshPairedDevices])
 
+	// Most-used paired devices become direct targets in the Android share sheet.
+	// Keyed on ids and names so presence updates don't republish.
+	const shareTargetsKey = JSON.stringify(
+		IS_ANDROID
+			? sortPairedDevicesForList(
+					pairedDevices.filter(isPairedDeviceActive),
+					getPairedSendCounts()
+				).map((d) => ({ id: d.endpoint_id, name: d.display_name }))
+			: []
+	)
+	useEffect(() => {
+		// shortcut: an empty list is skipped so the pre-load [] doesn't wipe shortcuts; unpairing the
+		// last device leaves its shortcut until the next pairing change (it then fails to invite).
+		if (!IS_ANDROID || shareTargetsKey === '[]') return
+		setShareTargets(JSON.parse(shareTargetsKey)).catch((error) =>
+			console.warn('Failed to publish share targets:', error)
+		)
+	}, [shareTargetsKey])
+
 	useEffect(() => {
 		if (!ticket) {
 			setPairedInviteStatus({})
@@ -170,386 +208,134 @@ export function useSender(): UseSenderReturn {
 		onRefresh: refreshPairedDevices,
 	})
 
-	// Refs for event listeners
-	const latestProgressRef = useRef<TransferProgress | null>(null)
-	const transferStartTimeRef = useRef<number | null>(null)
-	const progressUpdateIntervalRef = useRef<ReturnType<
-		typeof setInterval
-	> | null>(null)
-	const wasManuallyStoppedRef = useRef(false)
-	const selectedPathRef = useRef<string | null>(null)
-	const pathTypeRef = useRef<'file' | 'directory' | null>(null)
-
-	useEffect(() => {
-		selectedPathRef.current = selectedPath
-	}, [selectedPath])
-
-	useEffect(() => {
-		pathTypeRef.current = pathType
-	}, [pathType])
+	// The lifecycle state (progress loop, start time, offer, manual-stop flag) lives in the plain module.
+	const [transfer] = useState(() =>
+		createOutgoingTransfer({
+			store: useSenderStore,
+			unfinished: useUnfinishedSendsStore,
+			invoke,
+			isWeb: IS_WEB,
+			timers: {
+				setInterval: (run, ms) => setInterval(run, ms),
+				clearInterval: (handle) =>
+					clearInterval(handle as ReturnType<typeof setInterval>),
+				setTimeout: (run, ms) => {
+					setTimeout(run, ms)
+				},
+			},
+			sendConfig: () => ({
+				relay: getRelayConfigArg(),
+				discovery: getDiscoveryConfigArg(),
+			}),
+			messages: {
+				sharingFailed: (error) => ({
+					title: translate.current('common:errors.sharingFailed'),
+					description: isWebPreviewError(error)
+						? getWebPreviewErrorMessage(
+								error,
+								translate.current('common:webPreview.transferUnavailable')
+							)
+						: `${translate.current('common:errors.sharingFailedDesc')}: ${error}`,
+				}),
+				stopSharingFailed: (error) => ({
+					title: translate.current('common:errors.stopSharingFailed'),
+					description: `${translate.current('common:errors.stopSharingFailedDesc')}: ${error}`,
+				}),
+			},
+		})
+	)
 
 	useEffect(() => {
 		let disposed = false
-		let unlistenStart: UnlistenFn | undefined
-		let unlistenProgress: UnlistenFn | undefined
-		let unlistenComplete: UnlistenFn | undefined
-		let unlistenFailed: UnlistenFn | undefined
-		let unlistenActiveCount: UnlistenFn | undefined
-		let unlistenDevicePaired: UnlistenFn | undefined
-		let unlistenInviteResponse: UnlistenFn | undefined
+		const unlistens: UnlistenFn[] = []
 
-		const safeUnlisten = (unlisten?: UnlistenFn) => {
-			if (unlisten) {
+		// Registers in order; a listener that resolves after unmount is dropped at once.
+		const subscribe = async (
+			event: string,
+			handler: (event: { payload: unknown }) => void
+		) => {
+			const unlisten = await listen(event, handler)
+			if (disposed) {
 				unlisten()
+			} else {
+				unlistens.push(unlisten)
 			}
 		}
 
 		const setupListeners = async () => {
-			const nextUnlistenActiveCount = await listen(
-				'active-connection-count',
-				(event: any) => {
-					try {
-						const count = parseInt(event.payload as string, 10)
-						if (!Number.isNaN(count)) {
-							setActiveConnectionCount(count)
-						}
-					} catch (error) {
-						console.error(
-							'Failed to parse active connection count event:',
-							error
-						)
+			await subscribe('active-connection-count', (event) => {
+				try {
+					const count = parseInt(event.payload as string, 10)
+					if (!Number.isNaN(count)) {
+						setActiveConnectionCount(count)
 					}
+				} catch (error) {
+					console.error('Failed to parse active connection count event:', error)
 				}
-			)
-			if (disposed) {
-				nextUnlistenActiveCount()
-			} else {
-				unlistenActiveCount = nextUnlistenActiveCount
-			}
+			})
 
-			const nextUnlistenDevicePaired = await listen('device-paired', () => {
+			await subscribe('device-paired', () => {
 				void refreshPairedDevices()
 			})
-			if (disposed) {
-				nextUnlistenDevicePaired()
-			} else {
-				unlistenDevicePaired = nextUnlistenDevicePaired
-			}
 
-			const nextUnlistenInviteResponse = await listen(
-				'paired-invite-response',
-				(event: { payload: unknown }) => {
-					try {
-						const payload =
-							typeof event.payload === 'string'
-								? (JSON.parse(event.payload) as {
-										endpoint_id: string
-										response: string
-									})
-								: (event.payload as {
-										endpoint_id: string
-										response: string
-									})
-						if (!payload?.endpoint_id) return
-						setInviteStatus(payload.endpoint_id, null)
-					} catch {
-						// Ignore malformed invite response payloads
-					}
-				}
-			)
-			if (disposed) {
-				nextUnlistenInviteResponse()
-			} else {
-				unlistenInviteResponse = nextUnlistenInviteResponse
-			}
-
-			const nextUnlistenStart = await listen('transfer-started', () => {
-				const storeState = useSenderStore.getState()
-
-				transferStartTimeRef.current = Date.now()
-				latestProgressRef.current = null
-
-				// In broadcast mode, stay in SHARING state instead of transitioning to TRANSPORTING
-				if (storeState.isBroadcastMode) {
-					setTransferProgress(null)
-					setTransferMetadata(null)
-					wasManuallyStoppedRef.current = false
-
-					if (progressUpdateIntervalRef.current) {
-						clearInterval(progressUpdateIntervalRef.current)
-					}
-					progressUpdateIntervalRef.current = setInterval(() => {
-						const currentViewState = useSenderStore.getState().viewState
-						if (latestProgressRef.current && currentViewState === 'SHARING') {
-							setTransferProgress(latestProgressRef.current)
-						}
-					}, 50)
-				} else {
-					setViewState('TRANSPORTING')
-					setTransferProgress(null)
-					setTransferMetadata(null)
-					wasManuallyStoppedRef.current = false
-
-					if (progressUpdateIntervalRef.current) {
-						clearInterval(progressUpdateIntervalRef.current)
-					}
-					progressUpdateIntervalRef.current = setInterval(() => {
-						const currentViewState = useSenderStore.getState().viewState
-						if (
-							latestProgressRef.current &&
-							currentViewState === 'TRANSPORTING'
-						) {
-							setTransferProgress(latestProgressRef.current)
-						}
-					}, 50)
-				}
-			})
-			if (disposed) {
-				nextUnlistenStart()
-			} else {
-				unlistenStart = nextUnlistenStart
-			}
-
-			const nextUnlistenProgress = await listen(
-				'transfer-progress',
-				(event: any) => {
-					try {
-						const storeState = useSenderStore.getState()
-						const canAcceptProgress =
-							storeState.viewState === 'TRANSPORTING' ||
-							(storeState.isBroadcastMode && storeState.viewState === 'SHARING')
-						if (!canAcceptProgress) {
-							return
-						}
-
-						// The engine already windows the speed and derives the ETA
-						// from it; averaging again here only adds lag.
-						const progress = parseProgressPayload(event.payload as string)
-						if (progress) {
-							latestProgressRef.current = progress
-						}
-					} catch (error) {
-						console.error('Failed to parse progress event:', error)
-					}
-				}
-			)
-			if (disposed) {
-				nextUnlistenProgress()
-			} else {
-				unlistenProgress = nextUnlistenProgress
-			}
-
-			const nextUnlistenComplete = await listen(
-				'transfer-completed',
-				async (event: any) => {
-					const storeState = useSenderStore.getState()
-
-					// Guard: Skip if manually stopped
-					if (wasManuallyStoppedRef.current) {
-						return
-					}
-
-					// Guard: Skip if already reset to IDLE (delayed event after reset)
-					if (storeState.viewState === 'IDLE') {
-						return
-					}
-
-					// Guard: Skip if selectedPath is null in store (already reset)
-					if (!storeState.selectedPath) {
-						return
-					}
-
-					// Guard: Skip stale completion for a non-active transfer session.
-					// In normal mode completion is only valid while actively transporting.
-					if (
-						!storeState.isBroadcastMode &&
-						storeState.viewState !== 'TRANSPORTING'
-					) {
-						return
-					}
-
-					if (progressUpdateIntervalRef.current) {
-						clearInterval(progressUpdateIntervalRef.current)
-						progressUpdateIntervalRef.current = null
-					}
-
-					if (latestProgressRef.current) {
-						setTransferProgress(latestProgressRef.current)
-					}
-
-					await new Promise((resolve) => setTimeout(resolve, 10))
-
-					useSupportPromptStore.getState().recordCompletion()
-					const endTime = Date.now()
-					// Prefer the engine's wire time: the wall clock here also
-					// covers connection setup and the completion debounce.
-					const completion = parseCompletionPayload(event?.payload)
-					const duration =
-						completion?.durationMs ??
-						(transferStartTimeRef.current
-							? endTime - transferStartTimeRef.current
-							: 0)
-
-					const currentPath = selectedPathRef.current
-					const currentPathType = pathTypeRef.current
-					const currentBroadcastMode = storeState.isBroadcastMode
-
-					// Use store's selectedPath as source of truth (not the ref)
-					const pathToUse = storeState.selectedPath || currentPath
-					if (pathToUse) {
-						const fileName = pathToUse.split('/').pop() || 'Unknown'
-						const estimatedFileSize = latestProgressRef.current?.totalBytes || 0
-						const pathTypeToUse = storeState.pathType || currentPathType
-						const itemCount = storeState.selectedPaths.length
-						const shouldResolveExactSize = itemCount <= 1
-
-						setTransferMetadata({
-							fileName,
-							fileSize: estimatedFileSize,
-							duration,
-							startTime: transferStartTimeRef.current || endTime,
-							endTime,
-							pathType: pathTypeToUse,
-							itemCount,
+			await subscribe('paired-invite-response', (event) => {
+				try {
+					const payload =
+						typeof event.payload === 'string'
+							? (JSON.parse(event.payload) as {
+									endpoint_id: string
+									response: string
+								})
+							: (event.payload as {
+									endpoint_id: string
+									response: string
+								})
+					if (!payload?.endpoint_id) return
+					setInviteStatus(payload.endpoint_id, null)
+					if (payload.response === 'declined') {
+						useSenderStore.getState().setPeerProgress({
+							endpointId: payload.endpoint_id,
+							bytes: 0,
+							total: 0,
+							speedBps: 0,
+							state: 'declined',
 						})
-
-						// Check if broadcast mode is enabled
-						if (currentBroadcastMode) {
-							// In broadcast mode: reset to listening state after a brief delay
-							// Note: active connection count is now managed by active-connection-count event
-							setTimeout(() => {
-								resetForBroadcast()
-								latestProgressRef.current = null
-								transferStartTimeRef.current = null
-							}, 2000)
-						} else {
-							// Normal mode: show success screen
-							setViewState('SUCCESS')
-							setTransferProgress(null)
-						}
-
-						try {
-							if (shouldResolveExactSize) {
-								const fileSize = await invoke<number>('get_file_size', {
-									path: pathToUse,
-								})
-								setTransferMetadata({
-									fileName,
-									fileSize,
-									duration,
-									startTime: transferStartTimeRef.current || endTime,
-									endTime,
-									pathType: pathTypeToUse,
-									itemCount,
-								})
-							}
-						} catch (error) {
-							console.error(
-								'[useSender] transfer-completed: failed to get file size:',
-								error
-							)
-						}
-					} else {
-						// This should never happen now due to guards above, but log if it does
-						console.error(
-							'[useSender] transfer-completed: no path available to set metadata',
-							{
-								selectedPathRef: selectedPathRef.current,
-								storeSelectedPath: storeState.selectedPath,
-								storeViewState: storeState.viewState,
-								storeHasMetadata: !!storeState.transferMetadata,
-								wasManuallyStopped: wasManuallyStoppedRef.current,
-								stackTrace: new Error().stack,
-							}
-						)
-						// Don't set SUCCESS without metadata - just log the error
-						// The guards above should prevent this path from being reached
 					}
-				}
-			)
-			if (disposed) {
-				nextUnlistenComplete()
-			} else {
-				unlistenComplete = nextUnlistenComplete
-			}
-
-			const nextUnlistenFailed = await listen('transfer-failed', async () => {
-				const storeState = useSenderStore.getState()
-
-				// Guard: Skip if manually stopped
-				if (wasManuallyStoppedRef.current) {
-					return
-				}
-
-				// Guard: Skip if already reset to IDLE (delayed event after reset)
-				if (storeState.viewState === 'IDLE') {
-					return
-				}
-
-				// Guard: Skip if selectedPath is null in store (already reset)
-				if (!storeState.selectedPath) {
-					return
-				}
-
-				// Guard: Skip stale failed event for a non-active transfer session.
-				if (
-					!storeState.isBroadcastMode &&
-					storeState.viewState !== 'TRANSPORTING'
-				) {
-					return
-				}
-
-				if (progressUpdateIntervalRef.current) {
-					clearInterval(progressUpdateIntervalRef.current)
-					progressUpdateIntervalRef.current = null
-				}
-
-				const currentPath = selectedPathRef.current
-				const currentPathType = pathTypeRef.current
-				const pathToUse = storeState.selectedPath || currentPath
-				const pathTypeToUse = storeState.pathType || currentPathType
-
-				// In broadcast mode, reset to SHARING instead of showing SUCCESS
-				if (storeState.isBroadcastMode) {
-					// Note: active connection count is now managed by active-connection-count event
-					resetForBroadcast()
-					latestProgressRef.current = null
-					transferStartTimeRef.current = null
-					return
-				}
-
-				const endTime = Date.now()
-				const duration = transferStartTimeRef.current
-					? endTime - transferStartTimeRef.current
-					: 0
-
-				if (pathToUse) {
-					const fileName = pathToUse.split('/').pop() || 'Unknown'
-					const itemCount = storeState.selectedPaths.length
-					setTransferMetadata({
-						fileName,
-						fileSize: 0,
-						duration,
-						startTime: transferStartTimeRef.current || endTime,
-						endTime,
-						wasStopped: true,
-						pathType: pathTypeToUse,
-						itemCount,
-					})
-					setViewState('SUCCESS')
-					setTransferProgress(null)
-				} else {
-					console.warn(
-						'[useSender] transfer-failed: NO PATH AVAILABLE - this should not happen due to guards!'
-					)
-					// Don't set SUCCESS without metadata - guards should prevent this
+				} catch {
+					// Ignore malformed invite response payloads
 				}
 			})
-			if (disposed) {
-				nextUnlistenFailed()
-			} else {
-				unlistenFailed = nextUnlistenFailed
-			}
+
+			await subscribe('transfer-started', () => {
+				transfer.onTransferStarted()
+			})
+
+			await subscribe('transfer-progress', (event) => {
+				try {
+					// The engine already windows the speed and derives the ETA
+					// from it; averaging again here only adds lag.
+					const progress = parseProgressPayload(event.payload as string)
+					if (progress) transfer.onProgress(progress)
+				} catch (error) {
+					console.error('Failed to parse progress event:', error)
+				}
+			})
+
+			await subscribe('transfer-completed', (event) => {
+				useSupportPromptStore.getState().recordCompletion()
+				return transfer.onTransferCompleted(
+					parseCompletionPayload(event.payload)
+				)
+			})
+
+			await subscribe('transfer-failed', () => {
+				transfer.onTransferFailed()
+			})
+
+			await subscribe(PEER_PROGRESS, (event) => {
+				const progress = parsePeerProgress(event.payload)
+				if (progress) transfer.onPeerProgress(progress)
+			})
 		}
 
 		setupListeners().catch((error) => {
@@ -558,30 +344,13 @@ export function useSender(): UseSenderReturn {
 
 		return () => {
 			disposed = true
-			if (progressUpdateIntervalRef.current) {
-				clearInterval(progressUpdateIntervalRef.current)
-				progressUpdateIntervalRef.current = null
+			transfer.dispose()
+			for (const unlisten of unlistens.splice(0)) {
+				unlisten()
 			}
-			safeUnlisten(unlistenStart)
-			safeUnlisten(unlistenProgress)
-			safeUnlisten(unlistenComplete)
-			safeUnlisten(unlistenFailed)
-			safeUnlisten(unlistenActiveCount)
-			safeUnlisten(unlistenDevicePaired)
-			safeUnlisten(unlistenInviteResponse)
-			unlistenStart = undefined
-			unlistenProgress = undefined
-			unlistenComplete = undefined
-			unlistenFailed = undefined
-			unlistenActiveCount = undefined
-			unlistenDevicePaired = undefined
-			unlistenInviteResponse = undefined
 		}
 	}, [
-		setViewState,
-		setTransferMetadata,
-		setTransferProgress,
-		resetForBroadcast,
+		transfer,
 		setActiveConnectionCount,
 		refreshPairedDevices,
 		setInviteStatus,
@@ -589,13 +358,19 @@ export function useSender(): UseSenderReturn {
 
 	const handleFilesSelect = async (
 		paths: string[],
-		providedPathType?: 'file' | 'directory'
+		providedPathType?: 'file' | 'directory',
+		options?: { replace?: boolean }
 	) => {
 		if (!paths.length) {
 			return
 		}
 
-		addSelectedPaths(paths)
+		// Only while idle: mid-share, a platform share keeps appending as before.
+		const replace =
+			Boolean(options?.replace) &&
+			useSenderStore.getState().viewState === 'IDLE'
+		if (replace) setSelectedPaths(paths)
+		else addSelectedPaths(paths)
 		const nextSelectedCount = useSenderStore.getState().selectedPaths.length
 
 		if (nextSelectedCount > 1) {
@@ -608,7 +383,8 @@ export function useSender(): UseSenderReturn {
 			return
 		}
 
-		if (pathTypeRef.current) {
+		// A replaced selection's type is stale, so it is checked again.
+		if (useSenderStore.getState().pathType && !replace) {
 			return
 		}
 
@@ -667,144 +443,8 @@ export function useSender(): UseSenderReturn {
 		syncPathType()
 	}
 
-	const startSharing = async () => {
-		if (!selectedPaths.length) {
-			console.warn(
-				'[useSender] startSharing: no selectedPaths, returning early'
-			)
-			return
-		}
-
-		try {
-			setViewState('IDLE')
-			setTransferMetadata(null)
-			setTransferProgress(null)
-			setActiveConnectionCount(0)
-			transferStartTimeRef.current = null
-			wasManuallyStoppedRef.current = false
-			latestProgressRef.current = null
-
-			setIsLoading(true)
-			const result = await invoke<string>('send_items', {
-				paths: selectedPaths,
-				relay: getRelayConfigArg(),
-				discovery: getDiscoveryConfigArg(),
-			})
-			setTicket(result)
-			setViewState('SHARING')
-		} catch (error) {
-			console.error('[useSender] startSharing: failed:', error)
-			showAlert(
-				t('common:errors.sharingFailed'),
-				isWebPreviewError(error)
-					? getWebPreviewErrorMessage(
-							error,
-							t('common:webPreview.transferUnavailable')
-						)
-					: `${t('common:errors.sharingFailedDesc')}: ${error}`,
-				'error'
-			)
-		} finally {
-			setIsLoading(false)
-		}
-	}
-
-	const stopSharing = async () => {
-		// Always disable broadcast mode when stopping
-		setIsBroadcastMode(false)
-
-		try {
-			const wasActiveTransfer =
-				viewState === 'TRANSPORTING' && !transferMetadata?.wasStopped
-			const isCompletedTransfer = viewState === 'SUCCESS' && transferMetadata
-
-			const currentSelectedPath = selectedPathRef.current
-			const currentTransferStartTime = transferStartTimeRef.current
-			const storeState = useSenderStore.getState()
-
-			if (wasActiveTransfer && currentSelectedPath) {
-				// In broadcast mode, reset to SHARING instead of showing SUCCESS
-				if (storeState.isBroadcastMode) {
-					wasManuallyStoppedRef.current = true
-
-					if (progressUpdateIntervalRef.current) {
-						clearInterval(progressUpdateIntervalRef.current)
-						progressUpdateIntervalRef.current = null
-					}
-
-					resetForBroadcast()
-					latestProgressRef.current = null
-					transferStartTimeRef.current = null
-				} else {
-					wasManuallyStoppedRef.current = true
-
-					if (progressUpdateIntervalRef.current) {
-						clearInterval(progressUpdateIntervalRef.current)
-						progressUpdateIntervalRef.current = null
-					}
-
-					const endTime = Date.now()
-					const fileName = currentSelectedPath.split('/').pop() || 'Unknown'
-					const currentPathType = pathTypeRef.current
-					const itemCount = storeState.selectedPaths.length
-
-					const stoppedMetadata: TransferMetadata = {
-						fileName,
-						fileSize: 0,
-						duration: 0,
-						startTime: currentTransferStartTime || endTime,
-						endTime,
-						wasStopped: true,
-						pathType: currentPathType,
-						itemCount,
-					}
-
-					setTransferMetadata(stoppedMetadata)
-					setViewState('SUCCESS')
-					latestProgressRef.current = null
-					transferStartTimeRef.current = null
-				}
-			}
-
-			if (isCompletedTransfer) {
-				wasManuallyStoppedRef.current = false
-				resetToIdle()
-				transferStartTimeRef.current = null
-				latestProgressRef.current = null
-
-				invoke('stop_sharing').catch((error) => {
-					console.warn('Background cleanup failed (non-critical):', error)
-				})
-				return
-			}
-
-			await invoke('stop_sharing')
-
-			// If no active transfer (just sharing, waiting for acceptance), reset to idle
-			if (!wasActiveTransfer || !currentSelectedPath) {
-				wasManuallyStoppedRef.current = false
-				setActiveConnectionCount(0)
-				resetToIdle()
-				transferStartTimeRef.current = null
-				latestProgressRef.current = null
-				return
-			}
-
-			setTicket(null)
-			setSelectedPaths([])
-			setPathType(null)
-			setTransferProgress(null)
-			transferStartTimeRef.current = null
-			latestProgressRef.current = null
-		} catch (error) {
-			console.error('Failed to stop sharing:', error)
-			showAlert(
-				t('common:errors.stopSharingFailed'),
-				`${t('common:errors.stopSharingFailedDesc')}: ${error}`,
-				'error'
-			)
-		}
-	}
+	const startSharing = transfer.startSharing
+	const stopSharing = transfer.stopSharing
 
 	const resetForNewTransfer = async () => {
 		await stopSharing()
@@ -827,7 +467,22 @@ export function useSender(): UseSenderReturn {
 		}
 	}
 
-	const onInvitePairedDevice = async (endpointId: string): Promise<boolean> => {
+	/**
+	 * Offers the current share to one device. Paired and Nearby invites both take
+	 * this path; each caller supplies only what differs between them.
+	 */
+	const offerInvite = async (
+		endpointId: string,
+		invite: {
+			name: string
+			deliver: typeof invitePairedDevice
+			/** Paired only: an inactive or offline device is not offered the share. */
+			unreachable: boolean
+			deliveryFailure: string
+			beforeSend?: () => void
+			afterDelivered?: () => void
+		}
+	): Promise<boolean> => {
 		if (!ticket) {
 			return false
 		}
@@ -839,97 +494,21 @@ export function useSender(): UseSenderReturn {
 			})
 			return false
 		}
-		if (pairedInviteStatus[endpointId] === 'sending') return false
-		const anotherInviteInFlight = Object.entries(pairedInviteStatus).some(
-			([id, status]) =>
-				id !== endpointId && (status === 'sending' || status === 'sent')
-		)
-		if (anotherInviteInFlight || pairedInviteStatus[endpointId] === 'sent') {
-			return false
-		}
-
-		const device =
-			pairedDevices.find((d) => d.endpoint_id === endpointId) ?? null
-		const deviceName =
-			device?.display_name ?? t('common:sender.pairedDevices.unknownPeer')
-		if (device && (!isPairedDeviceActive(device) || !device.online)) {
-			return false
-		}
-		incrementPairedSendCount(endpointId)
-		const fileCount = Math.max(selectedPaths.length, 1)
-		setInviteStatus(endpointId, 'sending')
-		try {
-			const totalSize = await resolveShareTotalSize()
-			const delivered = await invitePairedDevice(
-				endpointId,
-				ticket,
-				fileCount,
-				totalSize
-			)
-			if (delivered) {
-				setInviteStatus(endpointId, 'sent')
-				toastManager.add({
-					title: t('common:sender.pairedDevices.inviteSentTo', {
-						name: deviceName,
-					}),
-					description: t('common:sender.pairedDevices.inviteSentDesc'),
-					type: 'success',
-				})
-				return true
-			}
-			setInviteStatus(endpointId, 'failed')
+		if (!canOfferInvite(pairedInviteStatus, endpointId)) return false
+		if (invite.unreachable) {
 			toastManager.add({
 				title: t('common:sender.pairedDevices.inviteFailed'),
 				description: t('common:sender.pairedDevices.deviceUnreachable'),
 				type: 'error',
 			})
-			setTimeout(() => setInviteStatus(endpointId, null), 4000)
-			return false
-		} catch (error) {
-			setInviteStatus(endpointId, 'failed')
-			toastManager.add({
-				title: t('common:sender.pairedDevices.inviteFailed'),
-				description: String(error),
-				type: 'error',
-			})
-			setTimeout(() => setInviteStatus(endpointId, null), 4000)
 			return false
 		}
-	}
-
-	const onInviteNearbyDevice = async (endpointId: string): Promise<boolean> => {
-		if (!ticket) {
-			return false
-		}
-		if (!isNodeReady) {
-			toastManager.add({
-				title: t('common:settings.devices.nodeUnavailableTitle'),
-				description: t('common:settings.devices.nodeUnavailableHint'),
-				type: 'error',
-			})
-			return false
-		}
-		if (pairedInviteStatus[endpointId] === 'sending') return false
-		const anotherInviteInFlight = Object.entries(pairedInviteStatus).some(
-			([id, status]) =>
-				id !== endpointId && (status === 'sending' || status === 'sent')
-		)
-		if (anotherInviteInFlight || pairedInviteStatus[endpointId] === 'sent') {
-			return false
-		}
-
-		const nearbyDevices = useNearbyStore.getState().devices
-		const nearby = nearbyDevices.find((d) => d.endpointId === endpointId)
-		const nearbyName =
-			nearby?.displayName ??
-			(endpointId
-				? `${endpointId.slice(0, 8)}…`
-				: t('common:sender.pairedDevices.unknownPeer'))
+		invite.beforeSend?.()
 		const fileCount = Math.max(selectedPaths.length, 1)
 		setInviteStatus(endpointId, 'sending')
 		try {
 			const totalSize = await resolveShareTotalSize()
-			const delivered = await inviteNearbyDevice(
+			const delivered = await invite.deliver(
 				endpointId,
 				ticket,
 				fileCount,
@@ -937,25 +516,21 @@ export function useSender(): UseSenderReturn {
 			)
 			if (delivered) {
 				setInviteStatus(endpointId, 'sent')
+				transfer.markOffered({ id: endpointId, name: invite.name })
 				toastManager.add({
 					title: t('common:sender.pairedDevices.inviteSentTo', {
-						name: nearbyName,
+						name: invite.name,
 					}),
 					description: t('common:sender.pairedDevices.inviteSentDesc'),
 					type: 'success',
 				})
-				// The receiver is being asked to check this code against our
-				// screen. Only on confirmed delivery — a code for an invite that
-				// never arrived is worse than none.
-				useNearbyVerificationStore
-					.getState()
-					.show({ endpointId, name: nearbyName })
+				invite.afterDelivered?.()
 				return true
 			}
 			setInviteStatus(endpointId, 'failed')
 			toastManager.add({
 				title: t('common:sender.pairedDevices.inviteFailed'),
-				description: t('common:settings.devices.nearby.inviteFailed'),
+				description: invite.deliveryFailure,
 				type: 'error',
 			})
 			setTimeout(() => setInviteStatus(endpointId, null), 4000)
@@ -971,6 +546,111 @@ export function useSender(): UseSenderReturn {
 			return false
 		}
 	}
+
+	const onInvitePairedDevice = async (endpointId: string): Promise<boolean> => {
+		const device =
+			pairedDevices.find((d) => d.endpoint_id === endpointId) ?? null
+		return offerInvite(endpointId, {
+			name:
+				device?.display_name ?? t('common:sender.pairedDevices.unknownPeer'),
+			deliver: invitePairedDevice,
+			unreachable:
+				device != null && (!isPairedDeviceActive(device) || !device.online),
+			deliveryFailure: t('common:sender.pairedDevices.deviceUnreachable'),
+			beforeSend: () => incrementPairedSendCount(endpointId),
+		})
+	}
+
+	const onInviteNearbyDevice = async (endpointId: string): Promise<boolean> => {
+		const nearby = useNearbyStore
+			.getState()
+			.devices.find((d) => d.endpointId === endpointId)
+		const name =
+			nearby?.displayName ??
+			(endpointId
+				? `${endpointId.slice(0, 8)}…`
+				: t('common:sender.pairedDevices.unknownPeer'))
+		return offerInvite(endpointId, {
+			name,
+			deliver: inviteNearbyDevice,
+			unreachable: false,
+			deliveryFailure: t('common:settings.devices.nearby.inviteFailed'),
+			// The receiver is being asked to check this code against our
+			// screen. Only on confirmed delivery — a code for an invite that
+			// never arrived is worse than none.
+			afterDelivered: () =>
+				useNearbyVerificationStore.getState().show({ endpointId, name }),
+		})
+	}
+
+	/**
+	 * Offers a paused, failed or queued send again; the receiver resumes from what
+	 * it already has. The Outbox passes its own `reportMissing` to flag the record.
+	 */
+	const resumeSend = (
+		send: UnfinishedSend,
+		options: { reportMissing?: () => void } = {}
+	) =>
+		resumeUnfinishedSend(send, {
+			checkPath: (path) => invoke('check_path_type', { path }),
+			offer: () => {
+				// Kept until the send completes, so a failed start does not lose it.
+				setSelectedPaths(send.paths)
+				syncPathType()
+				setPendingSendTarget(send.endpointId)
+				if (!send.endpointId) void startSharing()
+			},
+			reportMissing:
+				options.reportMissing ??
+				(() =>
+					showAlert(
+						t('common:history.row.missingTitle'),
+						t('common:sender.unfinished.missingBody'),
+						'error'
+					)),
+		})
+
+	// A share aimed at a device (share-sheet shortcut or Resume) starts and offers itself.
+	const pendingSendTarget = useSenderStore((s) => s.pendingSendTarget)
+	const setPendingSendTarget = useSenderStore((s) => s.setPendingSendTarget)
+	// Presence can arrive after the share starts, so a missing or offline target is waited for.
+	const pendingTargetReady = pairedDevices.some(
+		(d) =>
+			d.endpoint_id === pendingSendTarget && isPairedDeviceActive(d) && d.online
+	)
+	// If presence never arrives, the invite is reported as not sent; the share screen can still invite by hand.
+	// The wait starts once the ticket exists: preparing a large share can take minutes.
+	useEffect(() => {
+		if (!pendingSendTarget || viewState !== 'SHARING') return
+		const timer = setTimeout(() => {
+			setPendingSendTarget(null)
+			toastManager.add({
+				title: t('common:sender.pairedDevices.inviteFailed'),
+				description: t('common:sender.pairedDevices.deviceUnreachable'),
+				type: 'error',
+			})
+		}, PENDING_SEND_TARGET_WAIT_MS)
+		return () => clearTimeout(timer)
+	}, [pendingSendTarget, viewState, setPendingSendTarget, t])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on the state it waits for; the handlers are re-created each render
+	useEffect(() => {
+		if (!pendingSendTarget || isLoading) return
+		if (viewState === 'IDLE' && selectedPaths.length) {
+			void startSharing()
+			return
+		}
+		if (viewState === 'SHARING' && ticket && pendingTargetReady) {
+			setPendingSendTarget(null)
+			void onInvitePairedDevice(pendingSendTarget)
+		}
+	}, [
+		pendingSendTarget,
+		viewState,
+		ticket,
+		selectedPaths.length,
+		isLoading,
+		pendingTargetReady,
+	])
 
 	const copyTicket = async () => {
 		if (ticket) {
@@ -1028,5 +708,6 @@ export function useSender(): UseSenderReturn {
 		showAlert,
 		closeAlert,
 		resetForNewTransfer,
+		resumeSend,
 	}
 }

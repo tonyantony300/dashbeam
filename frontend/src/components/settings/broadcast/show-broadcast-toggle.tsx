@@ -1,6 +1,6 @@
 import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
-import { FrameDescription, FrameTitle } from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 
 export function ShowBroadcastToggle() {
@@ -13,19 +13,17 @@ export function ShowBroadcastToggle() {
 	)
 
 	return (
-		<div className="flex items-center justify-between">
-			<div className="flex-1">
-				<FrameTitle>
-					{t('settings.general.broadcast.showToggle.label')}
-				</FrameTitle>
-				<FrameDescription>
-					{t('settings.general.broadcast.showToggle.description')}
-				</FrameDescription>
-			</div>
-			<Switch
-				checked={showBroadcastToggle}
-				onCheckedChange={setShowBroadcastToggle}
-			/>
-		</div>
+		<ListRow
+			wrap
+			title={t('settings.general.broadcast.showToggle.label')}
+			subtitle={t('settings.general.broadcast.showToggle.description')}
+			trailing={
+				<Switch
+					aria-label={t('settings.general.broadcast.showToggle.label')}
+					checked={showBroadcastToggle}
+					onCheckedChange={setShowBroadcastToggle}
+				/>
+			}
+		/>
 	)
 }

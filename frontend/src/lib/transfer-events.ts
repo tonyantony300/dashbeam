@@ -4,6 +4,19 @@
  * way, so the UI must not re-derive or re-smooth them.
  */
 
+// Event names: must match `protocol::events` in engine/protocol/src/events.rs.
+export const TRANSFER_STARTED = 'transfer-started'
+export const TRANSFER_PROGRESS = 'transfer-progress'
+export const TRANSFER_COMPLETED = 'transfer-completed'
+export const TRANSFER_FAILED = 'transfer-failed'
+export const RECEIVE_STARTED = 'receive-started'
+export const RECEIVE_PROGRESS = 'receive-progress'
+export const RECEIVE_FILE_METADATA = 'receive-file-metadata'
+export const RECEIVE_FILE_NAMES = 'receive-file-names'
+export const RECEIVE_CONFLICTS = 'receive-conflicts'
+export const RECEIVE_COMPLETED = 'receive-completed'
+export const RELAY_FELL_BACK = 'relay-fell-back'
+
 export type TransferProgressUpdate = {
 	bytesTransferred: number
 	totalBytes: number
@@ -83,6 +96,55 @@ export function parseCompletionPayload(
 			completion.outputDir = outputDir
 		}
 		return completion
+	} catch {
+		return null
+	}
+}
+
+export const PEER_PROGRESS = 'peer-progress'
+export const RECEIVE_CONFLICTS_PENDING = 'receive-conflicts-pending'
+
+/** One recipient of a share. `declined` is set by the UI from the invite reply. */
+export type PeerState = 'sending' | 'completed' | 'failed' | 'declined'
+
+/** How a recipient's bytes travel (`Route` in engine/protocol/src/events.rs). */
+export type Route = 'local' | 'direct' | 'relay'
+
+export type PeerProgress = {
+	endpointId: string
+	bytes: number
+	total: number
+	speedBps: number
+	state: PeerState
+	route?: Route
+	/** UI-only: when this peer was first seen on the relay without a direct path since. */
+	relaySince?: number
+}
+
+const PEER_STATES: PeerState[] = ['sending', 'completed', 'failed']
+const ROUTES: Route[] = ['local', 'direct', 'relay']
+
+/** Parses a `peer-progress` payload (`PeerProgress` in engine/protocol/src/events.rs). */
+export function parsePeerProgress(payload: unknown): PeerProgress | null {
+	if (typeof payload !== 'string') return null
+	try {
+		const p = JSON.parse(payload) as Partial<PeerProgress>
+		if (
+			typeof p.endpointId !== 'string' ||
+			typeof p.bytes !== 'number' ||
+			typeof p.total !== 'number' ||
+			!PEER_STATES.includes(p.state as PeerState)
+		) {
+			return null
+		}
+		return {
+			endpointId: p.endpointId,
+			bytes: p.bytes,
+			total: p.total,
+			speedBps: typeof p.speedBps === 'number' ? p.speedBps : 0,
+			state: p.state as PeerState,
+			route: ROUTES.includes(p.route as Route) ? (p.route as Route) : undefined,
+		}
 	} catch {
 		return null
 	}

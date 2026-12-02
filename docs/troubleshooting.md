@@ -237,6 +237,29 @@ hides your device from those who *can* see the network.
 
 ---
 
+## Windows Firewall
+
+A device shows up in **Nearby**, but transfers to or from a Windows PC are slow, as if
+they go through the relay rather than straight across your network.
+
+**Windows Firewall may be blocking the direct connection.** DashBeam needs to accept
+incoming connections from other devices on your network. When the firewall blocks them,
+DashBeam still connects through the encrypted relay, so it works, just slower.
+
+Check that Windows treats your network as Private: open **Settings → Network & internet →
+Wi-Fi** (or **Ethernet**), choose your network, and set **Network profile type** to
+**Private network**. Do this only on networks you trust, such as your home network.
+
+When DashBeam first goes online, Windows may ask whether to allow it on networks. Tick
+**Private networks** and choose **Allow**. If you dismissed that prompt, allow it yourself:
+
+1. Open **Windows Security → Firewall & network protection → Allow an app through
+   firewall**.
+2. Choose **Change settings**, then **Allow another app…**, and browse to `DashBeam.exe`.
+3. Tick **Private** for DashBeam, untick **Public**, and choose **OK**.
+
+---
+
 ## I can't find the files I received
 
 **Check whether you picked a folder.** If no destination was chosen, DashBeam saves into

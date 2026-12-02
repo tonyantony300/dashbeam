@@ -21,6 +21,7 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use wasm_io::*;
 
+pub use protocol::events;
 pub use protocol::identity::unix_now_ms;
 /// Shared protocol helpers not re-exported by the platform crates.
 pub use protocol::{
@@ -28,8 +29,8 @@ pub use protocol::{
     pairing_host_is_persistent, relay_fallback_policy, resolve_node_relay_mode,
     resolve_relay_mode_with_fallback, run_share_session, sanitize_folder_name,
     should_answer_identity, should_publish_mdns, should_run_background_presence, sign_challenge,
-    unpaired_message_allowed, verify_challenge, verify_relays, ControlMessage, Discoverability,
-    DownloadToStoreResult, PairedDevice, PairingStatus, PairingTicket, RelayConfigArg,
-    RelayFallbackPolicy, RelayStatusResponse, ShareSessionOutcome, VerifyRelaysResponse,
-    METADATA_ALPN,
+    unpaired_message_allowed, verify_challenge, verify_relays, AddedVia, ControlMessage,
+    Discoverability, DownloadToStoreResult, InviteLink, PairedDevice, PairingStatus, PairingTicket,
+    Relationship, RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse, ShareSessionOutcome,
+    VerifyRelaysResponse, METADATA_ALPN,
 };

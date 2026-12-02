@@ -60,12 +60,25 @@ export interface TransferRecord {
 	conflictCount: number
 	resumableStorePath?: string
 	error?: string
+	/** Send only: the selected paths, for Resume. Missing on older rows. */
+	sourcePaths?: string[]
 }
 
 /** Shape of a paired device as `list_paired_devices` returns it. */
 interface KnownDevice {
 	endpoint_id: string
 	display_name: string
+}
+
+/** The paired device a record's peer is, if still known. */
+export function findPeerDevice<D extends KnownDevice>(
+	record: TransferRecord,
+	pairedDevices: D[]
+): D | undefined {
+	const id = record.peer?.endpointId.toLowerCase()
+	return id
+		? pairedDevices.find((d) => d.endpoint_id.toLowerCase() === id)
+		: undefined
 }
 
 /**
@@ -95,12 +108,9 @@ export function resolvePeerLabel(
 		return null
 	}
 
-	const current = pairedDevices.find(
-		(device) =>
-			device.endpoint_id.toLowerCase() === peer.endpointId.toLowerCase()
-	)
-
-	return current?.display_name ?? peer.displayName ?? null
+	const current = findPeerDevice(record, pairedDevices)
+	// The device name as saved on this device, else the one the record kept.
+	return current?.display_name || peer.displayName || null
 }
 
 export type TransferItemSummary =

@@ -72,21 +72,21 @@ const WindowControls: React.FC = () => {
 			<button
 				type="button"
 				onClick={minimize}
-				className="w-3 h-3 rounded-full bg-yellow-500 hover:bg-yellow-600 transition-colors"
+				className="w-3 h-3 rounded-full bg-warning hover:bg-warning/80 transition-colors"
 				title="Minimize"
 				aria-label="Minimize window"
 			/>
 			<button
 				type="button"
 				onClick={maximize}
-				className="w-3 h-3 rounded-full bg-green-500 hover:bg-green-600 transition-colors"
+				className="w-3 h-3 rounded-full bg-success hover:bg-success/80 transition-colors"
 				title="Maximize"
 				aria-label="Maximize window"
 			/>
 			<button
 				type="button"
 				onClick={close}
-				className="w-3 h-3 rounded-full bg-red-500 hover:bg-red-600 transition-colors"
+				className="w-3 h-3 rounded-full bg-destructive hover:bg-destructive/80 transition-colors"
 				title="Close"
 				aria-label="Close window"
 			/>

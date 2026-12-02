@@ -1,29 +1,18 @@
 import { getCurrentWindow, invoke, openDialog } from '@/lib/platform-api'
 import { processWebDataTransfer } from '@/lib/web-drag-drop'
-import {
-	consumeShareIntent,
-	onShareReceived,
-	selectSendDocument,
-	selectSendFolder,
-} from '@/plugins/nativeUtils'
+import { selectSendDocument, selectSendFolder } from '@/plugins/nativeUtils'
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import type { AlertDialogState, AlertType } from '../types/ui'
 import { IS_ANDROID, IS_IOS, IS_TAURI, IS_WEB } from '@/lib/platform'
-import { useTransferTabStore } from '@/store/transfer-tab-store'
+import { type StartCopy, copyToCache } from '@/lib/share-intake'
+import { useCopyProgressStore } from '@/store/copy-progress-store'
 
 export interface UseDragDropReturn {
 	isDragActive: boolean
 	pathType: 'file' | 'directory' | null
 	showFullPath: boolean
 	alertDialog: AlertDialogState
-
-	// Android SAF copy progress (runtime-only, never persisted)
-	isCopying: boolean
-	copyProgress: number
-	copyFileName: string
-	copyTotalBytes: string
-	cancelCopy: () => Promise<void>
 
 	toggleFullPath: () => void
 	browseFile: () => Promise<void>
@@ -51,7 +40,8 @@ export function useDragDrop(
 	) => void | Promise<void>,
 	onFilesSelect?: (
 		paths: string[],
-		pathType?: 'file' | 'directory'
+		pathType?: 'file' | 'directory',
+		options?: { replace?: boolean }
 	) => void | Promise<void>
 ): UseDragDropReturn {
 	const { t } = useTranslation()
@@ -65,12 +55,6 @@ export function useDragDrop(
 		type: 'info',
 	})
 
-	// Android SAF copy progress (runtime-only, never persisted)
-	const [isCopying, setIsCopying] = useState(false)
-	const [copyProgress, setCopyProgress] = useState(0)
-	const [copyFileName, setCopyFileName] = useState('')
-	const [copyTotalBytes, setCopyTotalBytes] = useState('0')
-	const cancelRef = useRef<(() => Promise<void>) | null>(null)
 	const webDragDepthRef = useRef(0)
 
 	const showAlert = useCallback(
@@ -123,14 +107,18 @@ export function useDragDrop(
 	)
 
 	const triggerFilesSelect = useCallback(
-		async (paths: string[], pathType?: 'file' | 'directory') => {
+		async (
+			paths: string[],
+			pathType?: 'file' | 'directory',
+			options?: { replace?: boolean }
+		) => {
 			if (!paths.length) {
 				return
 			}
 
 			if (onFilesSelect) {
 				try {
-					await Promise.resolve(onFilesSelect(paths, pathType))
+					await Promise.resolve(onFilesSelect(paths, pathType, options))
 					return
 				} catch (error) {
 					console.error('Failed to handle selected paths:', error)
@@ -150,93 +138,31 @@ export function useDragDrop(
 		[onFilesSelect, showAlert, t, triggerFileSelect]
 	)
 
-	const cancelCopy = useCallback(async () => {
-		try {
-			await cancelRef.current?.()
-		} finally {
-			setIsCopying(false)
-			setCopyProgress(0)
-			setCopyFileName('')
-			setCopyTotalBytes('0')
-			cancelRef.current = null
-		}
-	}, [])
-
-	const beginAndroidCacheCopy = useCallback(
-		async (
-			startCopy: (
-				onStart: (path: string, size: bigint) => void,
-				onEvent: (event: { progress: number }) => void,
-				onComplete: (paths: string[]) => void,
-				onError?: (message: string) => void
-			) => Promise<{ cancelJob: () => Promise<void> } | null>,
-			pathType: 'file' | 'directory',
-			afterSelect?: () => void
-		) => {
-			let completed = false
-			const handler = await startCopy(
-				(path, size) => {
-					setCopyFileName(path.split(/[/\\]/).filter(Boolean).pop() || path)
-					setCopyTotalBytes(size.toString())
-					setCopyProgress(0)
-					setIsCopying(true)
-				},
-				(event) => {
-					setCopyProgress(event.progress)
-				},
-				async (paths) => {
-					completed = true
-					setIsCopying(false)
-					setCopyProgress(0)
-					setCopyFileName('')
-					setCopyTotalBytes('0')
-					cancelRef.current = null
-					await triggerFilesSelect(paths, pathType)
-					afterSelect?.()
-				},
-				(message) => {
-					completed = true
-					setIsCopying(false)
-					setCopyProgress(0)
-					setCopyFileName('')
-					setCopyTotalBytes('0')
-					cancelRef.current = null
+	// Android / iOS manual picks copy into the cache with the same helper as shares.
+	const copyPicked = useCallback(
+		(pick: typeof selectSendDocument, pathType: 'file' | 'directory') => {
+			const start: StartCopy = (handlers) =>
+				pick(
+					handlers.onStart,
+					handlers.onEvent,
+					handlers.onComplete,
+					handlers.onError
+				)
+			return copyToCache(
+				start,
+				useCopyProgressStore.getState(),
+				(paths) => triggerFilesSelect(paths, pathType),
+				(message) =>
 					showAlert(t('common:errors.fileDialogFailed'), message, 'error')
-				}
 			)
-
-			if (handler && !completed) {
-				cancelRef.current = () => handler.cancelJob()
-			}
-
-			return Boolean(handler)
 		},
 		[showAlert, t, triggerFilesSelect]
 	)
 
-	const consumeAndroidShare = useCallback(async (): Promise<boolean> => {
-		try {
-			return await beginAndroidCacheCopy(consumeShareIntent, 'file', () => {
-				useTransferTabStore.getState().requestTab('send')
-			})
-		} catch (error) {
-			console.error('Failed to consume Android share intent:', error)
-			showAlert(
-				t('common:errors.fileDialogFailed'),
-				`${t('common:errors.fileDialogFailedDesc')}: ${error}`,
-				'error'
-			)
-			return false
-		}
-	}, [beginAndroidCacheCopy, showAlert, t])
-
-	const consumeAndroidShareRef = useRef(consumeAndroidShare)
-	consumeAndroidShareRef.current = consumeAndroidShare
-
 	const browseFile = useCallback(async () => {
 		try {
 			if (IS_ANDROID || IS_IOS) {
-				await beginAndroidCacheCopy(selectSendDocument, 'file')
+				await copyPicked(selectSendDocument, 'file')
 				return
 			} else {
 				const selected = await openDialog({
@@ -257,12 +183,12 @@ export function useDragDrop(
 				'error'
 			)
 		}
-	}, [beginAndroidCacheCopy, showAlert, t, triggerFilesSelect])
+	}, [copyPicked, showAlert, t, triggerFilesSelect])
 
 	const browseFolder = useCallback(async () => {
 		try {
 			if (IS_ANDROID || IS_IOS) {
-				await beginAndroidCacheCopy(selectSendFolder, 'directory')
+				await copyPicked(selectSendFolder, 'directory')
 				return
 			} else {
 				const selected = await openDialog({
@@ -285,7 +211,7 @@ export function useDragDrop(
 				'error'
 			)
 		}
-	}, [beginAndroidCacheCopy, showAlert, t, triggerFilesSelect])
+	}, [copyPicked, showAlert, t, triggerFilesSelect])
 
 	const handleWebDragEnter = useCallback((event: DragEvent<HTMLElement>) => {
 		event.preventDefault()
@@ -442,58 +368,11 @@ export function useDragDrop(
 		await browseFolder()
 	}, [browseFolder])
 
-	// Android / iOS Share sheet → cache copy → Send tab selection
-	useEffect(() => {
-		if (!IS_ANDROID && !IS_IOS) {
-			return
-		}
-
-		let disposed = false
-		let unlistenShare: (() => void) | undefined
-		let pollInFlight = false
-
-		const run = async () => {
-			if (disposed || pollInFlight || cancelRef.current) return
-			pollInFlight = true
-			try {
-				await consumeAndroidShareRef.current()
-			} finally {
-				pollInFlight = false
-			}
-		}
-
-		const setup = async () => {
-			void run()
-			unlistenShare = await onShareReceived(() => {
-				void run()
-			})
-			if (disposed) {
-				unlistenShare()
-				return
-			}
-		}
-
-		void setup()
-		const pollTimer = window.setInterval(() => void run(), 1000)
-
-		return () => {
-			disposed = true
-			unlistenShare?.()
-			window.clearInterval(pollTimer)
-		}
-	}, [])
-
 	return {
 		isDragActive,
 		pathType,
 		showFullPath,
 		alertDialog,
-
-		isCopying,
-		copyProgress,
-		copyFileName,
-		copyTotalBytes,
-		cancelCopy,
 
 		toggleFullPath,
 		browseFile,

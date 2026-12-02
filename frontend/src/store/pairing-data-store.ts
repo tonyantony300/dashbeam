@@ -4,9 +4,11 @@ import {
 	getDeviceInfo,
 	getPairingTicket,
 	listPairedDevices,
+	setPairedRelationship,
 	type DeviceInfo,
 	type PairedDevice,
 } from '@/lib/pairing-api'
+import { migrateLegacyMyDevices } from '@/lib/my-devices-migration'
 import {
 	isNodeStatusSettled,
 	useNodeCapabilityStore,
@@ -64,7 +66,7 @@ export const usePairingDataStore = create<PairingDataState>((set) => ({
 		}
 
 		try {
-			const [devices, thisDevice, pairingCode] = await Promise.all([
+			const [listed, thisDevice, pairingCode] = await Promise.all([
 				listPairedDevices(),
 				getDeviceInfo(),
 				getPairingTicket().catch((error) => {
@@ -72,6 +74,11 @@ export const usePairingDataStore = create<PairingDataState>((set) => ({
 					return null
 				}),
 			])
+			const migrated = await migrateLegacyMyDevices(
+				listed.map((d) => d.endpoint_id),
+				(id) => setPairedRelationship(id, 'mine')
+			).catch(() => false)
+			const devices = migrated ? await listPairedDevices() : listed
 			set({
 				devices,
 				thisDevice,

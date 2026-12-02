@@ -27,7 +27,6 @@ const PARTIAL_STORE_PREFIX: &str = crate::storage::RECV_DIR_PREFIX;
 /// BLAKE3 hash, hex encoded.
 const PARTIAL_STORE_HASH_LEN: usize = 64;
 
-
 pub const HISTORY_FILE: &str = "transfer-history.json";
 
 /// An unparseable history file is moved aside under this name rather than
@@ -113,6 +112,11 @@ pub struct TransferRecord {
     pub resumable_store_path: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Send only: the selected paths, so a failed or interrupted send can be
+    /// offered again. On Android and iOS these are app-cache copies, which the
+    /// platform may delete; Resume checks they still exist first.
+    #[serde(default)]
+    pub source_paths: Vec<String>,
 }
 
 impl TransferRecord {
@@ -141,6 +145,7 @@ impl TransferRecord {
             conflict_count: 0,
             resumable_store_path: None,
             error: None,
+            source_paths: Vec::new(),
         }
     }
 
@@ -157,9 +162,7 @@ impl TransferRecord {
 pub fn partial_store_hash(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let hash = name.strip_prefix(PARTIAL_STORE_PREFIX)?;
-    if hash.len() != PARTIAL_STORE_HASH_LEN
-        || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-    {
+    if hash.len() != PARTIAL_STORE_HASH_LEN || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     Some(hash.to_string())
@@ -396,6 +399,19 @@ mod tests {
     }
 
     #[test]
+    fn records_written_before_source_paths_still_load() {
+        let old = r#"{"id":"a","direction":"send","status":"failed","startedAt":1,"payloadBytes":2,"rootName":"x"}"#;
+        let record: TransferRecord = serde_json::from_str(old).expect("old record parses");
+        assert!(record.source_paths.is_empty());
+        let json = serde_json::to_value(TransferRecord {
+            source_paths: vec!["/tmp/x".into()],
+            ..record
+        })
+        .unwrap();
+        assert_eq!(json["sourcePaths"], serde_json::json!(["/tmp/x"]));
+    }
+
+    #[test]
     fn opened_record_is_listed_back() {
         let dir = TempDir::new().expect("tempdir");
         let store = TransferHistoryStore::new(dir.path());
@@ -440,7 +456,10 @@ mod tests {
 
         let records = store.list().expect("list");
         assert_eq!(records.len(), MAX_RECORDS);
-        assert_eq!(records[0].root_name, format!("file-{}.pdf", MAX_RECORDS + 4));
+        assert_eq!(
+            records[0].root_name,
+            format!("file-{}.pdf", MAX_RECORDS + 4)
+        );
         assert_eq!(records[MAX_RECORDS - 1].root_name, "file-5.pdf");
     }
 
@@ -545,17 +564,17 @@ mod tests {
         let store = TransferHistoryStore::new(dir.path());
         std::fs::write(dir.path().join(HISTORY_FILE), "{ not json").expect("corrupt");
 
-        store.open(record("after.pdf")).expect("open after corruption");
+        store
+            .open(record("after.pdf"))
+            .expect("open after corruption");
 
         let records = store.list().expect("list");
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].root_name, "after.pdf");
     }
 
-    const HASH_A: &str =
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const HASH_B: &str =
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     fn partial_dir(root: &Path, hash: &str) -> PathBuf {
         let dir = root.join(format!(".dashbeam-recv-{hash}"));
@@ -620,10 +639,6 @@ mod tests {
 
         assert!(is_reclaimable_partial(&inside, temp.path(), &staged));
     }
-
-
-
-
 
     #[test]
     fn reclaiming_a_record_removes_its_partial_store() {

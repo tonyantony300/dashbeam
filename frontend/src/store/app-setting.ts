@@ -57,6 +57,8 @@ export type AppSettingsState = {
 	 * Existing rows are left alone — disabling is not clearing.
 	 */
 	enableTransferHistory: boolean
+	/** The viewer closed the "Windows Firewall may block local transfers" hint. */
+	firewallHintDismissed: boolean
 }
 
 export type AppSettingsActions = {
@@ -81,6 +83,7 @@ export type AppSettingsActions = {
 	setDiscoverability: (value: 'everyone' | 'paired-only' | 'off') => void
 	setAutostartInitialized: (value: boolean) => void
 	setEnableTransferHistory: (value: boolean) => void
+	setFirewallHintDismissed: (value: boolean) => void
 }
 
 export type AppSettings = AppSettingsState & AppSettingsActions
@@ -157,6 +160,8 @@ export const useAppSettingStore = create<AppSettings>()(
 				set({ autostartInitialized: value }),
 			setEnableTransferHistory: (value: boolean) =>
 				set({ enableTransferHistory: value }),
+			setFirewallHintDismissed: (value: boolean) =>
+				set({ firewallHintDismissed: value }),
 		}),
 		{
 			name: AppSettingsKey,

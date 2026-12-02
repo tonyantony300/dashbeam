@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { ReceiveConflictSheet } from '@/components/sections/ReceiveConflictSheet'
 import { useReceiver, type UseReceiverReturn } from '@/hooks/useReceiver'
 
 const ReceiverContext = createContext<UseReceiverReturn | null>(null)
@@ -9,6 +10,8 @@ export function ReceiverProvider({ children }: { children: React.ReactNode }) {
 	return (
 		<ReceiverContext.Provider value={receiver}>
 			{children}
+			{/* App-wide: an auto-accepted receive can ask from any screen. */}
+			<ReceiveConflictSheet />
 		</ReceiverContext.Provider>
 	)
 }

@@ -184,6 +184,24 @@ pub fn emit_paired_invite_response(
     let _ = handle.emit_event_with_payload("paired-invite-response", &payload.to_string());
 }
 
+/// Payload for `device-unpaired` when the peer unpaired us (its signed `Forget`).
+pub fn device_unpaired_remote_payload(endpoint_id: &str, display_name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "endpoint_id": endpoint_id,
+        "display_name": display_name,
+        "reason": "remote",
+    })
+}
+
+/// Emit `device-unpaired` for a remote unpair (the peer sent `Forget`, or refused us as unpaired).
+pub fn emit_device_unpaired_remote(app_handle: &AppHandle, endpoint_id: &str, display_name: &str) {
+    let payload = device_unpaired_remote_payload(endpoint_id, display_name);
+    let Some(handle) = app_handle else {
+        return;
+    };
+    let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
+}
+
 pub fn set_presence(
     presence: &Arc<std::sync::RwLock<HashMap<String, bool>>>,
     app_handle: &AppHandle,
@@ -219,6 +237,18 @@ pub fn set_presence(
 
     if let Some(handle) = app_handle {
         let _ = handle.emit_event_with_payload("paired-device-presence", &payload.to_string());
+    }
+}
+
+/// A peer-sent device type or OS label, capped at 32 chars. Empty or too long
+/// falls back, so a hostile peer cannot fill the pairing UI or the record.
+/// Every path that stores peer text must go through this.
+pub(crate) fn peer_label(value: String, fallback: impl FnOnce() -> String) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 32 {
+        fallback()
+    } else {
+        trimmed.to_string()
     }
 }
 

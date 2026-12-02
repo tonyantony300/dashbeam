@@ -33,6 +33,9 @@
 		"goHome": "홈으로"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "이 파일 중 일부는 더 이상 사용할 수 없어 아무것도 보내지지 않았습니다. 삭제하기 전까지 이 전송은 목록에 남아 있습니다."
+		},
 		"title": "보내기",
 		"subtitle": "암호화된 피어투피어 연결을 통해 파일 또는 폴더를 공유합니다.",
 		"stoppingTransmission": "전송 중지 중...",

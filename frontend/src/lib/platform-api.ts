@@ -24,10 +24,21 @@ import {
 } from './web-file-store'
 import { WebPreviewError } from './web-preview-error'
 import {
+	findExistingNames,
 	initWebSaveLocation,
 	writeReceivedCollection,
 } from './web-save-location'
 import { collectWebSendPayload } from './web-send-items'
+import {
+	RECEIVE_COMPLETED,
+	RECEIVE_CONFLICTS,
+	RECEIVE_CONFLICTS_PENDING,
+} from './transfer-events'
+
+/** Matches CONFLICT_CHOICE_WAIT in engine/native/src/receive.rs. */
+const CONFLICT_CHOICE_WAIT_MS = 10 * 60_000
+/** Set while a web receive waits on `resolve_receive_conflicts`. */
+let answerConflicts: ((replace: boolean) => void) | null = null
 
 type DialogOptions = {
 	multiple?: boolean
@@ -82,12 +93,8 @@ async function invokeWebTransfer<T>(
 			const json = await wasmFetchTicketMetadata(ticket, relayFromArgs(args))
 			return JSON.parse(json) as T
 		}
-		case 'send_items':
-		case 'start_sharing': {
-			const paths =
-				cmd === 'start_sharing'
-					? [String(args?.path ?? '')]
-					: ((args?.paths as string[] | undefined) ?? [])
+		case 'send_items': {
+			const paths = (args?.paths as string[] | undefined) ?? []
 
 			if (!paths.length || paths.some((path) => !path)) {
 				throw new Error('No file selected')
@@ -123,16 +130,37 @@ async function invokeWebTransfer<T>(
 				bytes: bytesList[index]!,
 			}))
 
-			const writeResult = await writeReceivedCollection(files)
+			// Same contract as the native shell: ask before writing over taken
+			// names, keep both when nobody answers.
+			const taken = await findExistingNames(files)
+			let replace = false
+			if (taken.length) {
+				replace = await new Promise<boolean>((resolve) => {
+					const timer = setTimeout(
+						() => resolve(false),
+						CONFLICT_CHOICE_WAIT_MS
+					)
+					answerConflicts = (answer) => {
+						clearTimeout(timer)
+						resolve(answer)
+					}
+					dispatchWebEvent(RECEIVE_CONFLICTS_PENDING, JSON.stringify(taken))
+				})
+				answerConflicts = null
+			}
+
+			const writeResult = await writeReceivedCollection(files, { replace })
 
 			if (writeResult.conflicts.length > 0) {
 				dispatchWebEvent(
-					'receive-conflicts',
+					RECEIVE_CONFLICTS,
 					JSON.stringify(writeResult.conflicts)
 				)
 			}
 
-			dispatchWebEvent('receive-completed')
+			// Delivery is complete here, after the files are written; the wasm
+			// engine does not emit receive-completed itself.
+			dispatchWebEvent(RECEIVE_COMPLETED)
 
 			if (files.length === 1) {
 				return `Downloaded ${files[0]!.name}` as T
@@ -168,7 +196,6 @@ async function invokeWeb<T>(
 	switch (cmd) {
 		case 'fetch_ticket_metadata':
 		case 'send_items':
-		case 'start_sharing':
 		case 'receive_file':
 		case 'stop_sharing':
 		case 'verify_relays':
@@ -187,6 +214,13 @@ async function invokeWeb<T>(
 
 function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 	switch (cmd) {
+		case 'resolve_receive_conflicts': {
+			if (!answerConflicts) {
+				throw new Error('No receive is waiting for a conflict choice')
+			}
+			answerConflicts(args?.replace === true)
+			return undefined as T
+		}
 		case 'check_launch_intent':
 			return null as T
 		case 'check_path_type': {
@@ -237,6 +271,7 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'get_device_info':
 			return null as T
 		case 'set_device_display_name':
+		case 'set_paired_relationship':
 			return null as T
 		case 'get_pairing_ticket':
 			return null as T
@@ -280,10 +315,15 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 			throw new WebPreviewError('request_nearby_pair')
 		case 'respond_nearby_invite':
 			throw new WebPreviewError('respond_nearby_invite')
+		case 'create_invite_link':
+			throw new WebPreviewError('create_invite_link')
+		case 'accept_invite_link':
+			throw new WebPreviewError('accept_invite_link')
 		case 'toggle_context_menu':
 		case 'plugin:native-utils|select_send_document':
 		case 'plugin:native-utils|select_send_folder':
 		case 'plugin:native-utils|consume_share_intent':
+		case 'plugin:native-utils|set_share_targets':
 		case 'plugin:native-utils|cancel_job':
 		case 'plugin:native-utils|open_download_folder':
 			return null as T

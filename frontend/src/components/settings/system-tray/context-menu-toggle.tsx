@@ -3,7 +3,7 @@ import { IS_LINUX } from '@/lib/platform'
 import { invoke } from '@/lib/platform-api'
 import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
-import { FrameDescription, FrameTitle } from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 
 async function applyContextMenu(
@@ -83,23 +83,24 @@ export function ContextMenuToggle() {
 		: 'settings.general.systembar.contextMenu'
 
 	return (
-		<div className="flex flex-col gap-1">
-			<div className="flex items-center justify-between">
-				<div className="flex-1">
-					<FrameTitle>{t(`${keyPrefix}.label`)}</FrameTitle>
-					<FrameDescription>{t(`${keyPrefix}.description`)}</FrameDescription>
-				</div>
+		<ListRow
+			wrap
+			title={t(`${keyPrefix}.label`)}
+			subtitle={t(`${keyPrefix}.description`)}
+			trailing={
 				<Switch
+					aria-label={t(`${keyPrefix}.label`)}
 					checked={enabled}
 					disabled={pending}
 					onCheckedChange={handleChange}
 				/>
-			</div>
+			}
+		>
 			{error ? (
-				<p className="text-sm text-destructive" role="alert">
+				<span className="mt-1 block text-destructive text-xs" role="alert">
 					{error}
-				</p>
+				</span>
 			) : null}
-		</div>
+		</ListRow>
 	)
 }

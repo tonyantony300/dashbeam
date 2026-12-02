@@ -69,8 +69,27 @@ impl PairingStatus {
     }
 }
 
-/// Paired remote device record (persisted).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Whether a paired device is one of the user's own or someone else's.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Relationship {
+    #[default]
+    Contact,
+    Mine,
+}
+
+/// How a pairing was made. Records from before this field read as in person.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AddedVia {
+    #[default]
+    InPerson,
+    Link,
+}
+
+/// Paired remote device record (persisted). Every field added after the first
+/// release carries `#[serde(default)]` so older files keep loading.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct PairedDevice {
     pub endpoint_id: String,
     pub display_name: String,
@@ -86,6 +105,15 @@ pub struct PairedDevice {
     pub pairing_status: PairingStatus,
     #[serde(default)]
     pub trusted: bool,
+    #[serde(default)]
+    pub relationship: Relationship,
+    #[serde(default)]
+    pub added_via: AddedVia,
+}
+
+/// The neutral reply when a contact that removed us refuses a send.
+pub fn refusal_message(name: &str) -> String {
+    format!("Not delivered: {name} isn't accepting files from this device.")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -169,7 +197,10 @@ fn android_default_display_name() -> Option<String> {
 
 #[cfg(target_os = "android")]
 fn android_getprop(key: &str) -> Option<String> {
-    let output = std::process::Command::new("getprop").arg(key).output().ok()?;
+    let output = std::process::Command::new("getprop")
+        .arg(key)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -282,9 +313,7 @@ pub fn device_type_from_chassis(chassis: u32) -> Option<&'static str> {
         // Hand Held
         11 => Some("phone"),
         // Desktop, towers, AIO, server/blade, mini PC, etc.
-        3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 | 17 | 23 | 24 | 28 | 29 | 34 | 35 | 36 => {
-            Some("desktop")
-        }
+        3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 | 17 | 23 | 24 | 28 | 29 | 34 | 35 | 36 => Some("desktop"),
         _ => None,
     }
 }
@@ -417,7 +446,8 @@ mod fingerprint_tests {
         assert_eq!(fp.len(), 14, "12 chars plus 2 dashes");
         assert_eq!(fp.matches('-').count(), 2);
         assert!(
-            fp.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'),
+            fp.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'),
             "base32 alphabet is A-Z and 2-7: {fp}"
         );
     }
@@ -562,7 +592,10 @@ mod folder_name_tests {
             "Tony's MacBook"
         );
         assert_eq!(sanitize_folder_name("  Studio Mac  ", "fb"), "Studio Mac");
-        assert_eq!(sanitize_folder_name("\u{65e5}\u{672c}\u{8a9e}", "fb"), "\u{65e5}\u{672c}\u{8a9e}");
+        assert_eq!(
+            sanitize_folder_name("\u{65e5}\u{672c}\u{8a9e}", "fb"),
+            "\u{65e5}\u{672c}\u{8a9e}"
+        );
     }
 
     #[test]
@@ -611,5 +644,33 @@ mod folder_name_tests {
     fn caps_length_on_a_character_boundary() {
         let long = "\u{e9}".repeat(200);
         assert_eq!(sanitize_folder_name(&long, "fb").chars().count(), 64);
+    }
+}
+
+#[cfg(test)]
+mod relationship_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_paired_device_loads_with_defaults() {
+        let device: PairedDevice = serde_json::from_str(
+            r#"{"endpoint_id":"aa","display_name":"Old","device_type":"laptop","paired_at":1,"last_seen_at":2}"#,
+        )
+        .unwrap();
+        assert_eq!(device.relationship, Relationship::Contact);
+        assert_eq!(device.added_via, AddedVia::InPerson);
+    }
+
+    #[test]
+    fn relationship_and_added_via_use_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&Relationship::Mine).unwrap(),
+            "\"mine\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AddedVia::InPerson).unwrap(),
+            "\"in_person\""
+        );
+        assert_eq!(serde_json::to_string(&AddedVia::Link).unwrap(), "\"link\"");
     }
 }

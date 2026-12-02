@@ -33,6 +33,9 @@
 		"goHome": "Почетна"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Neki od ovih fajlova više nisu dostupni, pa ništa nije poslato. Slanje ostaje na listi dok ga ne odbacite."
+		},
 		"title": "Пошаљи",
 		"subtitle": "Дели датотеке или фасцикле путем шифрованих мрежа без посредника.",
 		"stoppingTransmission": "Заустављам пренос...",

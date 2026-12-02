@@ -64,7 +64,7 @@ export function FileCopyProgressDialog({
 	if (!visible) return null
 
 	return createPortal(
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/32 backdrop-blur-sm p-4">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-sm p-4">
 			<div className="flex w-full max-w-sm flex-col gap-6 rounded-2xl border bg-popover p-6 shadow-lg">
 				{fileName && (
 					<div className="space-y-1">

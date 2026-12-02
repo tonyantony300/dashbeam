@@ -17,13 +17,7 @@ import {
 import type { VerifyDiscoveryResponse } from '../../../lib/discovery'
 import { cn } from '../../../lib/utils'
 import { Button } from '../../ui/button'
-import {
-	Frame,
-	FrameDescription,
-	FrameFooter,
-	FramePanel,
-	FrameTitle,
-} from '../../ui/frame'
+import { Hint, SettingPanel } from '../SettingPanel'
 import { Input } from '../../ui/input'
 import { Label } from '../../ui/label'
 import { RadioGroup, RadioGroupItem } from '../../ui/radio-group'
@@ -143,145 +137,137 @@ export function DiscoverySettings() {
 	}
 
 	return (
-		<Frame>
-			<FramePanel className="flex flex-col gap-6">
-				<div className="space-y-2">
-					<FrameTitle>{t('settings.network.discovery.title')}</FrameTitle>
-					<FrameDescription>
-						{t('settings.network.discovery.description')}
-					</FrameDescription>
-				</div>
-
-				<RadioGroup value={discoveryMode} onValueChange={handleModeChange}>
-					<button
-						type="button"
-						onClick={() => handleModeChange('default')}
-						className="flex cursor-pointer items-start gap-3 text-left"
-					>
-						<RadioGroupItem value="default" className="mt-0.5" />
-						<div>
-							<div className="text-sm font-medium">
-								{t('settings.network.discovery.modeDefault')}
-							</div>
-							<div className="text-sm text-muted-foreground">
-								{t('settings.network.discovery.modeDefaultDesc')}
-							</div>
+		<SettingPanel
+			title={t('settings.network.discovery.title')}
+			subtitle={t('settings.network.discovery.description')}
+			value={
+				discoveryMode === 'custom'
+					? t('settings.network.discovery.modeCustom')
+					: t('settings.network.discovery.modeDefault')
+			}
+		>
+			<RadioGroup value={discoveryMode} onValueChange={handleModeChange}>
+				<button
+					type="button"
+					onClick={() => handleModeChange('default')}
+					className="flex cursor-pointer items-start gap-3 text-left"
+				>
+					<RadioGroupItem value="default" className="mt-0.5" />
+					<div>
+						<div className="text-sm font-medium">
+							{t('settings.network.discovery.modeDefault')}
 						</div>
-					</button>
-
-					<button
-						type="button"
-						onClick={() => handleModeChange('custom')}
-						className="flex cursor-pointer items-start gap-3 text-left"
-					>
-						<RadioGroupItem value="custom" className="mt-0.5" />
-						<div>
-							<div className="text-sm font-medium">
-								{t('settings.network.discovery.modeCustom')}
-							</div>
-							<div className="text-sm text-muted-foreground">
-								{t('settings.network.discovery.modeCustomDesc')}{' '}
-								<a
-									href={DISCOVERY_DOCS_LINK}
-									onClick={(event) =>
-										handleExternalLinkClick(event, DISCOVERY_DOCS_LINK)
-									}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="underline hover:text-foreground"
-								>
-									{t('settings.network.discovery.docsLink')}
-								</a>
-							</div>
+						<div className="text-sm text-muted-foreground">
+							{t('settings.network.discovery.modeDefaultDesc')}
 						</div>
-					</button>
-				</RadioGroup>
-
-				{discoveryMode === 'custom' && (
-					<div className="space-y-4 rounded-lg border border-border p-4">
-						<div className="space-y-2">
-							<Label>{t('settings.network.discovery.urlLabel')}</Label>
-							<FrameDescription>
-								{t('settings.network.discovery.urlDescription')}
-							</FrameDescription>
-						</div>
-
-						<div className="space-y-1">
-							<div className="relative">
-								<Input
-									value={pkarrRelayUrl}
-									onChange={(e: ChangeEvent<HTMLInputElement>) =>
-										updateUrl(e.target.value)
-									}
-									placeholder="https://dns.example.com/pkarr"
-									aria-invalid={isInvalidFormat || verifyStatus === 'failed'}
-									inputMode="url"
-									maxLength={2048}
-									className="pr-8"
-								/>
-								{verifyStatus === 'ok' && (
-									<Check
-										className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-emerald-500"
-										aria-label={t('settings.network.discovery.urlVerified')}
-									/>
-								)}
-								{(verifyStatus === 'failed' ||
-									(isInvalidFormat && verifyStatus !== 'ok')) && (
-									<AlertCircle
-										className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
-										aria-hidden="true"
-									/>
-								)}
-							</div>
-							{isInvalidFormat && (
-								<p className="pl-1 text-xs text-destructive">
-									{t(DISCOVERY_URL_INVALID_MESSAGE_KEY)}
-								</p>
-							)}
-						</div>
-
-						<div className="space-y-2">
-							<Label>{t('settings.network.discovery.dnsOriginLabel')}</Label>
-							<FrameDescription>
-								{t('settings.network.discovery.dnsOriginDescription')}
-							</FrameDescription>
-						</div>
-
-						<div className="space-y-1">
-							<Input
-								value={dnsOrigin}
-								onChange={(e: ChangeEvent<HTMLInputElement>) =>
-									updateDnsOrigin(e.target.value)
-								}
-								placeholder="example.com"
-								aria-invalid={isOriginInvalid}
-								maxLength={MAX_DNS_ORIGIN_LENGTH}
-							/>
-							{isOriginInvalid && (
-								<p className="pl-1 text-xs text-destructive">
-									{t(DNS_ORIGIN_INVALID_MESSAGE_KEY)}
-								</p>
-							)}
-						</div>
-
-						<FrameDescription>
-							{t('settings.network.discovery.privacyNote')}
-						</FrameDescription>
 					</div>
-				)}
-			</FramePanel>
+				</button>
 
-			<FrameFooter className="flex-row justify-end">
+				<button
+					type="button"
+					onClick={() => handleModeChange('custom')}
+					className="flex cursor-pointer items-start gap-3 text-left"
+				>
+					<RadioGroupItem value="custom" className="mt-0.5" />
+					<div>
+						<div className="text-sm font-medium">
+							{t('settings.network.discovery.modeCustom')}
+						</div>
+						<div className="text-sm text-muted-foreground">
+							{t('settings.network.discovery.modeCustomDesc')}{' '}
+							<a
+								href={DISCOVERY_DOCS_LINK}
+								onClick={(event) =>
+									handleExternalLinkClick(event, DISCOVERY_DOCS_LINK)
+								}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="underline hover:text-foreground"
+							>
+								{t('settings.network.discovery.docsLink')}
+							</a>
+						</div>
+					</div>
+				</button>
+			</RadioGroup>
+
+			{discoveryMode === 'custom' && (
+				<div className="space-y-4 rounded-lg border border-input p-4">
+					<div className="space-y-2">
+						<Label>{t('settings.network.discovery.urlLabel')}</Label>
+						<Hint>{t('settings.network.discovery.urlDescription')}</Hint>
+					</div>
+
+					<div className="space-y-1">
+						<div className="relative">
+							<Input
+								value={pkarrRelayUrl}
+								onChange={(e: ChangeEvent<HTMLInputElement>) =>
+									updateUrl(e.target.value)
+								}
+								placeholder="https://dns.example.com/pkarr"
+								aria-invalid={isInvalidFormat || verifyStatus === 'failed'}
+								inputMode="url"
+								maxLength={2048}
+								className="pr-8"
+							/>
+							{verifyStatus === 'ok' && (
+								<Check
+									className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-success"
+									aria-label={t('settings.network.discovery.urlVerified')}
+								/>
+							)}
+							{(verifyStatus === 'failed' ||
+								(isInvalidFormat && verifyStatus !== 'ok')) && (
+								<AlertCircle
+									className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
+									aria-hidden="true"
+								/>
+							)}
+						</div>
+						{isInvalidFormat && (
+							<p className="pl-1 text-xs text-destructive">
+								{t(DISCOVERY_URL_INVALID_MESSAGE_KEY)}
+							</p>
+						)}
+					</div>
+
+					<div className="space-y-2">
+						<Label>{t('settings.network.discovery.dnsOriginLabel')}</Label>
+						<Hint>{t('settings.network.discovery.dnsOriginDescription')}</Hint>
+					</div>
+
+					<div className="space-y-1">
+						<Input
+							value={dnsOrigin}
+							onChange={(e: ChangeEvent<HTMLInputElement>) =>
+								updateDnsOrigin(e.target.value)
+							}
+							placeholder="example.com"
+							aria-invalid={isOriginInvalid}
+							maxLength={MAX_DNS_ORIGIN_LENGTH}
+						/>
+						{isOriginInvalid && (
+							<p className="pl-1 text-xs text-destructive">
+								{t(DNS_ORIGIN_INVALID_MESSAGE_KEY)}
+							</p>
+						)}
+					</div>
+
+					<Hint>{t('settings.network.discovery.privacyNote')}</Hint>
+				</div>
+			)}
+			<div className="flex justify-end">
 				<Button
 					variant="secondary"
 					onClick={handleTestConnection}
 					disabled={isTesting || discoveryMode !== 'custom' || isOriginInvalid}
 					className={cn(discoveryMode !== 'custom' && 'opacity-50')}
 				>
-					{isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+					{isTesting ? <Loader2 className="size-4 animate-spin" /> : null}
 					{t('settings.network.discovery.testConnection')}
 				</Button>
-			</FrameFooter>
-		</Frame>
+			</div>
+		</SettingPanel>
 	)
 }

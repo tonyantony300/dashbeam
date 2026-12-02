@@ -33,6 +33,9 @@
 		"goHome": "返回首頁"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "其中部分檔案已無法使用，因此未傳送任何內容。在您捨棄之前，此傳送會保留在列表中。"
+		},
 		"title": "傳送",
 		"subtitle": "透過加密的點對點連線分享檔案或資料夾。",
 		"stoppingTransmission": "正在停止傳輸...",

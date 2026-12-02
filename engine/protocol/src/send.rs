@@ -1,3 +1,4 @@
+use crate::events;
 use crate::progress::{
     EmitThrottle, ShareProgress, SpeedMeter, TransferClock, PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS,
     SPEED_WINDOW_SECS,
@@ -5,14 +6,15 @@ use crate::progress::{
 use crate::time_compat::{sleep, timeout, Duration, Instant};
 use crate::types::{apply_options, AddrInfoOptions, AppHandle, FileMetadata};
 use iroh::protocol::{AcceptError, ProtocolHandler};
-use iroh::{endpoint::RelayMode, Endpoint};
+use iroh::{
+    endpoint::{Connection, RelayMode},
+    Endpoint,
+};
 use iroh_blobs::{
-    api::TempTag,
-    provider::events::ProviderMessage,
-    ticket::BlobTicket,
-    BlobFormat, BlobsProtocol,
+    api::TempTag, provider::events::ProviderMessage, ticket::BlobTicket, BlobFormat, BlobsProtocol,
 };
 use n0_future::{task::AbortOnDropHandle, StreamExt};
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
@@ -133,10 +135,9 @@ fn emit_progress_event(
     speed_bps: f64,
 ) {
     if let Some(handle) = app_handle {
-        let event_name = "transfer-progress";
-
-        let payload = crate::progress::format_progress_payload(bytes_transferred, total_size, speed_bps);
-        if let Err(e) = handle.emit_event_with_payload(event_name, &payload) {
+        let payload =
+            crate::progress::format_progress_payload(bytes_transferred, total_size, speed_bps);
+        if let Err(e) = handle.emit_event_with_payload(events::TRANSFER_PROGRESS, &payload) {
             tracing::warn!("Failed to emit progress event: {}", e);
         }
     }
@@ -149,6 +150,98 @@ fn emit_active_connection_count(app_handle: &AppHandle, count: usize) {
 
         if let Err(e) = handle.emit_event_with_payload(event_name, &payload) {
             tracing::warn!("Failed to emit active connection count event: {}", e);
+        }
+    }
+}
+
+/// Per recipient endpoint id: how many connections are open, and the route of
+/// the live ones. A route is only kept while that peer has an open connection.
+#[derive(Debug, Default)]
+struct RouteBook {
+    open: HashMap<String, usize>,
+    route: HashMap<String, events::Route>,
+}
+type Routes = Arc<std::sync::Mutex<RouteBook>>;
+
+impl RouteBook {
+    fn open(&mut self, id: &str) {
+        *self.open.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// Records a route only while the peer has an open connection.
+    fn set_route(&mut self, id: &str, route: events::Route) {
+        if self.open.get(id).is_some_and(|n| *n > 0) {
+            self.route.insert(id.to_string(), route);
+        }
+    }
+
+    /// Releases one connection; the route goes only with the peer's last one.
+    fn close(&mut self, id: &str) {
+        let left = self.open.get_mut(id).map_or(0, |n| {
+            *n = n.saturating_sub(1);
+            *n
+        });
+        if left == 0 {
+            self.open.remove(id);
+            self.route.remove(id);
+        }
+    }
+}
+
+/// Wraps the blobs handler to follow each recipient's selected path, so
+/// per-recipient progress can say whether it's local, direct or relayed.
+#[derive(Debug, Clone)]
+struct RouteTracking<P> {
+    inner: P,
+    routes: Routes,
+}
+
+impl<P: ProtocolHandler> ProtocolHandler for RouteTracking<P> {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        let id = connection.remote_id().to_string();
+        if let Ok(mut book) = self.routes.lock() {
+            book.open(&id);
+        }
+        n0_future::task::spawn(track_route(&connection, id, self.routes.clone()));
+        self.inner.accept(connection).await
+    }
+
+    async fn shutdown(&self) {
+        self.inner.shutdown().await
+    }
+}
+
+/// Recomputes the route on every path event until the connection is gone, then
+/// releases this connection's count. The route is removed only when the peer's
+/// last connection closes, so one closing connection can't erase a live route.
+/// Holds only a weak handle so tracking never keeps a connection open.
+fn track_route(
+    conn: &Connection,
+    id: String,
+    routes: Routes,
+) -> impl std::future::Future<Output = ()> {
+    let mut path_events = conn.path_events();
+    let weak = conn.weak_handle();
+    async move {
+        loop {
+            let Some(conn) = weak.upgrade() else { break };
+            let route = conn
+                .paths()
+                .iter()
+                .find(|path| path.is_selected())
+                .map_or(events::Route::Relay, |path| {
+                    events::route_for_addr(path.remote_addr())
+                });
+            drop(conn);
+            if let Ok(mut book) = routes.lock() {
+                book.set_route(&id, route);
+            }
+            if path_events.next().await.is_none() {
+                break;
+            }
+        }
+        if let Ok(mut book) = routes.lock() {
+            book.close(&id);
         }
     }
 }
@@ -188,15 +281,23 @@ where
     S: Send + Sync + 'static,
 {
     let completed_peers = Arc::new(AtomicUsize::new(0));
+    let routes = Routes::default();
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
         size,
         completed_peers.clone(),
+        routes.clone(),
     ));
 
     let router = iroh::protocol::Router::builder(endpoint)
-        .accept(iroh_blobs::ALPN, blobs)
+        .accept(
+            iroh_blobs::ALPN,
+            RouteTracking {
+                inner: blobs,
+                routes,
+            },
+        )
         .accept(METADATA_ALPN, MetadataProtocol { metadata })
         .spawn();
 
@@ -229,59 +330,16 @@ where
     })
 }
 
-/// Build a share ticket on an already-online endpoint (node-owned router handles ALPNs).
-pub async fn run_share_on_endpoint(
-    endpoint: &Endpoint,
-    temp_tag: TempTag,
-    size: u64,
-    ticket_type: AddrInfoOptions,
-    app_handle: &AppHandle,
-    entry_type: String,
-    relay_mode: RelayMode,
-    cleanup_dir: Option<PathBuf>,
-    progress_rx: mpsc::Receiver<ProviderMessage>,
-) -> anyhow::Result<ShareSessionOutcome<()>> {
-    let completed_peers = Arc::new(AtomicUsize::new(0));
-    let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
-        progress_rx,
-        app_handle.clone(),
-        size,
-        completed_peers.clone(),
-    ));
-
-    timeout(Duration::from_secs(30), async move {
-        if !matches!(relay_mode, RelayMode::Disabled) {
-            let _ = endpoint.online().await;
-        }
-    })
-    .await?;
-
-    let hash = temp_tag.hash();
-    let mut addr = endpoint.addr();
-    apply_options(&mut addr, ticket_type);
-    let ticket = BlobTicket::new(addr, hash, BlobFormat::HashSeq);
-
-    Ok(ShareSessionOutcome {
-        ticket: ticket.to_string(),
-        hash: hash.to_hex().to_string(),
-        size,
-        entry_type,
-        router: None,
-        temp_tag,
-        store: (),
-        progress_handle: AbortOnDropHandle::new(progress_handle),
-        cleanup_dir,
-        completed_peers,
-    })
-}
-
 /// Range specs used by receivers before the main payload download (hash-seq + child sizes).
 fn is_sizes_probe_request(ranges: &iroh_blobs::protocol::ChunkRangesSeq) -> bool {
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
     ranges == &ChunkRangesSeq::verified_child_sizes()
         || ranges
-            == &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk()])
+            == &ChunkRangesSeq::from_ranges_infinite([
+                ChunkRanges::all(),
+                ChunkRanges::last_chunk(),
+            ])
 }
 
 /// Only treat a request as the final payload transfer once nearly all bytes were sent.
@@ -341,6 +399,85 @@ fn emit_session_progress(app_handle: &AppHandle, session: &SessionProgress, at_s
     );
 }
 
+/// Outcome of one recipient's request. A clean end is Completed even when the
+/// peer asked for less than the payload (a resume only asks for the missing
+/// part); only an error is Failed.
+fn request_outcome(ended_cleanly: bool) -> events::PeerState {
+    if ended_cleanly {
+        events::PeerState::Completed
+    } else {
+        events::PeerState::Failed
+    }
+}
+
+/// One recipient's payload request, reported on its own so a share pulled by
+/// several devices shows each device's progress and outcome apart.
+struct PeerReporter {
+    endpoint_id: String,
+    total: u64,
+    routes: Routes,
+    speed: SpeedMeter,
+    throttle: EmitThrottle,
+    start: Instant,
+}
+
+impl PeerReporter {
+    fn new(endpoint_id: String, total: u64, routes: Routes) -> Self {
+        Self {
+            endpoint_id,
+            total,
+            routes,
+            speed: SpeedMeter::new(SPEED_WINDOW_SECS),
+            throttle: EmitThrottle::new(PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS),
+            start: Instant::now(),
+        }
+    }
+
+    fn payload(&self, bytes: u64, state: events::PeerState) -> events::PeerProgress {
+        let at_secs = self.start.elapsed().as_secs_f64();
+        events::PeerProgress {
+            endpoint_id: self.endpoint_id.clone(),
+            bytes,
+            total: self.total,
+            speed_bps: if state == events::PeerState::Sending {
+                self.speed.bytes_per_sec_at(at_secs)
+            } else {
+                0.0
+            },
+            state,
+            route: self
+                .routes
+                .lock()
+                .ok()
+                .and_then(|book| book.route.get(&self.endpoint_id).copied()),
+        }
+    }
+
+    fn emit(&self, app_handle: &AppHandle, bytes: u64, state: events::PeerState) {
+        let Some(handle) = app_handle else { return };
+        let Ok(payload) = serde_json::to_string(&self.payload(bytes, state)) else {
+            return;
+        };
+        if let Err(e) = handle.emit_event_with_payload(events::PEER_PROGRESS, &payload) {
+            tracing::warn!("Failed to emit peer progress: {}", e);
+        }
+    }
+
+    /// Throttled like the share-wide progress.
+    fn progress(&mut self, app_handle: &AppHandle, bytes: u64) {
+        let at_secs = self.start.elapsed().as_secs_f64();
+        self.speed.record(at_secs, bytes);
+        if self.throttle.should_emit(at_secs, bytes) {
+            self.emit(app_handle, bytes, events::PeerState::Sending);
+        }
+    }
+
+    /// Reports how this peer's request ended, once it has ended.
+    fn finish(&self, app_handle: &AppHandle, bytes: u64, ended_cleanly: bool) {
+        self.emit(app_handle, bytes, request_outcome(ended_cleanly));
+    }
+}
+
 fn emit_transfer_completed(app_handle: &AppHandle, session: &SessionProgress) {
     let snapshot = session.ledger.snapshot();
     let payload = serde_json::json!({
@@ -360,6 +497,7 @@ async fn show_provide_progress_with_logging(
     app_handle: AppHandle,
     total_collection_size: u64,
     completed_requests: Arc<AtomicUsize>,
+    routes: Routes,
 ) -> anyhow::Result<()> {
     use n0_future::FuturesUnordered;
     use std::sync::atomic::Ordering;
@@ -376,6 +514,9 @@ async fn show_provide_progress_with_logging(
     let has_emitted_completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let last_request_time: Arc<tokio::sync::Mutex<Option<Instant>>> =
         Arc::new(tokio::sync::Mutex::new(None));
+    // Connection id -> recipient. Requests arrive on a connection after its
+    // connect notice, and both are handled in order in this loop.
+    let mut peers: std::collections::HashMap<u64, String> = Default::default();
 
     loop {
         tokio::select! {
@@ -388,6 +529,7 @@ async fn show_provide_progress_with_logging(
                 match item {
                     iroh_blobs::provider::events::ProviderMessage::ClientConnectedNotify(msg) => {
                         if let Some(endpoint_id) = msg.endpoint_id {
+                            peers.insert(msg.connection_id, endpoint_id.to_string());
                             let payload = serde_json::json!({
                                 "endpoint_id": endpoint_id.to_string(),
                             });
@@ -399,7 +541,9 @@ async fn show_provide_progress_with_logging(
                             }
                         }
                     }
-                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(_msg) => {
+                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
+                        // The route's count is released by its track_route task, not here.
+                        peers.remove(&msg.connection_id);
                     }
                     iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                         let is_sizes_probe_request = is_sizes_probe_request(&msg.request.ranges);
@@ -423,6 +567,9 @@ async fn show_provide_progress_with_logging(
                         let has_emitted_completed_task = has_emitted_completed.clone();
                         let last_request_time_task = last_request_time.clone();
                         let total_collection_size_task = total_collection_size;
+                        let mut peer = peers
+                            .get(&connection_id)
+                            .map(|id| PeerReporter::new(id.clone(), total_collection_size, routes.clone()));
 
                         let mut rx = msg.rx;
                         tasks.push(async move {
@@ -480,6 +627,9 @@ async fn show_provide_progress_with_logging(
                                         if session.record(at_secs, bytes) {
                                             emit_session_progress(&app_handle_task, &session, at_secs);
                                         }
+                                        if let Some(peer) = peer.as_mut() {
+                                            peer.progress(&app_handle_task, session.ledger.request_bytes(key));
+                                        }
                                     }
                                     iroh_blobs::provider::events::RequestUpdate::Completed(_m) => {
                                         if transfer_started && !request_completed {
@@ -504,6 +654,11 @@ async fn show_provide_progress_with_logging(
 
                                             request_completed = true;
 
+                                            // The request ended cleanly, so this peer is done even if it
+                                            // asked for less than the payload (a resume asks for the rest).
+                                            if let Some(peer) = peer.as_ref() {
+                                                peer.finish(&app_handle_task, bytes_sent, true);
+                                            }
                                             if !transfer_payload_complete(
                                                 bytes_sent,
                                                 total_collection_size_task,
@@ -571,6 +726,9 @@ async fn show_provide_progress_with_logging(
                                                     total_collection_size_task,
                                                 );
                                                 session.ledger.retire(key, credited);
+                                                if let Some(peer) = peer.as_ref() {
+                                                    peer.finish(&app_handle_task, bytes_sent, false);
+                                                }
                                                 session.ledger.active_requests()
                                             };
 
@@ -600,6 +758,12 @@ async fn show_provide_progress_with_logging(
                                     session.ledger.retire(key, credited);
                                     bytes_sent
                                 };
+                                // No terminal update: only a whole payload counts as a clean end.
+                                if let Some(peer) = peer.as_ref() {
+                                    let ended_cleanly =
+                                        transfer_payload_complete(bytes_sent, total_collection_size_task);
+                                    peer.finish(&app_handle_task, bytes_sent, ended_cleanly);
+                                }
 
                                 if !transfer_payload_complete(
                                     bytes_sent,
@@ -683,17 +847,65 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, transfer_payload_complete};
+    use super::{is_sizes_probe_request, request_outcome, transfer_payload_complete, RouteBook};
+    use crate::events::{PeerState, Route};
+
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
     #[test]
     fn sizes_probe_detection() {
-        assert!(is_sizes_probe_request(&ChunkRangesSeq::verified_child_sizes()));
-        assert!(is_sizes_probe_request(&ChunkRangesSeq::from_ranges_infinite([
-            ChunkRanges::all(),
-            ChunkRanges::last_chunk(),
-        ])));
+        assert!(is_sizes_probe_request(
+            &ChunkRangesSeq::verified_child_sizes()
+        ));
+        assert!(is_sizes_probe_request(
+            &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk(),])
+        ));
         assert!(!is_sizes_probe_request(&ChunkRangesSeq::all()));
+    }
+
+    #[derive(Default)]
+    struct Captured(std::sync::Mutex<Vec<String>>);
+
+    impl crate::types::EventEmitter for Captured {
+        fn emit_event(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_event_with_payload(&self, name: &str, payload: &str) -> Result<(), String> {
+            assert_eq!(name, crate::events::PEER_PROGRESS);
+            self.0.lock().unwrap().push(payload.to_string());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn peer_reporter_reports_each_recipient_outcome() {
+        use crate::events::{PeerProgress, PeerState};
+        let captured = std::sync::Arc::new(Captured::default());
+        let app: crate::types::AppHandle = Some(captured.clone());
+        let mut peer = super::PeerReporter::new("peer-a".into(), 1000, Default::default());
+        peer.progress(&app, 100);
+        peer.finish(&app, 100, false);
+        peer.finish(&app, 1000, true);
+        let states: Vec<PeerProgress> = captured
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| serde_json::from_str(p).unwrap())
+            .collect();
+        assert_eq!(
+            states.iter().map(|p| p.state).collect::<Vec<_>>(),
+            [PeerState::Sending, PeerState::Failed, PeerState::Completed]
+        );
+        assert!(states
+            .iter()
+            .all(|p| p.endpoint_id == "peer-a" && p.total == 1000));
+    }
+
+    #[test]
+    fn a_request_outcome_follows_how_it_ended() {
+        assert_eq!(request_outcome(true), PeerState::Completed);
+        assert_eq!(request_outcome(false), PeerState::Failed);
     }
 
     #[test]
@@ -702,5 +914,26 @@ mod tests {
         assert!(transfer_payload_complete(950, 1000));
         assert!(!transfer_payload_complete(100, 1000));
         assert!(transfer_payload_complete(0, 0));
+    }
+
+    #[test]
+    fn closing_one_of_two_connections_keeps_the_live_route() {
+        let mut book = RouteBook::default();
+        book.open("peer");
+        book.open("peer");
+        book.set_route("peer", Route::Direct);
+        book.close("peer");
+        assert_eq!(book.route.get("peer"), Some(&Route::Direct));
+        book.close("peer");
+        assert!(book.route.get("peer").is_none());
+    }
+
+    #[test]
+    fn a_late_route_insert_after_the_last_close_is_ignored() {
+        let mut book = RouteBook::default();
+        book.open("peer");
+        book.close("peer");
+        book.set_route("peer", Route::Relay);
+        assert!(book.route.is_empty());
     }
 }

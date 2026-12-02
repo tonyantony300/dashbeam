@@ -6,19 +6,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use iroh::address_lookup::dns::DnsAddressLookup;
+use iroh::address_lookup::pkarr::{PkarrPublisher, PkarrResolver};
 use iroh::endpoint::{
-    presets, AfterHandshakeOutcome, Connection, Endpoint, EndpointHooks, RelayMode, Side,
+    presets, AfterHandshakeOutcome, Connection, ConnectionError, Endpoint, EndpointHooks,
+    RelayMode, Side,
 };
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use iroh::address_lookup::pkarr::{PkarrPublisher, PkarrResolver};
-use iroh::address_lookup::dns::DnsAddressLookup;
 use iroh::EndpointId;
 use protocol::{
     allows_unpaired_control, apply_options, export_connection_keying_material, read_message,
     should_answer_identity, should_publish_mdns, sign_challenge, unpaired_message_allowed,
-    verify_challenge, write_message, AddrInfoOptions, AppHandle, ControlMessage, Discoverability,
-    DiscoveryModeOption, InviteResponse, PairedDevice, PairingStatus, RememberVote,
-    CONTROL_ALPN, PRESENCE_CONNECT_TIMEOUT_SECS,
+    verify_challenge, write_message, AddedVia, AddrInfoOptions, AppHandle, ControlMessage,
+    Discoverability, DiscoveryModeOption, InviteLink, InviteResponse, PairedDevice, PairingStatus,
+    Relationship, RememberVote, CONTROL_ALPN, INVITE_LINK_TTL_SECS, PRESENCE_CONNECT_TIMEOUT_SECS,
 };
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::task::JoinHandle;
@@ -30,7 +31,7 @@ use crate::device_identity::{
 use crate::lan_discovery::{LanDiscovery, LanEvent};
 use crate::nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
 use crate::paired_connections::{invite_wait_timeout, PairedConnectionManager};
-use crate::pairing_util::{build_control_connect_addr, set_presence};
+use crate::pairing_util::{build_control_connect_addr, peer_label, set_presence};
 use crate::rate_limit::UnpairedRateLimiter;
 use crate::runtime::NodeRuntime;
 
@@ -39,45 +40,72 @@ pub(crate) struct AccessState {
     pub(crate) allowed: HashSet<EndpointId>,
     pub(crate) pairing_host_open: bool,
     pub(crate) discoverability: Discoverability,
+    /// Unredeemed one-time invite link tokens and when each expires. While
+    /// any is live the handshake admits strangers; the token is checked per
+    /// message. In memory only, so a restart voids outstanding links.
+    pub(crate) invite_links: HashMap<String, std::time::Instant>,
+    /// Redeemed link requests waiting for this user's confirm, by endpoint id.
+    pub(crate) link_requests: HashMap<String, PendingNearbyInvite>,
+}
+
+impl AccessState {
+    fn invite_link_open(&self, now: std::time::Instant) -> bool {
+        self.invite_links.values().any(|expires| *expires > now)
+    }
+
+    /// Spends `token` if it is live. Expired tokens are dropped on the way.
+    fn redeem_invite_link(&mut self, token: &str, now: std::time::Instant) -> bool {
+        self.invite_links.retain(|_, expires| *expires > now);
+        self.invite_links.remove(token).is_some()
+    }
 }
 
 /// Grace period for an unpaired peer's direct path to appear — the handshake
 /// can complete over the relay before hole punching validates a direct path.
 const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
-
-/// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
-const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);
+/// Close code the host uses when an invite link is unknown, expired or spent.
+const LINK_REJECTED: u32 = 401;
 
 /// Waits up to [`UNPAIRED_DIRECT_PATH_DEADLINE`] for `conn` to have a direct
 /// (non-relay) path. Not a LAN check — a successful hole punch counts too —
 /// but it shuts out strangers reaching us relay-only with just our endpoint id.
 async fn has_direct_path(conn: &Connection) -> bool {
-    let deadline = tokio::time::Instant::now() + UNPAIRED_DIRECT_PATH_DEADLINE;
-    loop {
-        if conn.paths().iter().any(|path| path.is_ip()) {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(UNPAIRED_DIRECT_PATH_POLL).await;
+    use iroh::endpoint::PathEvent;
+    use n0_future::StreamExt;
+
+    // Subscribe before checking the snapshot so a path opening in between isn't missed.
+    let mut events = conn.path_events();
+    let direct_now = || conn.paths().iter().any(|path| path.is_ip());
+    if direct_now() {
+        return true;
     }
+    tokio::time::timeout(UNPAIRED_DIRECT_PATH_DEADLINE, async {
+        while let Some(event) = events.next().await {
+            match event {
+                PathEvent::Opened { remote_addr, .. } if remote_addr.is_ip() => return true,
+                PathEvent::Lagged { .. } if direct_now() => return true,
+                _ => {}
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[derive(Debug)]
 struct PairedOnlyHook {
     access: Arc<RwLock<AccessState>>,
     blocked: Arc<RwLock<HashSet<String>>>,
+    pending_nearby_invites: Arc<RwLock<HashMap<String, PendingNearbyInvite>>>,
 }
 
 impl EndpointHooks for PairedOnlyHook {
     async fn after_handshake(&self, conn: &Connection) -> AfterHandshakeOutcome {
         if conn.side() != Side::Server {
-
             return AfterHandshakeOutcome::accept();
         }
         if conn.alpn() != CONTROL_ALPN {
-
             return AfterHandshakeOutcome::accept();
         }
         let remote = conn.remote_id();
@@ -87,16 +115,23 @@ impl EndpointHooks for PairedOnlyHook {
                 reason: b"blocked peer".to_vec(),
             };
         }
-        let (allowed, pairing_host_open, discoverability) = {
+        let (allowed, pairing_host_open, discoverability, invite_link_open) = {
             let access = self.access.read().await;
             (
                 access.allowed.contains(&remote),
                 access.pairing_host_open,
                 access.discoverability,
+                access.invite_link_open(std::time::Instant::now()),
             )
         };
-        if pairing_host_open || allowed {
-
+        // A live invite link, or a peer answering an invite we sent, carries
+        // its own credential, checked per message (see `unpaired_reach_ok`).
+        let invited = self
+            .pending_nearby_invites
+            .read()
+            .await
+            .contains_key(&remote.to_string());
+        if pairing_host_open || allowed || invite_link_open || invited {
             return AfterHandshakeOutcome::accept();
         }
 
@@ -140,10 +175,22 @@ struct ControlCtx {
 /// Identity snapshot taken when we invite a nearby peer — the Nearby entry may
 /// have expired by the time they answer, so this stands alone.
 #[derive(Debug, Clone)]
-struct PendingNearbyInvite {
+pub(crate) struct PendingNearbyInvite {
     display_name: String,
     device_type: String,
     os: String,
+    added_via: AddedVia,
+}
+
+impl PendingNearbyInvite {
+    fn nearby(display_name: String, device_type: String, os: String) -> Self {
+        Self {
+            display_name,
+            device_type,
+            os,
+            added_via: AddedVia::InPerson,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -164,7 +211,6 @@ impl ControlProtocol {
         let allowed = self.is_allowed(&remote).await;
 
         if allowed {
-
             return self.handle_control_session(conn, true).await;
         }
 
@@ -177,10 +223,7 @@ impl ControlProtocol {
         let keying = export_connection_keying_material(&conn).context("export keying material")?;
 
         let (mut send, mut recv) = match conn.accept_bi().await {
-            Ok(streams) => {
-
-                streams
-            }
+            Ok(streams) => streams,
             Err(err) => {
                 return Err(err).context("accept bi stream for control session");
             }
@@ -219,11 +262,9 @@ impl ControlProtocol {
                     signature,
                 } => {
                     let Ok(peer_id) = EndpointId::from_str(&endpoint_id) else {
-
                         continue;
                     };
                     if !verify_challenge(&peer_id, &keying, &signature) {
-
                         continue;
                     }
 
@@ -238,109 +279,37 @@ impl ControlProtocol {
                 ControlMessage::RememberVote { vote, .. } => {
                     remote_vote = Some(vote);
                 }
-                ControlMessage::Invite {
-                    blob_ticket,
-                    file_count,
-                    total_size,
-                    sender_name,
-                } => {
-                    let allowed = self.is_allowed(&remote).await;
-
-
-                    if !allowed {
-
+                ControlMessage::WhoAreYou | ControlMessage::Identity { .. } => {
+                    // Probes use their own streams; nothing to do on a pairing session.
+                }
+                other => {
+                    // The open window admitted this peer at the handshake, so
+                    // apply the same checks the discoverable route does.
+                    let peer_is_paired = self.is_allowed(&remote).await;
+                    let admitted = peer_is_paired
+                        || (unpaired_message_allowed(&other)
+                            && self.unpaired_reach_ok(&conn, &other).await
+                            && self.charge_unpaired(&remote.to_string(), &other));
+                    if !admitted {
                         continue;
                     }
-                    invite_received = true;
-                    let payload = serde_json::json!({
-                        "blob_ticket": blob_ticket,
-                        "file_count": file_count,
-                        "total_size": total_size,
-                        "sender_name": sender_name,
-                        "remote_endpoint_id": remote.to_string(),
-                    });
-                    if let Some(handle) = &self.ctx.app_handle {
-                        let _ = handle.emit_event_with_payload(
-                            "paired-invite-received",
-                            &payload.to_string(),
-                        );
+                    invite_received |= matches!(other, ControlMessage::Invite { .. });
+                    if self
+                        .handle_paired_control_message(
+                            &remote,
+                            &keying,
+                            other,
+                            peer_is_paired,
+                            &conn,
+                        )
+                        .await
+                    {
+                        break;
                     }
-                }
-                ControlMessage::InviteResponse { response, .. } => {
-                    let response_str = match response {
-                        InviteResponse::Accepted => "accepted",
-                        InviteResponse::Declined => "declined",
-                    };
-                    debug!(?response, "invite response from {remote}");
-                    crate::pairing_util::emit_paired_invite_response(
-                        &self.ctx.app_handle,
-                        &self.ctx.paired_store,
-                        &remote.to_string(),
-                        response_str,
-                        None,
-                    );
-                }
-                ControlMessage::Recognition { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        let now = protocol::identity::unix_now_ms();
-                        let _ = self.ctx.paired_store.touch(&remote.to_string(), now);
-                        set_presence(
-                            &self.ctx.presence,
-                            &self.ctx.app_handle,
-                            &self.ctx.paired_store,
-                            &remote.to_string(),
-                            true
-                        );
-                    }
-                }
-                ControlMessage::Forget { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        if let Ok(Some(device)) = self
-                            .ctx
-                            .paired_store
-                            .mark_unpaired_remotely(&remote.to_string())
-                        {
-                            {
-                                let mut access = self.ctx.access.write().await;
-                                access.allowed.remove(&remote);
-                            }
-                            set_presence(
-                                &self.ctx.presence,
-                                &self.ctx.app_handle,
-                                &self.ctx.paired_store,
-                                &remote.to_string(),
-                                false
-                            );
-                            self.ctx
-                                .paired_connections
-                                .forget(&remote.to_string())
-                                .await;
-                            let payload = serde_json::json!({
-                                "endpoint_id": device.endpoint_id,
-                                "display_name": device.display_name,
-                                "reason": "remote",
-                            });
-                            if let Some(handle) = &self.ctx.app_handle {
-                                let _ = handle.emit_event_with_payload(
-                                    "device-unpaired",
-                                    &payload.to_string(),
-                                );
-                            }
-                        }
-                    }
-                }
-                ControlMessage::WhoAreYou
-                | ControlMessage::Identity { .. }
-                | ControlMessage::PairRequest { .. }
-                | ControlMessage::RelayHint { .. } => {
-                    // Discovery / pair-request / relay-hint messages; ignore on pairing-host sessions
                 }
             }
 
             if remote_info.is_some() && remote_vote == Some(RememberVote::Remember) {
-
                 if let Some(ControlMessage::PairingInfo {
                     endpoint_id,
                     display_name,
@@ -359,13 +328,16 @@ impl ControlProtocol {
                     let device = PairedDevice {
                         endpoint_id: endpoint_id.clone(),
                         display_name: display_name.clone(),
-                        device_type: device_type.clone(),
-                        os: os.clone(),
+                        device_type: peer_label(
+                            device_type.clone(),
+                            protocol::identity::default_device_type,
+                        ),
+                        os: peer_label(os.clone(), String::new),
                         paired_at: now,
                         last_seen_at: now,
                         relay_url,
                         pairing_status: PairingStatus::Active,
-                        trusted: false,
+                        ..Default::default()
                     };
                     let _ = self.ctx.paired_store.remember(device);
                     self.allow_peer(remote).await;
@@ -379,7 +351,6 @@ impl ControlProtocol {
         }
 
         if remote_info.is_some() {
-
             let vote = ControlMessage::RememberVote {
                 session_id,
                 vote: RememberVote::Remember,
@@ -388,22 +359,17 @@ impl ControlProtocol {
         }
 
         if pairing_completed {
-            let persistent = self
-                .ctx
-                .pairing_host_persistent
-                .load(Ordering::SeqCst);
+            let persistent = self.ctx.pairing_host_persistent.load(Ordering::SeqCst);
             if !persistent {
                 self.ctx.access.write().await.pairing_host_open = false;
-
             }
             // Hold the session until the joiner reads our messages and disconnects.
             drop(send);
             drop(recv);
 
             match tokio::time::timeout(Duration::from_secs(30), conn.closed()).await {
-                Ok(_closed) => {},
-                Err(_) => {
-                    }
+                Ok(_closed) => {}
+                Err(_) => {}
             }
         } else if invite_received {
             // Keep the session open until the sender finishes reading our side.
@@ -411,9 +377,8 @@ impl ControlProtocol {
             drop(recv);
 
             match tokio::time::timeout(Duration::from_secs(15), conn.closed()).await {
-                Ok(_closed) => {},
-                Err(_) => {
-                    }
+                Ok(_closed) => {}
+                Err(_) => {}
             }
         }
 
@@ -441,12 +406,8 @@ impl ControlProtocol {
 
         loop {
             let (mut send, mut recv) = match conn.accept_bi().await {
-                Ok(streams) => {
-
-                    streams
-                }
+                Ok(streams) => streams,
                 Err(_err) => {
-
                     break;
                 }
             };
@@ -454,7 +415,6 @@ impl ControlProtocol {
             let msg = match read_message(&mut recv).await {
                 Ok(m) => m,
                 Err(_err) => {
-
                     continue;
                 }
             };
@@ -475,20 +435,17 @@ impl ControlProtocol {
                 }
             }
 
-            // Unpaired peers pay a token per message; an empty bucket means a
-            // probe/invite loop. Paired peers are never charged.
-            if !peer_is_paired {
-                let allowed_now = self
-                    .ctx
-                    .unpaired_limiter
-                    .lock()
-                    .expect("unpaired limiter lock")
-                    .allow(&endpoint_id, std::time::Instant::now());
-                if !allowed_now {
-                    tracing::debug!("rate-limiting unpaired control messages from {remote}");
-                    conn.close(429u32.into(), b"unpaired control rate limit");
-                    break;
-                }
+            // Admission first, so a refused stranger costs nothing; then the
+            // unpaired peer pays a token per message (an empty bucket means a
+            // probe/invite loop). Paired peers are never charged.
+            if !peer_is_paired && !self.unpaired_reach_ok(&conn, &msg).await {
+                conn.close(403u32.into(), b"unauthorized control peer");
+                break;
+            }
+            if !peer_is_paired && !self.charge_unpaired(&endpoint_id, &msg) {
+                tracing::debug!("rate-limiting unpaired control messages from {remote}");
+                conn.close(429u32.into(), b"unpaired control rate limit");
+                break;
             }
 
             if let ControlMessage::WhoAreYou = msg {
@@ -519,12 +476,14 @@ impl ControlProtocol {
                     .paired_connections
                     .register_inbound(&endpoint_id, conn.clone())
                     .await;
-                self.ctx.paired_connections.announce_home_relay(conn.clone());
+                self.ctx
+                    .paired_connections
+                    .announce_home_relay(conn.clone());
                 registered = true;
             }
 
             let unpaired_now = self
-                .handle_paired_control_message(&remote, &keying, msg, peer_is_paired)
+                .handle_paired_control_message(&remote, &keying, msg, peer_is_paired, &conn)
                 .await;
             if unpaired_now {
                 // Close so the sender's delivery wait resolves promptly.
@@ -543,13 +502,15 @@ impl ControlProtocol {
         Ok(())
     }
 
-    /// Returns true when the peer unpaired us and the session should close.
+    /// Returns true when the session should close: the peer unpaired us, or
+    /// its invite link was refused (the connection is already closed then).
     async fn handle_paired_control_message(
         &self,
         remote: &EndpointId,
         keying: &[u8],
         msg: ControlMessage,
         peer_is_paired: bool,
+        conn: &Connection,
     ) -> bool {
         match msg {
             ControlMessage::Invite {
@@ -558,7 +519,6 @@ impl ControlProtocol {
                 total_size,
                 sender_name,
             } => {
-
                 crate::pairing_util::emit_paired_invite_received(
                     &self.ctx.app_handle,
                     &remote.to_string(),
@@ -573,6 +533,8 @@ impl ControlProtocol {
                 device_type,
                 os,
             } => {
+                let device_type = peer_label(device_type, protocol::identity::default_device_type);
+                let os = peer_label(os, String::new);
                 crate::pairing_util::emit_nearby_pair_request(
                     &self.ctx.app_handle,
                     &remote.to_string(),
@@ -623,59 +585,20 @@ impl ControlProtocol {
                 );
             }
             ControlMessage::Recognition { signature } => {
-
                 if verify_challenge(remote, keying, &signature) {
-
                     let now = protocol::identity::unix_now_ms();
-                    let _ = self
-                        .ctx
-                        .paired_store
-                        .touch(&remote.to_string(), now);
+                    let _ = self.ctx.paired_store.touch(&remote.to_string(), now);
                     set_presence(
                         &self.ctx.presence,
                         &self.ctx.app_handle,
                         &self.ctx.paired_store,
                         &remote.to_string(),
-                        true
+                        true,
                     );
                 }
             }
             ControlMessage::Forget { signature } => {
-
-                if verify_challenge(remote, keying, &signature) {
-
-                    let marked = self
-                        .ctx
-                        .paired_store
-                        .mark_unpaired_remotely(&remote.to_string());
-                    if let Ok(Some(device)) = marked {
-                        {
-                            let mut access = self.ctx.access.write().await;
-                            access.allowed.remove(remote);
-                        }
-                        set_presence(
-                            &self.ctx.presence,
-                            &self.ctx.app_handle,
-                            &self.ctx.paired_store,
-                            &remote.to_string(),
-                            false
-                        );
-                        self.ctx.paired_connections.forget(&remote.to_string()).await;
-                        let payload = serde_json::json!({
-                            "endpoint_id": device.endpoint_id,
-                            "display_name": device.display_name,
-                            "reason": "remote",
-                        });
-                        if let Some(handle) = &self.ctx.app_handle {
-
-                            let _ = handle.emit_event_with_payload(
-                                "device-unpaired",
-                                &payload.to_string(),
-                            );
-                        }
-                    }
-                    return true;
-                }
+                return self.apply_peer_forget(remote, keying, &signature).await;
             }
             ControlMessage::RelayHint { relay_url } => {
                 if peer_is_paired {
@@ -686,9 +609,49 @@ impl ControlProtocol {
                     );
                 }
             }
-            _other => {
-
+            ControlMessage::LinkPairRequest {
+                token,
+                sender_name,
+                device_type,
+                os,
+            } if !peer_is_paired => {
+                let remote_id = remote.to_string();
+                let request = PendingNearbyInvite {
+                    display_name: protocol::normalize_display_name(&sender_name)
+                        .unwrap_or_else(|_| short_remote(&remote_id)),
+                    device_type: peer_label(device_type, protocol::identity::default_device_type),
+                    os: peer_label(os, String::new),
+                    added_via: AddedVia::Link,
+                };
+                {
+                    let mut access = self.ctx.access.write().await;
+                    if !access.redeem_invite_link(&token, std::time::Instant::now()) {
+                        // A bad token is charged, so a guessing loop drains the bucket. Valid tokens stay free.
+                        let _ = self.spend_unpaired_token(&remote_id);
+                        // Tell the redeemer, so its accept doesn't wait for an answer that never comes.
+                        tracing::debug!(
+                            "refusing link pair request from {remote}: bad or used token"
+                        );
+                        conn.close(LINK_REJECTED.into(), b"invite link expired");
+                        return true;
+                    }
+                    access
+                        .link_requests
+                        .insert(remote_id.clone(), request.clone());
+                }
+                emit_nearby_payload(
+                    &self.ctx.app_handle,
+                    "nearby-pair-request-received",
+                    serde_json::json!({
+                        "remote_endpoint_id": remote_id,
+                        "sender_name": request.display_name,
+                        "device_type": request.device_type,
+                        "os": request.os,
+                        "via": "link",
+                    }),
+                );
             }
+            _other => {}
         }
         false
     }
@@ -713,6 +676,7 @@ impl ControlProtocol {
                 .into_iter()
                 .find(|d| d.identified && d.endpoint_id.eq_ignore_ascii_case(&endpoint_id))
         };
+        let added_via = pending.added_via;
         let (display_name, device_type, os) = match identified {
             Some(fresh) => (
                 fresh.display_name.unwrap_or(pending.display_name),
@@ -732,11 +696,10 @@ impl ControlProtocol {
             last_seen_at: now,
             relay_url: None,
             pairing_status: PairingStatus::default(),
-            trusted: false,
+            added_via,
+            ..Default::default()
         }) {
-            tracing::debug!(
-                "failed to remember nearby peer {remote} after mutual accept: {err:#}"
-            );
+            tracing::debug!("failed to remember nearby peer {remote} after mutual accept: {err:#}");
             return;
         }
 
@@ -754,6 +717,84 @@ impl ControlProtocol {
             .map(|d| d.display_name)
             .unwrap_or_default();
         crate::pairing_util::emit_device_paired(&self.ctx.app_handle, &display_name);
+    }
+
+    /// Applies a peer's signed `Forget`: marks the record unpaired-remotely,
+    /// drops the allowlist entry and presence, and emits `device-unpaired`.
+    /// Returns false when the signature does not verify, so callers can tell
+    /// a genuine unpair (which closes the session) from a forged one.
+    async fn apply_peer_forget(&self, remote: &EndpointId, keying: &[u8], signature: &str) -> bool {
+        if !protocol::verify_challenge(remote, keying, signature) {
+            return false;
+        }
+        let remote_id = remote.to_string();
+        if let Ok(Some(device)) = self.ctx.paired_store.mark_unpaired_remotely(&remote_id) {
+            self.ctx.access.write().await.allowed.remove(remote);
+            set_presence(
+                &self.ctx.presence,
+                &self.ctx.app_handle,
+                &self.ctx.paired_store,
+                &remote_id,
+                false,
+            );
+            self.ctx.paired_connections.forget(&remote_id).await;
+            crate::pairing_util::emit_device_unpaired_remote(
+                &self.ctx.app_handle,
+                &device.endpoint_id,
+                &device.display_name,
+            );
+        }
+        true
+    }
+
+    /// Spends one unpaired-message token; false once the peer's bucket is empty.
+    /// A link request is exempt: its token is its own credential, checked on redeem.
+    fn charge_unpaired(&self, endpoint_id: &str, msg: &ControlMessage) -> bool {
+        if matches!(msg, ControlMessage::LinkPairRequest { .. }) {
+            return true;
+        }
+        self.spend_unpaired_token(endpoint_id)
+    }
+
+    fn spend_unpaired_token(&self, endpoint_id: &str) -> bool {
+        self.ctx
+            .unpaired_limiter
+            .lock()
+            .expect("unpaired limiter lock")
+            .allow(endpoint_id, std::time::Instant::now())
+    }
+
+    /// Whether an unpaired peer may reach us with `msg`, on either route. A
+    /// link token or a reply to our own invite is its own credential;
+    /// anything else needs the handshake gate's `Everyone` + direct path,
+    /// re-checked because an open pairing window or invite link skips it.
+    async fn unpaired_reach_ok(&self, conn: &Connection, msg: &ControlMessage) -> bool {
+        let remote_id = conn.remote_id().to_string();
+        let admitted = match msg {
+            ControlMessage::LinkPairRequest { .. } => true,
+            ControlMessage::InviteResponse { .. }
+                if self
+                    .ctx
+                    .pending_nearby_invites
+                    .read()
+                    .await
+                    .contains_key(&remote_id) =>
+            {
+                true
+            }
+            _ => {
+                let discoverability = self.ctx.access.read().await.discoverability;
+                allows_unpaired_control(discoverability) && has_direct_path(conn).await
+            }
+        };
+        if !admitted {
+            tracing::debug!(
+                target: "dashbeam::_events::control::rejected_unpaired",
+                remote = %conn.remote_id().fmt_short(),
+                kind = msg.kind(),
+            );
+        }
+        admitted
     }
 
     async fn is_allowed(&self, remote: &EndpointId) -> bool {
@@ -826,7 +867,6 @@ impl NodeService {
         discoverability: Discoverability,
         app_handle: AppHandle,
     ) -> anyhow::Result<Self> {
-
         let identity = Arc::new(load_or_create_identity(data_dir)?);
         let paired_store = Arc::new(PairedDeviceStore::new(data_dir));
         let allowed = load_allowed_from_store(&paired_store)?;
@@ -844,10 +884,8 @@ impl NodeService {
                         "stale_device_count": stale_count,
                     });
 
-                    let _ = handle.emit_event_with_payload(
-                        "identity-rotated",
-                        &payload.to_string(),
-                    );
+                    let _ =
+                        handle.emit_event_with_payload("identity-rotated", &payload.to_string());
                 }
             }
         }
@@ -856,6 +894,8 @@ impl NodeService {
             allowed: allowed.clone(),
             pairing_host_open: false,
             discoverability,
+            invite_links: HashMap::new(),
+            link_requests: HashMap::new(),
         }));
         let pairing_host_open = Arc::new(AtomicBool::new(false));
         let pairing_host_persistent = Arc::new(AtomicBool::new(false));
@@ -951,7 +991,6 @@ impl NodeService {
         self.stop_lan_discovery().await;
         if let Some(handle) = self.connections_supervisor.lock().await.take() {
             handle.abort();
-
         }
         self.paired_connections.shutdown().await;
         let runtime = self.runtime.lock().await;
@@ -1084,11 +1123,7 @@ impl NodeService {
         Ok(device)
     }
 
-    pub fn trust_paired(
-        &self,
-        endpoint_id: &str,
-        trust: bool,
-    ) -> anyhow::Result<PairedDeviceInfo> {
+    pub fn trust_paired(&self, endpoint_id: &str, trust: bool) -> anyhow::Result<PairedDeviceInfo> {
         let device = self.paired_store.trust_paired_device(endpoint_id, trust)?;
         let online = self
             .presence
@@ -1122,7 +1157,9 @@ impl NodeService {
     /// `(online, total)` across actively-paired devices. Used by the desktop
     /// tray, which has no access to the presence map directly.
     pub fn presence_summary(&self) -> anyhow::Result<(usize, usize)> {
-        Ok(crate::device_identity::presence_summary(&self.list_paired()?))
+        Ok(crate::device_identity::presence_summary(
+            &self.list_paired()?,
+        ))
     }
 
     pub async fn forget_paired(&self, endpoint_id: &str) -> anyhow::Result<()> {
@@ -1159,7 +1196,6 @@ impl NodeService {
 
         if let Ok(id) = EndpointId::from_str(endpoint_id) {
             self.access.write().await.allowed.remove(&id);
-
         }
         self.paired_store.forget(endpoint_id)?;
         self.paired_connections.forget(endpoint_id).await;
@@ -1168,7 +1204,7 @@ impl NodeService {
             &self.app_handle,
             &self.paired_store,
             endpoint_id,
-            false
+            false,
         );
         if let Some(handle) = &self.app_handle {
             let payload = serde_json::json!({
@@ -1216,17 +1252,179 @@ impl NodeService {
             file_count,
             total_size,
         );
+        let refusal = || -> anyhow::Result<bool> {
+            // Neutral wording: a contact that removed us looks the same as
+            // one that switched sharing off.
+            let device = self.paired_store.get(remote_endpoint_id)?;
+            match device {
+                Some(d) if d.pairing_status == PairingStatus::UnpairedRemotely => {
+                    anyhow::bail!(protocol::refusal_message(&d.display_name))
+                }
+                _ => Ok(false),
+            }
+        };
+        refusal()?;
+
         let access = self.access.read().await;
         let in_allowlist = access.allowed.contains(&remote);
         drop(access);
 
         if !in_allowlist {
-
             anyhow::bail!("unknown paired device");
         }
 
-        self.deliver_invite(remote_endpoint_id, blob_ticket, file_count, total_size, true)
+        let delivered = self
+            .deliver_invite(
+                remote_endpoint_id,
+                blob_ticket,
+                file_count,
+                total_size,
+                true,
+            )
+            .await?;
+        // The wait inside may have learned the peer removed us.
+        if delivered {
+            Ok(true)
+        } else {
+            refusal()
+        }
+    }
+
+    /// Marks a paired device as one of the user's own (`mine`) or a contact.
+    pub async fn set_paired_relationship(
+        &self,
+        endpoint_id: &str,
+        relationship: Relationship,
+    ) -> anyhow::Result<PairedDeviceInfo> {
+        let device = self
+            .paired_store
+            .set_relationship(endpoint_id, relationship)?;
+        let online = self
+            .presence
+            .read()
+            .expect("presence lock")
+            .get(&device.endpoint_id.to_lowercase())
+            .copied()
+            .unwrap_or(false);
+        Ok(PairedDeviceInfo::from_device(device, online))
+    }
+
+    /// Mints a one-time invite link, usable once within
+    /// [`INVITE_LINK_TTL_SECS`]. Whoever redeems it still needs this user's
+    /// confirm (`nearby-pair-request-received` with `via: "link"`).
+    pub async fn create_invite_link(&self) -> anyhow::Result<String> {
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let expires = std::time::Instant::now() + Duration::from_secs(INVITE_LINK_TTL_SECS);
+        self.access
+            .write()
             .await
+            .invite_links
+            .insert(token.clone(), expires);
+        let relay_url = protocol::PairingTicket::decode(&self.pairing_ticket()?)?.relay_url;
+        let info = self.device_info();
+        InviteLink {
+            endpoint_id: info.endpoint_id,
+            relay_url,
+            token,
+            display_name: info.display_name,
+            device_type: info.device_type,
+            os: info.os,
+        }
+        .encode()
+    }
+
+    /// Redeems someone's invite link: asks its host to pair. Returns whether
+    /// the request was delivered; the host's answer arrives later as
+    /// `paired-invite-response` (and `device-paired` on accept).
+    pub async fn accept_invite_link(&self, link: &str) -> anyhow::Result<bool> {
+        let link = InviteLink::decode(link)?;
+        let endpoint_id = link.endpoint_id.to_lowercase();
+        anyhow::ensure!(
+            endpoint_id != self.identity.endpoint_id(),
+            "This is your own invite link"
+        );
+        if let Some(existing) = self.paired_store.get(&endpoint_id)? {
+            anyhow::ensure!(
+                !existing.pairing_status.is_active(),
+                "You're already paired with this device"
+            );
+        }
+        let remote = EndpointId::from_str(&endpoint_id)?;
+
+        // Before dialing, so the host's reply is admitted and recognized.
+        self.pending_nearby_invites.write().await.insert(
+            endpoint_id.clone(),
+            PendingNearbyInvite {
+                display_name: protocol::normalize_display_name(&link.display_name)
+                    .unwrap_or_else(|_| short_remote(&endpoint_id)),
+                device_type: if link.device_type.is_empty() {
+                    protocol::identity::default_device_type()
+                } else {
+                    link.device_type
+                },
+                os: link.os,
+                added_via: AddedVia::Link,
+            },
+        );
+
+        let delivered = self
+            .deliver_link_pair_request(remote, link.relay_url.as_deref(), &link.token)
+            .await;
+        if !matches!(delivered, Ok(true)) {
+            self.pending_nearby_invites
+                .write()
+                .await
+                .remove(&endpoint_id);
+        }
+        delivered
+    }
+
+    async fn deliver_link_pair_request(
+        &self,
+        remote: EndpointId,
+        relay_url: Option<&str>,
+        token: &str,
+    ) -> anyhow::Result<bool> {
+        let endpoint = {
+            let runtime = self.runtime.lock().await;
+            runtime.endpoint.clone()
+        };
+        let addr = build_control_connect_addr(&endpoint, remote, relay_url);
+        let conn = match tokio::time::timeout(
+            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
+            endpoint.connect(addr, CONTROL_ALPN),
+        )
+        .await
+        {
+            Ok(Ok(conn)) => conn,
+            _ => return Ok(false),
+        };
+        let (mut send, _recv) = conn
+            .open_bi()
+            .await
+            .context("open bi stream for link pair request")?;
+        let request = ControlMessage::LinkPairRequest {
+            token: token.to_string(),
+            sender_name: self.identity.display_name(),
+            device_type: self.identity.device_type(),
+            os: self.identity.os(),
+        };
+        write_message(&mut send, &request)
+            .await
+            .context("write LinkPairRequest message")?;
+        drop(send);
+        // A refused link is closed by the host straight away; a pending or accepted one stays open.
+        if let Ok(ConnectionError::ApplicationClosed(close)) =
+            tokio::time::timeout(Duration::from_millis(1500), conn.closed()).await
+        {
+            if close.error_code == LINK_REJECTED.into() {
+                anyhow::bail!("This invite link has expired or was already used");
+            }
+        }
+        tokio::spawn(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(15), conn.closed()).await;
+        });
+        Ok(true)
     }
 
     /// Sends an already-minted share ticket to a nearby device — the same wire
@@ -1246,7 +1444,10 @@ impl NodeService {
             .list()
             .into_iter()
             .find(|d| d.endpoint_id == endpoint_id);
-        anyhow::ensure!(nearby_device.is_some(), "device is not on the local network");
+        anyhow::ensure!(
+            nearby_device.is_some(),
+            "device is not on the local network"
+        );
         anyhow::ensure!(!blob_ticket.is_empty(), "no blob ticket provided");
 
         // No cached session is possible for a device we've never talked to.
@@ -1261,20 +1462,18 @@ impl NodeService {
         // real answer and carries enough identity for mutual pairing.
         // Snapshotted now — the Nearby entry may have expired by then.
         let pending = match nearby_device.filter(|d| d.identified) {
-            Some(d) => PendingNearbyInvite {
-                display_name: d
-                    .display_name
+            Some(d) => PendingNearbyInvite::nearby(
+                d.display_name
                     .unwrap_or_else(|| endpoint_id.chars().take(8).collect()),
-                device_type: d
-                    .device_type
+                d.device_type
                     .unwrap_or_else(protocol::identity::default_device_type),
-                os: d.os.unwrap_or_default(),
-            },
-            None => PendingNearbyInvite {
-                display_name: endpoint_id.chars().take(8).collect(),
-                device_type: protocol::identity::default_device_type(),
-                os: String::new(),
-            },
+                d.os.unwrap_or_default(),
+            ),
+            None => PendingNearbyInvite::nearby(
+                endpoint_id.chars().take(8).collect(),
+                protocol::identity::default_device_type(),
+                String::new(),
+            ),
         };
         self.pending_nearby_invites
             .write()
@@ -1295,7 +1494,10 @@ impl NodeService {
             .list()
             .into_iter()
             .find(|d| d.endpoint_id == endpoint_id);
-        anyhow::ensure!(nearby_device.is_some(), "device is not on the local network");
+        anyhow::ensure!(
+            nearby_device.is_some(),
+            "device is not on the local network"
+        );
 
         let delivered = self.deliver_pair_request(endpoint_id).await?;
         if !delivered {
@@ -1303,20 +1505,18 @@ impl NodeService {
         }
 
         let pending = match nearby_device.filter(|d| d.identified) {
-            Some(d) => PendingNearbyInvite {
-                display_name: d
-                    .display_name
+            Some(d) => PendingNearbyInvite::nearby(
+                d.display_name
                     .unwrap_or_else(|| endpoint_id.chars().take(8).collect()),
-                device_type: d
-                    .device_type
+                d.device_type
                     .unwrap_or_else(protocol::identity::default_device_type),
-                os: d.os.unwrap_or_default(),
-            },
-            None => PendingNearbyInvite {
-                display_name: endpoint_id.chars().take(8).collect(),
-                device_type: protocol::identity::default_device_type(),
-                os: String::new(),
-            },
+                d.os.unwrap_or_default(),
+            ),
+            None => PendingNearbyInvite::nearby(
+                endpoint_id.chars().take(8).collect(),
+                protocol::identity::default_device_type(),
+                String::new(),
+            ),
         };
         self.pending_nearby_invites
             .write()
@@ -1358,11 +1558,7 @@ impl NodeService {
                     let runtime = self.runtime.lock().await;
                     runtime.endpoint.clone()
                 };
-                let addr = build_control_connect_addr(
-                    &endpoint,
-                    remote,
-                    stored_relay.as_deref(),
-                );
+                let addr = build_control_connect_addr(&endpoint, remote, stored_relay.as_deref());
 
                 let connect = tokio::time::timeout(
                     Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
@@ -1408,7 +1604,6 @@ impl NodeService {
             sender_name: self.identity.display_name(),
         };
         if let Err(err) = write_message(&mut send, &invite).await {
-
             return Err(err).context("write Invite message");
         }
 
@@ -1416,11 +1611,10 @@ impl NodeService {
         // the invite, without blocking the caller.
         drop(send);
         tokio::spawn(async move {
-
             match tokio::time::timeout(Duration::from_secs(15), conn.closed()).await {
-                Ok(_closed) => {},
+                Ok(_closed) => {}
                 // Expected while the receiver downloads; the invite landed.
-                Err(_) => {},
+                Err(_) => {}
             }
         });
 
@@ -1488,7 +1682,6 @@ impl NodeService {
         let in_allowlist = access.allowed.contains(&remote);
         drop(access);
         if !in_allowlist {
-
             anyhow::bail!("unknown paired device");
         }
 
@@ -1500,9 +1693,26 @@ impl NodeService {
     /// compared the fingerprint on screen — then notifies the sender via
     /// [`Self::deliver_invite_response`].
     pub async fn accept_nearby_invite(&self, endpoint_id: &str) -> anyhow::Result<()> {
-        // The probe reply's `endpoint_id` is self-reported; only trust its
-        // cosmetic fields, and only if the id matches the verified one.
-        let info = nearby_peer_identity(endpoint_id, self.probe_identity(endpoint_id).await.ok());
+        // A redeemed invite link already told us who is asking, over the
+        // connection that proved its key; the peer may not be on the LAN.
+        let link_request = self.access.write().await.link_requests.remove(endpoint_id);
+        let (info, added_via) = match link_request {
+            Some(request) => (
+                DeviceInfo {
+                    endpoint_id: endpoint_id.to_string(),
+                    display_name: request.display_name,
+                    device_type: request.device_type,
+                    os: request.os,
+                },
+                AddedVia::Link,
+            ),
+            // The probe reply's `endpoint_id` is self-reported; only trust its
+            // cosmetic fields, and only if the id matches the verified one.
+            None => (
+                nearby_peer_identity(endpoint_id, self.probe_identity(endpoint_id).await.ok()),
+                AddedVia::InPerson,
+            ),
+        };
 
         let now = protocol::identity::unix_now_ms();
         let display_name = info.display_name.clone();
@@ -1515,12 +1725,17 @@ impl NodeService {
             last_seen_at: now,
             relay_url: None,
             pairing_status: PairingStatus::default(),
-            trusted: false,
+            added_via,
+            ..Default::default()
         })?;
 
         // Now that a paired record exists, it must not also show under Nearby.
         self.nearby.lock().await.expire(endpoint_id);
-        self.access.write().await.allowed.insert(endpoint_id.parse()?);
+        self.access
+            .write()
+            .await
+            .allowed
+            .insert(endpoint_id.parse()?);
 
         crate::pairing_util::emit_device_paired(&self.app_handle, &display_name);
 
@@ -1550,6 +1765,7 @@ impl NodeService {
         endpoint_id: &str,
         block: bool,
     ) -> anyhow::Result<()> {
+        self.access.write().await.link_requests.remove(endpoint_id);
         if block {
             self.nearby.lock().await.expire(endpoint_id);
             self.blocked.write().await.insert(endpoint_id.to_string());
@@ -1595,11 +1811,7 @@ impl NodeService {
                     let runtime = self.runtime.lock().await;
                     runtime.endpoint.clone()
                 };
-                let addr = build_control_connect_addr(
-                    &endpoint,
-                    remote,
-                    stored_relay.as_deref(),
-                );
+                let addr = build_control_connect_addr(&endpoint, remote, stored_relay.as_deref());
                 let connect = tokio::time::timeout(
                     Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
                     endpoint.connect(addr, CONTROL_ALPN),
@@ -1734,12 +1946,10 @@ impl NodeService {
         } else {
             Some(info.os)
         };
-        self.nearby.lock().await.set_identity(
-            endpoint_id,
-            info.display_name,
-            info.device_type,
-            os,
-        );
+        self.nearby
+            .lock()
+            .await
+            .set_identity(endpoint_id, info.display_name, info.device_type, os);
         Ok(())
     }
 
@@ -1793,7 +2003,7 @@ impl NodeService {
             last_seen_at: now,
             relay_url: None,
             pairing_status: PairingStatus::default(),
-            trusted: false,
+            ..Default::default()
         })?;
         self.access
             .write()
@@ -1806,7 +2016,11 @@ impl NodeService {
 
     /// Test-only: seed the relay hint stored for a paired device.
     #[doc(hidden)]
-    pub fn set_paired_relay_for_tests(&self, endpoint_id: &str, relay_url: &str) -> anyhow::Result<()> {
+    pub fn set_paired_relay_for_tests(
+        &self,
+        endpoint_id: &str,
+        relay_url: &str,
+    ) -> anyhow::Result<()> {
         self.paired_store.set_relay_url(endpoint_id, relay_url)?;
         Ok(())
     }
@@ -1831,6 +2045,42 @@ impl NodeService {
         Ok(conn)
     }
 
+    /// Test-only: dial a peer's control ALPN without sending anything yet.
+    async fn dial_control_for_tests(&self, endpoint_id: &str) -> anyhow::Result<Connection> {
+        let remote = EndpointId::from_str(endpoint_id)?;
+        let endpoint = {
+            let runtime = self.runtime.lock().await;
+            runtime.endpoint.clone()
+        };
+        let addr = build_control_connect_addr(&endpoint, remote, None);
+        tokio::time::timeout(
+            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
+            endpoint.connect(addr, CONTROL_ALPN),
+        )
+        .await
+        .context("control connect timeout")?
+        .context("control connect failed")
+    }
+
+    /// Test-only: dial a peer's control ALPN and write one `msg` on a fresh
+    /// stream, with no probe first. A peer that refuses closes the connection,
+    /// so the caller watches `closed()` on the returned connection.
+    #[doc(hidden)]
+    pub async fn send_control_message_for_tests(
+        &self,
+        endpoint_id: &str,
+        msg: &ControlMessage,
+    ) -> anyhow::Result<Connection> {
+        let conn = self.dial_control_for_tests(endpoint_id).await?;
+        let (mut send, _recv) = conn
+            .open_bi()
+            .await
+            .context("open bi for control message")?;
+        // The peer may close before the write lands; the close is what callers check.
+        let _ = write_message(&mut send, msg).await;
+        Ok(conn)
+    }
+
     /// Test-only: dial + probe a peer, returning the open connection so a test
     /// controls when the next message lands. The probe reply proves the peer's
     /// session loop already decided whether we count as paired.
@@ -1839,19 +2089,7 @@ impl NodeService {
         &self,
         endpoint_id: &str,
     ) -> anyhow::Result<Connection> {
-        let remote = EndpointId::from_str(endpoint_id)?;
-        let endpoint = {
-            let runtime = self.runtime.lock().await;
-            runtime.endpoint.clone()
-        };
-        let addr = build_control_connect_addr(&endpoint, remote, None);
-        let conn = tokio::time::timeout(
-            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
-            endpoint.connect(addr, CONTROL_ALPN),
-        )
-        .await
-        .context("control connect timeout")?
-        .context("control connect failed")?;
+        let conn = self.dial_control_for_tests(endpoint_id).await?;
 
         let (mut send, mut recv) = conn.open_bi().await.context("open bi for probe")?;
         write_message(&mut send, &ControlMessage::WhoAreYou).await?;
@@ -1900,11 +2138,13 @@ fn nearby_peer_identity(endpoint_id: &str, probed: Option<DeviceInfo>) -> Device
         endpoint_id: endpoint_id.to_string(),
         display_name: endpoint_id.chars().take(8).collect(),
         device_type: protocol::identity::default_device_type(),
-        os: String::new(),
+        ..Default::default()
     };
     match probed {
         Some(info) if info.endpoint_id.eq_ignore_ascii_case(endpoint_id) => DeviceInfo {
             endpoint_id: endpoint_id.to_string(),
+            device_type: peer_label(info.device_type, protocol::identity::default_device_type),
+            os: peer_label(info.os, String::new),
             ..info
         },
         Some(info) => {
@@ -1924,11 +2164,12 @@ pub(crate) fn short_remote(endpoint_id: &str) -> String {
     endpoint_id.chars().take(10).collect()
 }
 
-fn load_allowed_from_store(paired_store: &PairedDeviceStore) -> anyhow::Result<HashSet<EndpointId>> {
+fn load_allowed_from_store(
+    paired_store: &PairedDeviceStore,
+) -> anyhow::Result<HashSet<EndpointId>> {
     let mut allowed = HashSet::new();
     for device in paired_store.list()? {
         if !device.pairing_status.is_connectable() {
-
             continue;
         }
         if let Ok(id) = EndpointId::from_str(&device.endpoint_id) {
@@ -2137,6 +2378,7 @@ async fn probe_identity_via(
             display_name,
             device_type,
             os,
+            ..Default::default()
         }),
         other => anyhow::bail!("unexpected reply to WhoAreYou: {other:?}"),
     }
@@ -2187,15 +2429,11 @@ async fn send_forget_to_peer(
     .await;
 
     let conn = match connect {
-        Ok(Ok(conn)) => {
-
-            conn
-        }
+        Ok(Ok(conn)) => conn,
         Ok(Err(err)) => {
             return Err(err).context("forget connect failed");
         }
         Err(_) => {
-
             anyhow::bail!("forget connect timeout");
         }
     };
@@ -2218,8 +2456,8 @@ async fn send_forget_on_connection(
     let _ = send.finish();
     // Timeout is a flush fallback for older peers that don't close.
     match tokio::time::timeout(Duration::from_secs(5), conn.closed()).await {
-        Ok(_closed) => {},
-        Err(_) => {},
+        Ok(_closed) => {}
+        Err(_) => {}
     }
 
     Ok(())
@@ -2248,10 +2486,10 @@ async fn build_runtime(
     relay_mode: RelayMode,
     discovery_mode: DiscoveryModeOption,
 ) -> anyhow::Result<NodeRuntime> {
-
     let hook = PairedOnlyHook {
         access: access.clone(),
         blocked,
+        pending_nearby_invites: pending_nearby_invites.clone(),
     };
 
     // The control endpoint must publish (so paired peers find us) and resolve
@@ -2267,10 +2505,12 @@ async fn build_runtime(
             pkarr_relay_url,
             dns_origin,
         } => {
-            let mut builder =
-                protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
-                    .address_lookup(PkarrPublisher::builder(pkarr_relay_url.clone()))
-                    .address_lookup(PkarrResolver::builder(pkarr_relay_url.clone()));
+            let mut builder = protocol::with_system_ca_if_custom(
+                Endpoint::builder(presets::Minimal),
+                custom_infra,
+            )
+            .address_lookup(PkarrPublisher::builder(pkarr_relay_url.clone()))
+            .address_lookup(PkarrResolver::builder(pkarr_relay_url.clone()));
             if let Some(origin) = dns_origin {
                 builder = builder.address_lookup(DnsAddressLookup::builder(origin.clone()));
             }
@@ -2349,12 +2589,60 @@ async fn build_runtime(
 mod tests {
     use super::*;
 
+    fn access() -> AccessState {
+        AccessState {
+            allowed: HashSet::new(),
+            pairing_host_open: false,
+            discoverability: Discoverability::default(),
+            invite_links: HashMap::new(),
+            link_requests: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn peer_label_keeps_short_values_and_falls_back_otherwise() {
+        let fallback = || "desktop".to_string();
+        assert_eq!(peer_label(" laptop ".into(), fallback), "laptop");
+        assert_eq!(peer_label(String::new(), fallback), "desktop");
+        assert_eq!(peer_label("   ".into(), fallback), "desktop");
+        assert_eq!(peer_label("x".repeat(32), fallback), "x".repeat(32));
+        assert_eq!(peer_label("x".repeat(33), fallback), "desktop");
+    }
+
+    #[test]
+    fn an_invite_link_token_redeems_once() {
+        let now = std::time::Instant::now();
+        let mut access = access();
+        access
+            .invite_links
+            .insert("tok".to_string(), now + Duration::from_secs(600));
+        assert!(access.invite_link_open(now));
+        assert!(!access.redeem_invite_link("wrong", now));
+        assert!(access.redeem_invite_link("tok", now));
+        assert!(!access.redeem_invite_link("tok", now), "one-time");
+        assert!(!access.invite_link_open(now));
+    }
+
+    #[test]
+    fn an_expired_invite_link_neither_opens_the_gate_nor_redeems() {
+        let now = std::time::Instant::now();
+        let mut access = access();
+        access
+            .invite_links
+            .insert("tok".to_string(), now + Duration::from_secs(600));
+        let later = now + Duration::from_secs(601);
+        assert!(!access.invite_link_open(later));
+        assert!(!access.redeem_invite_link("tok", later));
+        assert!(access.invite_links.is_empty(), "expired tokens are dropped");
+    }
+
     fn probe_reply(endpoint_id: &str) -> DeviceInfo {
         DeviceInfo {
             endpoint_id: endpoint_id.to_string(),
             display_name: "Bob's Laptop".to_string(),
             device_type: "laptop".to_string(),
             os: "macos".to_string(),
+            ..Default::default()
         }
     }
 
@@ -2385,6 +2673,17 @@ mod tests {
         assert_eq!(info.endpoint_id, "abcdef1234567890");
         assert_eq!(info.display_name, "abcdef12", "falls back to the id prefix");
         assert_ne!(info.display_name, "Bob's Laptop");
+    }
+
+    /// The accept path stores this as the paired record, so the cap must hold here.
+    #[test]
+    fn nearby_peer_identity_caps_an_overlong_reply_before_it_is_stored() {
+        let mut reply = probe_reply("abcdef1234567890");
+        reply.device_type = "x".repeat(33);
+        reply.os = "y".repeat(40);
+        let info = nearby_peer_identity("abcdef1234567890", Some(reply));
+        assert_eq!(info.device_type, protocol::identity::default_device_type());
+        assert_eq!(info.os, "");
     }
 
     #[test]

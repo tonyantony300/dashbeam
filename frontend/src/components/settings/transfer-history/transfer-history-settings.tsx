@@ -11,13 +11,7 @@ import {
 	AlertDialogTitle,
 } from '../../ui/alert-dialog'
 import { Button } from '../../ui/button'
-import {
-	Frame,
-	FrameDescription,
-	FrameHeader,
-	FramePanel,
-	FrameTitle,
-} from '../../ui/frame'
+import { ListRow } from '@/components/sections/ListRow'
 import { Switch } from '../../ui/switch'
 import { toastManager } from '../../ui/toast'
 
@@ -51,39 +45,34 @@ export function TransferHistorySettings() {
 	}
 
 	return (
-		<Frame>
-			<FrameHeader>
-				<FrameTitle>{t('common:history.settings.title')}</FrameTitle>
-			</FrameHeader>
-			<FramePanel className="space-y-4">
-				<div className="flex items-center justify-between gap-4">
-					<div className="flex-1">
-						<FrameTitle>{t('common:history.settings.toggle')}</FrameTitle>
-						<FrameDescription>
-							{t('common:history.settings.toggleHint')}
-						</FrameDescription>
-					</div>
-					<Switch checked={enabled} onCheckedChange={setEnabled} />
-				</div>
-
-				{/* Separate from the toggle: turning recording off is not deleting. */}
-				<div className="flex items-center justify-between gap-4 border-t pt-4">
-					<div className="flex-1">
-						<FrameTitle>{t('common:history.clearAll')}</FrameTitle>
-						<FrameDescription>
-							{t('common:history.settings.description')}
-						</FrameDescription>
-					</div>
+		<>
+			<ListRow
+				wrap
+				title={t('common:history.settings.toggle')}
+				subtitle={t('common:history.settings.toggleHint')}
+				trailing={
+					<Switch
+						aria-label={t('common:history.settings.toggle')}
+						checked={enabled}
+						onCheckedChange={setEnabled}
+					/>
+				}
+			/>
+			{/* Separate from the toggle: turning recording off is not deleting. */}
+			<ListRow
+				wrap
+				title={t('common:history.clearAll')}
+				subtitle={t('common:history.settings.description')}
+				trailing={
 					<Button
-						variant="outline"
+						variant="secondary"
 						size="sm"
 						onClick={() => setConfirmClear(true)}
 					>
 						{t('common:history.clearAll')}
 					</Button>
-				</div>
-			</FramePanel>
-
+				}
+			/>
 			<AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
@@ -112,6 +101,6 @@ export function TransferHistorySettings() {
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
-		</Frame>
+		</>
 	)
 }

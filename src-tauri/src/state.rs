@@ -14,6 +14,8 @@ pub struct AppState {
     pub is_transporting: bool,
     pub launch_intent: Option<String>,
     pub current_receive_cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Answers the keep-both / replace question of the receive in flight, once.
+    pub current_receive_conflict: Option<tokio::sync::oneshot::Sender<engine::ConflictPolicy>>,
     /// Hash of the receive in flight, so history cannot delete the partial
     /// store out from under an active download.
     pub current_receive_hash: Option<String>,
@@ -32,6 +34,7 @@ impl Default for AppState {
             is_transporting: false,
             launch_intent: None,
             current_receive_cancel: None,
+            current_receive_conflict: None,
             current_receive_hash: None,
             last_cancelled_recv: None,
         }

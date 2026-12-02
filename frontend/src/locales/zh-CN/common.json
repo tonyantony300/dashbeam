@@ -33,6 +33,9 @@
 		"goHome": "返回首页"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "其中部分文件已不可用，因此未发送任何内容。在您放弃之前，此发送会保留在列表中。"
+		},
 		"title": "发送",
 		"subtitle": "通过加密的点对点传输连接共享文件或文件夹。",
 		"stoppingTransmission": "正在停止传输...",

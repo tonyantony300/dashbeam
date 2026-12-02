@@ -2,8 +2,20 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
 	parseCompletionPayload,
+	parsePeerProgress,
 	parseProgressPayload,
+	RECEIVE_COMPLETED,
+	RECEIVE_PROGRESS,
+	RELAY_FELL_BACK,
+	TRANSFER_COMPLETED,
 } from './transfer-events.js'
+
+test('event names match the engine wire names', () => {
+	assert.equal(TRANSFER_COMPLETED, 'transfer-completed')
+	assert.equal(RECEIVE_COMPLETED, 'receive-completed')
+	assert.equal(RECEIVE_PROGRESS, 'receive-progress')
+	assert.equal(RELAY_FELL_BACK, 'relay-fell-back')
+})
 
 test('parses a progress payload into bytes, total and speed', () => {
 	assert.deepEqual(parseProgressPayload('500:1000:1536000'), {
@@ -74,4 +86,15 @@ test('omits the output directory when absent or not a string', () => {
 	assert.deepEqual(parseCompletionPayload('{"durationMs":10,"outputDir":7}'), {
 		durationMs: 10,
 	})
+})
+
+test('parses the route of a peer and drops an unknown one', () => {
+	const base =
+		'"endpointId":"a","bytes":1,"total":2,"speedBps":3,"state":"sending"'
+	assert.equal(parsePeerProgress(`{${base},"route":"local"}`)?.route, 'local')
+	assert.equal(
+		parsePeerProgress(`{${base},"route":"carrier-pigeon"}`)?.route,
+		undefined
+	)
+	assert.equal(parsePeerProgress(`{${base}}`)?.route, undefined)
 })

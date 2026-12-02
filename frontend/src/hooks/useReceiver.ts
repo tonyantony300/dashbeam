@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { PairedInvitePayload } from '@/lib/pairing-api'
 import { IS_ANDROID, IS_IOS, IS_WEB } from '@/lib/platform'
 import {
@@ -28,7 +29,6 @@ import {
 	useReceiverActionsStore,
 	type AcceptPairedInviteOptions,
 } from '@/store/receiver-actions-store'
-import { useTransferTabStore } from '@/store/transfer-tab-store'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import { getRelayConfigArg } from '../lib/relay'
 import { getDiscoveryConfigArg } from '../lib/discovery'
@@ -43,6 +43,12 @@ import type { AlertDialogState, AlertType } from '../types/ui'
 import {
 	parseCompletionPayload,
 	parseProgressPayload,
+	RECEIVE_COMPLETED,
+	RECEIVE_CONFLICTS,
+	RECEIVE_CONFLICTS_PENDING,
+	RECEIVE_FILE_NAMES,
+	RECEIVE_PROGRESS,
+	RECEIVE_STARTED,
 } from '../lib/transfer-events'
 
 interface BackendFileMetadata {
@@ -107,6 +113,10 @@ export interface UseReceiverReturn {
 	/** Android is still copying the receive out of app-private staging. */
 	isExportPending: boolean
 	fileNames: string[]
+	/** Names that already exist at the destination, waiting for keep-both or replace. */
+	pendingConflicts: string[] | null
+	/** Answers `pendingConflicts`; nothing is overwritten unless `replace` is true. */
+	resolveConflicts: (replace: boolean) => void
 
 	handleTicketChange: (ticket: string) => void
 	handleBrowseFolder: () => Promise<void>
@@ -119,6 +129,7 @@ export interface UseReceiverReturn {
 
 export function useReceiver(): UseReceiverReturn {
 	const { t } = useTranslation()
+	const navigate = useNavigate()
 	const [ticket, setTicket] = useState('')
 	const [isReceiving, setIsReceiving] = useState(false)
 	const [isTransporting, setIsTransporting] = useState(false)
@@ -154,6 +165,15 @@ export function useReceiver(): UseReceiverReturn {
 		type: 'info',
 	})
 	const pendingConflictNoticeRef = useRef<string | null>(null)
+	const [pendingConflicts, setPendingConflicts] = useState<string[] | null>(
+		null
+	)
+	const resolveConflicts = useCallback((replace: boolean) => {
+		setPendingConflicts(null)
+		invoke('resolve_receive_conflicts', { replace }).catch((error) =>
+			console.warn('No receive was waiting for a conflict choice:', error)
+		)
+	}, [])
 	/**
 	 * `content://` URIs a MediaStore export just published. There's no tree URI,
 	 * so these are what "Open" works with — one file opens directly, several
@@ -369,7 +389,7 @@ export function useReceiver(): UseReceiverReturn {
 		}
 
 		const setupListeners = async () => {
-			await registerListener('receive-started', () => {
+			await registerListener(RECEIVE_STARTED, () => {
 				if (transferSeqRef.current === 0) return
 				setIsTransporting(true)
 				setIsCompleted(false)
@@ -377,7 +397,7 @@ export function useReceiver(): UseReceiverReturn {
 				setTransferProgress(null)
 			})
 
-			await registerListener('receive-progress', (event: any) => {
+			await registerListener(RECEIVE_PROGRESS, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					// The engine already windows the speed and derives the ETA
@@ -391,7 +411,7 @@ export function useReceiver(): UseReceiverReturn {
 				}
 			})
 
-			await registerListener('receive-file-names', (event: any) => {
+			await registerListener(RECEIVE_FILE_NAMES, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					const payload = event.payload as string
@@ -467,7 +487,17 @@ export function useReceiver(): UseReceiverReturn {
 				setIsExportPending(false)
 			})
 
-			await registerListener('receive-conflicts', (event: any) => {
+			// Asked before anything is written; the engine keeps both if unanswered.
+			await registerListener(RECEIVE_CONFLICTS_PENDING, (event: any) => {
+				try {
+					const names = JSON.parse(event.payload as string) as string[]
+					if (Array.isArray(names) && names.length) setPendingConflicts(names)
+				} catch (error) {
+					console.error('Failed to parse receive-conflicts-pending:', error)
+				}
+			})
+
+			await registerListener(RECEIVE_CONFLICTS, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					const payload = event.payload as string
@@ -496,7 +526,7 @@ export function useReceiver(): UseReceiverReturn {
 				}
 			})
 
-			await registerListener('receive-completed', (event: any) => {
+			await registerListener(RECEIVE_COMPLETED, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				setIsTransporting(false)
 				setIsCompleted(true)
@@ -749,7 +779,7 @@ export function useReceiver(): UseReceiverReturn {
 				return
 			}
 
-			useTransferTabStore.getState().requestTab('receive')
+			navigate('/receive')
 
 			const preview: TicketPreviewMetadata = {
 				fileName: invite.sender_name,
@@ -767,7 +797,7 @@ export function useReceiver(): UseReceiverReturn {
 
 			await receiveWithTicket(invite.blob_ticket, options?.subFolder ?? null)
 		},
-		[isSessionBusy, receiveWithTicket, showAlert, t]
+		[isSessionBusy, navigate, receiveWithTicket, showAlert, t]
 	)
 
 	const registerAcceptPairedInvite = useReceiverActionsStore(
@@ -820,6 +850,7 @@ export function useReceiver(): UseReceiverReturn {
 		setPreviewMetadata(null)
 		setIsPreviewLoading(false)
 		pendingConflictNoticeRef.current = null
+		setPendingConflicts(null)
 		folderOpenTriggeredRef.current = false
 		androidOpenUriRef.current = ''
 		androidMediaStoreUrisRef.current = []
@@ -914,6 +945,8 @@ export function useReceiver(): UseReceiverReturn {
 		isPreviewLoading,
 		isExportPending,
 		fileNames,
+		pendingConflicts,
+		resolveConflicts,
 
 		handleTicketChange,
 		handleBrowseFolder,

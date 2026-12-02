@@ -33,6 +33,9 @@
 		"goHome": "Bosh sahifaga o'tish"
 	},
 	"sender": {
+		"unfinished": {
+			"missingBody": "Bu fayllarning ba'zilari endi mavjud emas, shuning uchun hech narsa yuborilmadi. Siz o'chirmaguncha yuborish ro'yxatda qoladi."
+		},
 		"title": "Yuborish",
 		"subtitle": "Fayl yoki papkalarni shifrlangan peer-to-peer ulanishlari orqali ulashing.",
 		"stoppingTransmission": "Uzatish to'xtatilmoqda...",
