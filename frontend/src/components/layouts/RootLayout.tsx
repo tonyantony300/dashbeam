@@ -19,6 +19,7 @@ import { relayFallbackToastDescriptionKey } from '@/lib/relay-fallback-toast'
 import { RELAY_FELL_BACK } from '@/lib/transfer-events'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
 import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
+import { useLaunchIntent } from '../../hooks/useLaunchIntent'
 import { useShareIntake } from '../../hooks/useShareIntake'
 import { useTrayLabels } from '../../hooks/useTrayLabels'
 import { AppUpdater } from '../common/AppUpdater'
@@ -65,6 +66,12 @@ function ReceiveLinkIntake() {
 	return null
 }
 
+/** A file opened with DashBeam becomes the Send selection. */
+function LaunchIntake() {
+	useLaunchIntent()
+	return null
+}
+
 /** Copy progress for shares and manual picks, shown on whatever screen is open. */
 function CopyProgress() {
 	const { isCopying, fileName, progress, totalBytes, cancel } =
@@ -107,6 +114,7 @@ export function RootLayout() {
 		<ReceiverProvider>
 			<SenderProvider>
 				<ReceiveLinkIntake />
+				<LaunchIntake />
 				{/* Mounts the periodic check as well as the banner, so this gate decides
 				    whether the app checks for updates at all — Android included. */}
 				{IS_UPDATER_AVAILABLE && !isWindowsPortable && <AppUpdater />}
