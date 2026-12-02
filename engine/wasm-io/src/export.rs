@@ -28,10 +28,7 @@ pub async fn export_single_file_bytes(
 ) -> anyhow::Result<(String, Vec<u8>)> {
     let mut iter = collection.iter();
     let (name, hash) = iter.next().context("collection is empty")?;
-    ensure!(
-        iter.next().is_none(),
-        "expected a single-file collection"
-    );
+    ensure!(iter.next().is_none(), "expected a single-file collection");
 
     validate_collection_path(name)?;
     let bytes = db.get_bytes(*hash).await?.to_vec();

@@ -197,7 +197,10 @@ fn android_default_display_name() -> Option<String> {
 
 #[cfg(target_os = "android")]
 fn android_getprop(key: &str) -> Option<String> {
-    let output = std::process::Command::new("getprop").arg(key).output().ok()?;
+    let output = std::process::Command::new("getprop")
+        .arg(key)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -310,9 +313,7 @@ pub fn device_type_from_chassis(chassis: u32) -> Option<&'static str> {
         // Hand Held
         11 => Some("phone"),
         // Desktop, towers, AIO, server/blade, mini PC, etc.
-        3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 | 17 | 23 | 24 | 28 | 29 | 34 | 35 | 36 => {
-            Some("desktop")
-        }
+        3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 | 17 | 23 | 24 | 28 | 29 | 34 | 35 | 36 => Some("desktop"),
         _ => None,
     }
 }
@@ -445,7 +446,8 @@ mod fingerprint_tests {
         assert_eq!(fp.len(), 14, "12 chars plus 2 dashes");
         assert_eq!(fp.matches('-').count(), 2);
         assert!(
-            fp.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'),
+            fp.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'),
             "base32 alphabet is A-Z and 2-7: {fp}"
         );
     }
@@ -590,7 +592,10 @@ mod folder_name_tests {
             "Tony's MacBook"
         );
         assert_eq!(sanitize_folder_name("  Studio Mac  ", "fb"), "Studio Mac");
-        assert_eq!(sanitize_folder_name("\u{65e5}\u{672c}\u{8a9e}", "fb"), "\u{65e5}\u{672c}\u{8a9e}");
+        assert_eq!(
+            sanitize_folder_name("\u{65e5}\u{672c}\u{8a9e}", "fb"),
+            "\u{65e5}\u{672c}\u{8a9e}"
+        );
     }
 
     #[test]
@@ -658,8 +663,14 @@ mod relationship_tests {
 
     #[test]
     fn relationship_and_added_via_use_snake_case() {
-        assert_eq!(serde_json::to_string(&Relationship::Mine).unwrap(), "\"mine\"");
-        assert_eq!(serde_json::to_string(&AddedVia::InPerson).unwrap(), "\"in_person\"");
+        assert_eq!(
+            serde_json::to_string(&Relationship::Mine).unwrap(),
+            "\"mine\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AddedVia::InPerson).unwrap(),
+            "\"in_person\""
+        );
         assert_eq!(serde_json::to_string(&AddedVia::Link).unwrap(), "\"link\"");
     }
 }

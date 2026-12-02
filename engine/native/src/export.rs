@@ -67,59 +67,59 @@ pub async fn export_to_directory(
     let mut copies: Vec<PathBuf> = Vec::new();
     let mut moved_any = false;
     let filled: anyhow::Result<()> = async {
-    for (name, hash) in collection.iter() {
-        let desired_target = get_export_path(output_dir, name)?;
-        let mut replace = None;
-        let renamed = desired_target.exists();
-        let target = if renamed {
-            let resolved = resolve_conflict_path(&desired_target)?;
-            if policy == ConflictPolicy::Replace
-                && desired_target.is_file()
-                && shown.contains(name)
-            {
-                replace = Some(desired_target);
-            } else {
-                conflicts.push(ExportConflict {
-                    original: desired_target.to_string_lossy().to_string(),
-                    resolved: resolved.to_string_lossy().to_string(),
-                });
-            }
-            resolved
-        } else {
-            desired_target
-        };
-
-        if renamed {
-            copies.push(target.clone());
-        }
-        if let Some(parent) = target.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                anyhow::anyhow!("failed creating export parent {}: {}", parent.display(), e)
-            })?;
-        }
-
-        let moved = mode == ExportMode::TryReference
-            && match export_blob(db, *hash, &target, mode).await {
-                Ok(()) => true,
-                // A failed move leaves the blob in the store (e.g. the target
-                // sits behind a mount point), so a plain copy can still succeed.
-                Err(cause) => {
-                    tracing::warn!("could not move {name} into place, copying: {cause}");
-                    false
+        for (name, hash) in collection.iter() {
+            let desired_target = get_export_path(output_dir, name)?;
+            let mut replace = None;
+            let renamed = desired_target.exists();
+            let target = if renamed {
+                let resolved = resolve_conflict_path(&desired_target)?;
+                if policy == ConflictPolicy::Replace
+                    && desired_target.is_file()
+                    && shown.contains(name)
+                {
+                    replace = Some(desired_target);
+                } else {
+                    conflicts.push(ExportConflict {
+                        original: desired_target.to_string_lossy().to_string(),
+                        resolved: resolved.to_string_lossy().to_string(),
+                    });
                 }
+                resolved
+            } else {
+                desired_target
             };
-        moved_any |= moved;
-        if !moved {
-            export_blob(db, *hash, &target, ExportMode::Copy)
-                .await
-                .map_err(|cause| anyhow::anyhow!("error exporting {}: {}", name, cause))?;
-        }
 
-        if let Some(original) = replace {
-            swaps.push((name.clone(), target, original));
+            if renamed {
+                copies.push(target.clone());
+            }
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(|e| {
+                    anyhow::anyhow!("failed creating export parent {}: {}", parent.display(), e)
+                })?;
+            }
+
+            let moved = mode == ExportMode::TryReference
+                && match export_blob(db, *hash, &target, mode).await {
+                    Ok(()) => true,
+                    // A failed move leaves the blob in the store (e.g. the target
+                    // sits behind a mount point), so a plain copy can still succeed.
+                    Err(cause) => {
+                        tracing::warn!("could not move {name} into place, copying: {cause}");
+                        false
+                    }
+                };
+            moved_any |= moved;
+            if !moved {
+                export_blob(db, *hash, &target, ExportMode::Copy)
+                    .await
+                    .map_err(|cause| anyhow::anyhow!("error exporting {}: {}", name, cause))?;
+            }
+
+            if let Some(original) = replace {
+                swaps.push((name.clone(), target, original));
+            }
         }
-    }
-    Ok(())
+        Ok(())
     }
     .await;
     if let Err(err) = filled {
@@ -296,13 +296,9 @@ mod tests {
         std::fs::write(dir.path().join("taken.txt"), b"x").unwrap();
         std::fs::create_dir(dir.path().join("folder")).unwrap();
         let hash = iroh_blobs::Hash::new(b"payload");
-        let collection: Collection = [
-            ("taken.txt", hash),
-            ("free.txt", hash),
-            ("folder", hash),
-        ]
-        .into_iter()
-        .collect();
+        let collection: Collection = [("taken.txt", hash), ("free.txt", hash), ("folder", hash)]
+            .into_iter()
+            .collect();
         assert_eq!(
             find_conflicts(&collection, dir.path()).unwrap(),
             vec!["taken.txt".to_string()]

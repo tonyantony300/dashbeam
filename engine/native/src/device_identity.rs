@@ -164,8 +164,7 @@ impl PairedDeviceStore {
         let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
-        file.devices
-            .retain(|d| d.endpoint_id.to_lowercase() != id);
+        file.devices.retain(|d| d.endpoint_id.to_lowercase() != id);
         self.write_file(&file)?;
         Ok(())
     }
@@ -242,7 +241,10 @@ impl PairedDeviceStore {
         Ok(Some(saved))
     }
 
-    pub fn mark_unpaired_remotely(&self, endpoint_id: &str) -> anyhow::Result<Option<PairedDevice>> {
+    pub fn mark_unpaired_remotely(
+        &self,
+        endpoint_id: &str,
+    ) -> anyhow::Result<Option<PairedDevice>> {
         let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
@@ -274,7 +276,6 @@ impl PairedDeviceStore {
         }
         if updated > 0 {
             self.write_file(&file)?;
-
         }
         Ok(updated)
     }
@@ -325,21 +326,17 @@ pub fn load_or_create_identity(data_dir: &Path) -> anyhow::Result<DeviceIdentity
     if matches!(
         outcome.source,
         identity_store::SecretSource::KeychainMigrated | identity_store::SecretSource::Generated
-    ) {
-
-    }
+    ) {}
 
     let mut identity_rotated = false;
     let mut previous_endpoint_id = None;
     let mut meta = if meta_path.exists() {
         let raw = std::fs::read_to_string(&meta_path)?;
-        let mut meta: DeviceMetaFile =
-            serde_json::from_str(&raw).context("invalid device.json")?;
+        let mut meta: DeviceMetaFile = serde_json::from_str(&raw).context("invalid device.json")?;
         if meta.endpoint_id.to_lowercase() != endpoint_id {
             identity_rotated = true;
             previous_endpoint_id = Some(meta.endpoint_id.clone());
             tracing::warn!("device.json endpoint_id mismatch; syncing to persisted identity");
-
 
             meta.endpoint_id = endpoint_id;
         }
@@ -543,7 +540,9 @@ mod trust_flag_tests {
             Some("https://relay.two/")
         );
 
-        assert!(!store.set_relay_url("missing", "https://relay.one/").unwrap());
+        assert!(!store
+            .set_relay_url("missing", "https://relay.one/")
+            .unwrap());
         assert!(store.get("missing").unwrap().is_none());
     }
 
@@ -631,7 +630,9 @@ mod trust_flag_tests {
             reopened.get("aaaa").unwrap().unwrap().relationship,
             Relationship::Mine
         );
-        assert!(store.set_relationship("missing", Relationship::Mine).is_err());
+        assert!(store
+            .set_relationship("missing", Relationship::Mine)
+            .is_err());
     }
 
     #[test]

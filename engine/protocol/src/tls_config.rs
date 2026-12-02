@@ -168,8 +168,7 @@ mod tests {
     #[test]
     fn uses_custom_infra_true_for_custom_discovery_or_relay() {
         let pkarr = url::Url::parse("https://pkarr.example.com").unwrap();
-        let relay_url =
-            iroh::RelayUrl::from_str("https://relay.example.com").unwrap();
+        let relay_url = iroh::RelayUrl::from_str("https://relay.example.com").unwrap();
 
         assert!(uses_custom_infra(
             &DiscoveryModeOption::Custom {
@@ -264,9 +263,6 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(
-            inner.0.lock().unwrap().as_deref(),
-            Some("host.example.com")
-        );
+        assert_eq!(inner.0.lock().unwrap().as_deref(), Some("host.example.com"));
     }
 }

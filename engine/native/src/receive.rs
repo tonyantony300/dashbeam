@@ -1,7 +1,6 @@
-use protocol::events;
-use protocol::{
-    download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
-};
+use crate::export::{export_to_directory, find_conflicts, ConflictPolicy};
+use crate::storage;
+use crate::types::ReceiveResult;
 use iroh::endpoint::presets;
 use iroh::{
     address_lookup::{dns::DnsAddressLookup, pkarr::PkarrResolver},
@@ -9,11 +8,12 @@ use iroh::{
 };
 use iroh_blobs::api::blobs::ExportMode;
 use iroh_blobs::ticket::BlobTicket;
+use protocol::events;
+use protocol::{
+    download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
+};
 use std::str::FromStr;
 use tokio::select;
-use crate::export::{export_to_directory, find_conflicts, ConflictPolicy};
-use crate::storage;
-use crate::types::ReceiveResult;
 
 fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &str) {
     if let Some(handle) = app_handle {
@@ -50,8 +50,7 @@ pub async fn download_with_conflict_choice(
     let addr = ticket.addr().clone();
     let secret_key = get_or_create_secret()?;
 
-    let custom_infra =
-        protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
+    let custom_infra = protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let mut builder =
         protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
             .alpns(vec![])
@@ -71,9 +70,7 @@ pub async fn download_with_conflict_choice(
                 }
                 builder
             }
-            DiscoveryModeOption::Default => {
-                builder.address_lookup(DnsAddressLookup::n0_dns())
-            }
+            DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
         };
     }
     if let Some(addr) = options.magic_ipv4_addr {
@@ -84,10 +81,9 @@ pub async fn download_with_conflict_choice(
     }
 
     let endpoint = builder.bind().await?;
-    let output_dir = options
-        .output_dir
-        .clone()
-        .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap()));
+    let output_dir = options.output_dir.clone().unwrap_or_else(|| {
+        dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap())
+    });
     let recv_store =
         storage::create_recv_store(&ticket.hash().to_hex().to_string(), &output_dir).await?;
     // Same volume as the destination: move the blobs into place. From the temp
@@ -118,7 +114,11 @@ pub async fn download_with_conflict_choice(
                     ConflictPolicy::KeepBoth
                 } else {
                     let payload = serde_json::to_string(&taken).unwrap_or_else(|_| "[]".into());
-                    emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS_PENDING, &payload);
+                    emit_event_with_payload(
+                        &app_handle,
+                        events::RECEIVE_CONFLICTS_PENDING,
+                        &payload,
+                    );
                     match tokio::time::timeout(CONFLICT_CHOICE_WAIT, choice).await {
                         Ok(Ok(policy)) => {
                             shown = taken;
@@ -144,8 +144,7 @@ pub async fn download_with_conflict_choice(
             &shown,
         )
         .await?;
-        let export_duration_ms =
-            protocol::duration_ms(export_start.elapsed().as_secs_f64());
+        let export_duration_ms = protocol::duration_ms(export_start.elapsed().as_secs_f64());
 
         if !conflicts.is_empty() {
             let payload = serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
@@ -224,9 +223,7 @@ pub async fn download_with_conflict_choice(
 mod tests {
     use super::*;
     use crate::send::start_share;
-    use protocol::{
-        AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions,
-    };
+    use protocol::{AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions};
     use std::io::Write;
     use tempfile::NamedTempFile;
 

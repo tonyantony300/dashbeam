@@ -1,10 +1,12 @@
-use crate::send::METADATA_ALPN;
 use crate::progress::{
     duration_ms, split_child_sizes, EmitThrottle, SpeedMeter, PROGRESS_MIN_BYTES,
     PROGRESS_MIN_SECS, SPEED_WINDOW_SECS,
 };
+use crate::send::METADATA_ALPN;
 use crate::time_compat::{sleep, timeout, Duration, Instant};
-use crate::types::{get_or_create_secret, AppHandle, DiscoveryModeOption, FileMetadata, ReceiveOptions};
+use crate::types::{
+    get_or_create_secret, AppHandle, DiscoveryModeOption, FileMetadata, ReceiveOptions,
+};
 use iroh::endpoint::presets;
 #[cfg(not(target_arch = "wasm32"))]
 use iroh::{
@@ -273,8 +275,7 @@ pub async fn fetch_metadata(
         DiscoveryModeOption::Custom { .. } => Endpoint::builder(presets::Minimal),
         DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
     };
-    let custom_infra =
-        crate::tls_config::uses_custom_infra(&discovery_mode, &options.relay_mode);
+    let custom_infra = crate::tls_config::uses_custom_infra(&discovery_mode, &options.relay_mode);
     let mut builder = crate::tls_config::with_system_ca_if_custom(builder, custom_infra)
         // METADATA_ALPN only to indicate a metadata fetch
         .alpns(vec![METADATA_ALPN.to_vec()])
@@ -292,14 +293,11 @@ pub async fn fetch_metadata(
                     let mut builder =
                         builder.address_lookup(PkarrResolver::builder(pkarr_relay_url.clone()));
                     if let Some(origin) = dns_origin {
-                        builder =
-                            builder.address_lookup(DnsAddressLookup::builder(origin.clone()));
+                        builder = builder.address_lookup(DnsAddressLookup::builder(origin.clone()));
                     }
                     builder
                 }
-                DiscoveryModeOption::Default => {
-                    builder.address_lookup(DnsAddressLookup::n0_dns())
-                }
+                DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
             };
         }
         if let Some(addr) = options.magic_ipv4_addr {

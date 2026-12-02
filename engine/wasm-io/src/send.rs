@@ -1,12 +1,12 @@
-use protocol::{
-    get_or_create_secret, run_share_session, uses_custom_infra, with_system_ca_if_custom,
-    AddrInfoOptions, AppHandle, FileMetadata, SendOptions, METADATA_ALPN,
-};
 use iroh::endpoint::presets;
 use iroh::{endpoint::RelayMode, Endpoint};
 use iroh_blobs::{
     provider::events::{ConnectMode, EventMask, EventSender, RequestMode},
     BlobsProtocol,
+};
+use protocol::{
+    get_or_create_secret, run_share_session, uses_custom_infra, with_system_ca_if_custom,
+    AddrInfoOptions, AppHandle, FileMetadata, SendOptions, METADATA_ALPN,
 };
 use tokio::sync::mpsc;
 
