@@ -41,9 +41,12 @@ pub fn find_conflicts(collection: &Collection, output_dir: &Path) -> anyhow::Res
 /// Export a collection into `output_dir`, resolving filename conflicts by
 /// `policy`. Returns the files that were renamed (kept both).
 ///
-/// `Replace` writes the new file under a free name first and then renames it
-/// over the old one, so the old file survives a failed export. Only regular
-/// files are replaced; a folder in the way is kept and the file renamed.
+/// `Replace` only applies to the names in `shown` (the conflicts the user
+/// answered for); any other name that collides is kept under a free name.
+/// Every file is exported under a free name first. Originals are replaced only
+/// after all exports succeeded, so a failed export leaves them untouched. Those
+/// free-name copies are kept, since they may hold the only copy of the data.
+/// Only regular files are replaced; a folder in the way is kept and the file renamed.
 ///
 /// `ExportMode::TryReference` moves each blob out of the store instead of
 /// copying it. Only ask for it when the store is on the destination's volume:
@@ -54,15 +57,21 @@ pub async fn export_to_directory(
     output_dir: &Path,
     mode: ExportMode,
     policy: ConflictPolicy,
+    shown: &[String],
 ) -> anyhow::Result<Vec<ExportConflict>> {
     let mut conflicts = Vec::new();
+    // (name, free-name copy, original) for every file to swap in at the end.
+    let mut swaps: Vec<(String, PathBuf, PathBuf)> = Vec::new();
 
     for (name, hash) in collection.iter() {
         let desired_target = get_export_path(output_dir, name)?;
         let mut replace = None;
         let target = if desired_target.exists() {
             let resolved = resolve_conflict_path(&desired_target)?;
-            if policy == ConflictPolicy::Replace && desired_target.is_file() {
+            if policy == ConflictPolicy::Replace
+                && desired_target.is_file()
+                && shown.contains(name)
+            {
                 replace = Some(desired_target);
             } else {
                 conflicts.push(ExportConflict {
@@ -98,14 +107,19 @@ pub async fn export_to_directory(
         }
 
         if let Some(original) = replace {
-            // Replaces in place on every platform (MoveFileEx on Windows).
-            if let Err(cause) = std::fs::rename(&target, &original) {
-                tracing::warn!("could not replace {name}, keeping both: {cause}");
-                conflicts.push(ExportConflict {
-                    original: original.to_string_lossy().to_string(),
-                    resolved: target.to_string_lossy().to_string(),
-                });
-            }
+            swaps.push((name.clone(), target, original));
+        }
+    }
+
+    // Every export succeeded; now swap each copy over its original. Replaces in
+    // place on every platform (MoveFileEx on Windows).
+    for (name, target, original) in swaps {
+        if let Err(cause) = std::fs::rename(&target, &original) {
+            tracing::warn!("could not replace {name}, keeping both: {cause}");
+            conflicts.push(ExportConflict {
+                original: original.to_string_lossy().to_string(),
+                resolved: target.to_string_lossy().to_string(),
+            });
         }
     }
 

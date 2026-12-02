@@ -109,6 +109,8 @@ pub async fn download_with_conflict_choice(
         let downloaded =
             download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
 
+        // Only the names the user was shown may be replaced.
+        let mut shown: Vec<String> = Vec::new();
         let policy = match conflict_choice.take() {
             Some(choice) => {
                 let taken = find_conflicts(&downloaded.collection, &output_dir)?;
@@ -118,7 +120,10 @@ pub async fn download_with_conflict_choice(
                     let payload = serde_json::to_string(&taken).unwrap_or_else(|_| "[]".into());
                     emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS_PENDING, &payload);
                     match tokio::time::timeout(CONFLICT_CHOICE_WAIT, choice).await {
-                        Ok(Ok(policy)) => policy,
+                        Ok(Ok(policy)) => {
+                            shown = taken;
+                            policy
+                        }
                         _ => ConflictPolicy::KeepBoth,
                     }
                 }
@@ -130,8 +135,15 @@ pub async fn download_with_conflict_choice(
         if export_mode == ExportMode::TryReference {
             moved_out.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let conflicts =
-            export_to_directory(&db, downloaded.collection, &output_dir, export_mode, policy).await?;
+        let conflicts = export_to_directory(
+            &db,
+            downloaded.collection,
+            &output_dir,
+            export_mode,
+            policy,
+            &shown,
+        )
+        .await?;
         let export_duration_ms =
             protocol::duration_ms(export_start.elapsed().as_secs_f64());
 

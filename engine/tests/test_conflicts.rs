@@ -187,3 +187,112 @@ async fn e2e_no_answer_keeps_both() {
     );
     drop(share);
 }
+
+/// Replace exports everything before it touches an original, so a failure
+/// partway through leaves every original as it was.
+#[tokio::test]
+async fn replace_that_fails_partway_leaves_the_originals_intact() {
+    let fixture = TestFixture::new();
+    let source = fixture.create_dir_with_files(
+        "pkg",
+        &[("notes.txt", b"new notes"), ("sub/b.txt", b"new b")],
+    );
+    let recv_dir = fixture.output_dir();
+    std::fs::create_dir_all(recv_dir.join("pkg")).unwrap();
+    std::fs::write(recv_dir.join("pkg").join("notes.txt"), b"old notes").unwrap();
+    // A file where the folder `sub` must go makes that one export fail.
+    std::fs::write(recv_dir.join("pkg").join("sub"), b"not a folder").unwrap();
+
+    let share = start_share(source, SendOptions::default(), None, None)
+        .await
+        .expect("start_share should succeed");
+    let (choice_tx, choice_rx) = tokio::sync::oneshot::channel();
+    choice_tx.send(engine::ConflictPolicy::Replace).unwrap();
+
+    let (_cancel_tx, cancel_rx) = common::no_cancel();
+    let result = engine::download_with_conflict_choice(
+        share.ticket.clone(),
+        ReceiveOptions {
+            output_dir: Some(recv_dir.clone()),
+            ..Default::default()
+        },
+        None,
+        cancel_rx,
+        Some(choice_rx),
+    )
+    .await;
+
+    assert!(result.is_err(), "the failed export must be reported");
+    assert_eq!(
+        std::fs::read_to_string(recv_dir.join("pkg").join("notes.txt")).unwrap(),
+        "old notes",
+        "an original must not be replaced when another export fails"
+    );
+    drop(share);
+}
+
+/// Replace only applies to the names the user was shown. A collision that
+/// appears after the prompt is kept, with the incoming file under a free name.
+#[tokio::test]
+async fn replace_keeps_a_collision_the_user_was_not_shown() {
+    let fixture = TestFixture::new();
+    let source = fixture.create_dir_with_files(
+        "pkg",
+        &[
+            ("notes.txt", b"new notes"),
+            ("extra.txt", b"incoming extra"),
+        ],
+    );
+    let recv_dir = fixture.output_dir();
+    std::fs::create_dir_all(recv_dir.join("pkg")).unwrap();
+    std::fs::write(recv_dir.join("pkg").join("notes.txt"), b"old notes").unwrap();
+
+    let emitter = MockEventEmitter::new();
+    let share = start_share(source, SendOptions::default(), None, None)
+        .await
+        .expect("start_share should succeed");
+
+    let (choice_tx, choice_rx) = tokio::sync::oneshot::channel();
+    let watcher = {
+        let emitter = emitter.clone();
+        let recv_dir = recv_dir.clone();
+        tokio::spawn(async move {
+            while !emitter.has_event("receive-conflicts-pending") {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            // Appears after the conflicts were listed, so the user never saw it.
+            std::fs::write(recv_dir.join("pkg").join("extra.txt"), b"my own extra").unwrap();
+            choice_tx.send(engine::ConflictPolicy::Replace).unwrap();
+        })
+    };
+
+    let (_cancel_tx, cancel_rx) = common::no_cancel();
+    engine::download_with_conflict_choice(
+        share.ticket.clone(),
+        ReceiveOptions {
+            output_dir: Some(recv_dir.clone()),
+            ..Default::default()
+        },
+        Some(emitter.clone()),
+        cancel_rx,
+        Some(choice_rx),
+    )
+    .await
+    .expect("download should succeed");
+    watcher.await.unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(recv_dir.join("pkg").join("notes.txt")).unwrap(),
+        "new notes"
+    );
+    assert_eq!(
+        std::fs::read_to_string(recv_dir.join("pkg").join("extra.txt")).unwrap(),
+        "my own extra",
+        "a file the user was not shown must not be replaced"
+    );
+    assert_eq!(
+        std::fs::read_to_string(recv_dir.join("pkg").join("extra (1).txt")).unwrap(),
+        "incoming extra"
+    );
+    drop(share);
+}
