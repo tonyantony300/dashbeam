@@ -16,6 +16,10 @@ use protocol::ControlMessage;
 const DEADLINE: Duration = Duration::from_secs(30);
 /// Close code the node uses when it refuses an unpaired peer's message.
 const REFUSED: u32 = 403;
+/// Close code for a link request whose token is bad, expired or used.
+const BAD_LINK_TOKEN: u32 = 401;
+/// Mirrors `rate_limit::UNPAIRED_BURST`, which is crate-private.
+const UNPAIRED_BURST: u32 = 8;
 
 /// A host that answers only its paired devices, with an invite link live.
 async fn host_with_open_link() -> (TestNode, String) {
@@ -28,6 +32,11 @@ async fn host_with_open_link() -> (TestNode, String) {
 /// Sends `msg` from `stranger` and asserts the host refuses it: the connection
 /// is closed with the refusal code, not handled.
 async fn assert_refused(msg: ControlMessage, host: &TestNode, stranger: &TestNode) {
+    assert_closed_with(msg, host, stranger, REFUSED).await;
+}
+
+/// Sends `msg` from `stranger` and asserts the host closes the connection with `code`.
+async fn assert_closed_with(msg: ControlMessage, host: &TestNode, stranger: &TestNode, code: u32) {
     let conn = stranger
         .send_control_message_for_tests(&host.endpoint_id(), &msg)
         .await
@@ -37,9 +46,9 @@ async fn assert_refused(msg: ControlMessage, host: &TestNode, stranger: &TestNod
         .expect("host closes the refused connection")
     {
         ConnectionError::ApplicationClosed(close) => {
-            assert_eq!(close.error_code, REFUSED.into(), "refused with 403");
+            assert_eq!(close.error_code, code.into(), "closed with {code}");
         }
-        other => panic!("expected the host to close with 403, got {other:?}"),
+        other => panic!("expected the host to close with {code}, got {other:?}"),
     }
 }
 
@@ -78,6 +87,39 @@ async fn an_unpaired_peer_cannot_probe_identity_under_paired_only() {
     let stranger = spawn_node("stranger").await;
 
     assert_refused(ControlMessage::WhoAreYou, &host, &stranger).await;
+}
+
+#[tokio::test]
+async fn a_bad_link_token_closes_with_401() {
+    let (host, _link) = host_with_open_link().await;
+    let stranger = spawn_node("stranger").await;
+    let request = ControlMessage::LinkPairRequest {
+        token: "not-a-live-token".to_string(),
+        sender_name: "stranger".to_string(),
+        device_type: "laptop".to_string(),
+        os: "linux".to_string(),
+    };
+
+    assert_closed_with(request, &host, &stranger, BAD_LINK_TOKEN).await;
+    assert!(!host.events.has_event("nearby-pair-request-received"));
+}
+
+/// Refused messages are rejected before the limiter is charged, so a stranger
+/// refused more times than the burst still has its full budget afterwards.
+#[tokio::test]
+async fn refused_messages_do_not_spend_the_unpaired_budget() {
+    let (host, _link) = host_with_open_link().await;
+    let stranger = spawn_node("stranger").await;
+
+    for _ in 0..(UNPAIRED_BURST + 4) {
+        assert_refused(ControlMessage::WhoAreYou, &host, &stranger).await;
+    }
+
+    host.set_discoverability(Discoverability::Everyone).await;
+    stranger
+        .open_control_connection_for_tests(&host.endpoint_id())
+        .await
+        .expect("a probe within the budget is answered, not rate limited");
 }
 
 /// The token is the credential: a stranger holding a live link gets through
