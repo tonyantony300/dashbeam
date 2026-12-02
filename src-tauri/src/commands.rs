@@ -5,8 +5,9 @@ use crate::history::{
 };
 use crate::state::{AppStateMutex, ShareHandle};
 use engine::{
-    build_discovery_mode, download, fetch_metadata, get_relay_status as engine_get_relay_status,
-    resolve_node_relay_mode, resolve_relay_mode_with_fallback, start_share_items,
+    build_discovery_mode, download_with_conflict_choice, fetch_metadata,
+    get_relay_status as engine_get_relay_status, resolve_node_relay_mode,
+    resolve_relay_mode_with_fallback, start_share_items,
     verify_discovery as engine_verify_discovery, verify_relays as engine_verify_relays,
     AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, DiscoveryModeOption, EventEmitter,
     FileMetadata, FilePreviewItem, NearbyDevice, NodeService, PairedDevice, PairedDeviceInfo,
@@ -318,6 +319,10 @@ pub async fn send_items(
                 payload_bytes: metadata.size,
                 item_count: metadata.item_count,
                 path_type: path_type_from_mime(metadata.mime_type.as_deref()),
+                source_paths: path_bufs
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
                 ..Default::default()
             },
         );
@@ -638,13 +643,27 @@ pub async fn receive_file(
         app_state.current_receive_hash = incoming_hash.clone();
     }
 
-    let result = download(ticket, options, boxed_handle, cancel_rx).await;
+    // Desktop and iOS write straight to the destination, so a taken name is
+    // asked about. Android exports into empty staging and its copy step names
+    // the files, so there is nothing to ask there.
+    #[cfg(not(target_os = "android"))]
+    let conflict_choice = {
+        let (conflict_tx, conflict_rx) = tokio::sync::oneshot::channel::<engine::ConflictPolicy>();
+        state.lock().await.current_receive_conflict = Some(conflict_tx);
+        Some(conflict_rx)
+    };
+    #[cfg(target_os = "android")]
+    let conflict_choice = None;
+    let result =
+        download_with_conflict_choice(ticket, options, boxed_handle, cancel_rx, conflict_choice)
+            .await;
 
     // Update state based on outcome.
     {
         let mut app_state = state.lock().await;
         app_state.current_receive_cancel = None;
         app_state.current_receive_hash = None;
+        app_state.current_receive_conflict = None;
         // Success deletes the store automatically (armed guard). A cancel or
         // a network error keeps the partial for same-session retry, so record
         // it for the next receive to decide whether to delete it.
@@ -966,6 +985,25 @@ fn ensure_dir_writable(dir: &Path) -> std::io::Result<()> {
     std::fs::write(&probe_path, b"probe")?;
     std::fs::remove_file(probe_path)?;
     Ok(())
+}
+
+/// Answers a `receive-conflicts-pending` question: replace the existing files,
+/// or keep both. Never called means keep both.
+#[tauri::command]
+pub async fn resolve_receive_conflicts(
+    replace: bool,
+    state: State<'_, AppStateMutex>,
+) -> Result<(), String> {
+    let policy = if replace {
+        engine::ConflictPolicy::Replace
+    } else {
+        engine::ConflictPolicy::KeepBoth
+    };
+    let waiting = state.lock().await.current_receive_conflict.take();
+    match waiting.map(|tx| tx.send(policy)) {
+        Some(Ok(())) => Ok(()),
+        _ => Err("No receive is waiting for a conflict choice".to_string()),
+    }
 }
 
 /// Cancel the currently active receive, if any.
@@ -1814,6 +1852,51 @@ pub async fn trust_paired_device(
         .map_err(|e| e.to_string())?;
 
     Ok(device)
+}
+
+/// IPC seam: `endpointId` / `relationship` (`"mine"` | `"contact"`).
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn set_paired_relationship(
+    endpoint_id: String,
+    relationship: engine::Relationship,
+    state: State<'_, AppStateMutex>,
+) -> Result<PairedDeviceInfo, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    node.set_paired_relationship(&endpoint_id, relationship)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn create_invite_link(state: State<'_, AppStateMutex>) -> Result<String, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    node.create_invite_link().await.map_err(|e| e.to_string())
+}
+
+/// IPC seam: `link` maps to this parameter name.
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn accept_invite_link(
+    link: String,
+    state: State<'_, AppStateMutex>,
+) -> Result<InviteDelivered, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    let delivered = node
+        .accept_invite_link(&link)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(InviteDelivered { delivered })
 }
 
 #[cfg(any(desktop, target_os = "android", target_os = "ios"))]

@@ -113,6 +113,11 @@ pub struct TransferRecord {
     pub resumable_store_path: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Send only: the selected paths, so a failed or interrupted send can be
+    /// offered again. On Android and iOS these are app-cache copies, which the
+    /// platform may delete; Resume checks they still exist first.
+    #[serde(default)]
+    pub source_paths: Vec<String>,
 }
 
 impl TransferRecord {
@@ -141,6 +146,7 @@ impl TransferRecord {
             conflict_count: 0,
             resumable_store_path: None,
             error: None,
+            source_paths: Vec::new(),
         }
     }
 
@@ -393,6 +399,19 @@ mod tests {
 
     fn record(name: &str) -> TransferRecord {
         TransferRecord::new(TransferDirection::Send, name.to_string(), 1_000)
+    }
+
+    #[test]
+    fn records_written_before_source_paths_still_load() {
+        let old = r#"{"id":"a","direction":"send","status":"failed","startedAt":1,"payloadBytes":2,"rootName":"x"}"#;
+        let record: TransferRecord = serde_json::from_str(old).expect("old record parses");
+        assert!(record.source_paths.is_empty());
+        let json = serde_json::to_value(TransferRecord {
+            source_paths: vec!["/tmp/x".into()],
+            ..record
+        })
+        .unwrap();
+        assert_eq!(json["sourcePaths"], serde_json::json!(["/tmp/x"]));
     }
 
     #[test]

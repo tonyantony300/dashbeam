@@ -1,3 +1,4 @@
+use protocol::events;
 use protocol::{
     download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
 };
@@ -10,7 +11,7 @@ use iroh_blobs::api::blobs::ExportMode;
 use iroh_blobs::ticket::BlobTicket;
 use std::str::FromStr;
 use tokio::select;
-use crate::export::export_to_directory;
+use crate::export::{export_to_directory, find_conflicts, ConflictPolicy};
 use crate::storage;
 use crate::types::ReceiveResult;
 
@@ -22,11 +23,28 @@ fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &s
     }
 }
 
+/// How long a receive waits for the keep-both / replace answer before it keeps both.
+const CONFLICT_CHOICE_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Receive and keep both copies of any file whose name is taken.
 pub async fn download(
     ticket_str: String,
     options: ReceiveOptions,
     app_handle: AppHandle,
     cancel_rx: tokio::sync::oneshot::Receiver<()>,
+) -> anyhow::Result<ReceiveResult> {
+    download_with_conflict_choice(ticket_str, options, app_handle, cancel_rx, None).await
+}
+
+/// Like [`download`], but when names are taken at the destination it emits
+/// `receive-conflicts-pending` and waits on `conflict_choice` before writing.
+/// No answer (dropped sender or timeout) keeps both.
+pub async fn download_with_conflict_choice(
+    ticket_str: String,
+    options: ReceiveOptions,
+    app_handle: AppHandle,
+    cancel_rx: tokio::sync::oneshot::Receiver<()>,
+    mut conflict_choice: Option<tokio::sync::oneshot::Receiver<ConflictPolicy>>,
 ) -> anyhow::Result<ReceiveResult> {
     let ticket = BlobTicket::from_str(&ticket_str)?;
     let addr = ticket.addr().clone();
@@ -91,11 +109,29 @@ pub async fn download(
         let downloaded =
             download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
 
+        let policy = match conflict_choice.take() {
+            Some(choice) => {
+                let taken = find_conflicts(&downloaded.collection, &output_dir)?;
+                if taken.is_empty() {
+                    ConflictPolicy::KeepBoth
+                } else {
+                    let payload = serde_json::to_string(&taken).unwrap_or_else(|_| "[]".into());
+                    emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS_PENDING, &payload);
+                    match tokio::time::timeout(CONFLICT_CHOICE_WAIT, choice).await {
+                        Ok(Ok(policy)) => policy,
+                        _ => ConflictPolicy::KeepBoth,
+                    }
+                }
+            }
+            None => ConflictPolicy::KeepBoth,
+        };
+
         let export_start = std::time::Instant::now();
         if export_mode == ExportMode::TryReference {
             moved_out.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let conflicts = export_to_directory(&db, downloaded.collection, &output_dir, export_mode).await?;
+        let conflicts =
+            export_to_directory(&db, downloaded.collection, &output_dir, export_mode, policy).await?;
         let export_duration_ms =
             protocol::duration_ms(export_start.elapsed().as_secs_f64());
 

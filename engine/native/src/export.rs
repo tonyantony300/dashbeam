@@ -17,7 +17,33 @@ pub struct ExportConflict {
     pub resolved: String,
 }
 
-/// Export a collection into `output_dir`, resolving filename conflicts when needed.
+/// What to do with a received file whose name is already taken. Keep-both is
+/// the default: nothing is overwritten unless the user chose `Replace`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConflictPolicy {
+    #[default]
+    KeepBoth,
+    Replace,
+}
+
+/// Names in `collection` that already exist as files under `output_dir`,
+/// checked before anything is written so the user can choose.
+pub fn find_conflicts(collection: &Collection, output_dir: &Path) -> anyhow::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for (name, _) in collection.iter() {
+        if get_export_path(output_dir, name)?.is_file() {
+            names.push(name.clone());
+        }
+    }
+    Ok(names)
+}
+
+/// Export a collection into `output_dir`, resolving filename conflicts by
+/// `policy`. Returns the files that were renamed (kept both).
+///
+/// `Replace` writes the new file under a free name first and then renames it
+/// over the old one, so the old file survives a failed export. Only regular
+/// files are replaced; a folder in the way is kept and the file renamed.
 ///
 /// `ExportMode::TryReference` moves each blob out of the store instead of
 /// copying it. Only ask for it when the store is on the destination's volume:
@@ -27,17 +53,23 @@ pub async fn export_to_directory(
     collection: Collection,
     output_dir: &Path,
     mode: ExportMode,
+    policy: ConflictPolicy,
 ) -> anyhow::Result<Vec<ExportConflict>> {
     let mut conflicts = Vec::new();
 
     for (name, hash) in collection.iter() {
         let desired_target = get_export_path(output_dir, name)?;
+        let mut replace = None;
         let target = if desired_target.exists() {
             let resolved = resolve_conflict_path(&desired_target)?;
-            conflicts.push(ExportConflict {
-                original: desired_target.to_string_lossy().to_string(),
-                resolved: resolved.to_string_lossy().to_string(),
-            });
+            if policy == ConflictPolicy::Replace && desired_target.is_file() {
+                replace = Some(desired_target);
+            } else {
+                conflicts.push(ExportConflict {
+                    original: desired_target.to_string_lossy().to_string(),
+                    resolved: resolved.to_string_lossy().to_string(),
+                });
+            }
             resolved
         } else {
             desired_target
@@ -49,19 +81,32 @@ pub async fn export_to_directory(
             })?;
         }
 
-        if mode == ExportMode::TryReference {
-            match export_blob(db, *hash, &target, mode).await {
-                Ok(()) => continue,
+        let moved = mode == ExportMode::TryReference
+            && match export_blob(db, *hash, &target, mode).await {
+                Ok(()) => true,
                 // A failed move leaves the blob in the store (e.g. the target
                 // sits behind a mount point), so a plain copy can still succeed.
                 Err(cause) => {
-                    tracing::warn!("could not move {name} into place, copying: {cause}")
+                    tracing::warn!("could not move {name} into place, copying: {cause}");
+                    false
                 }
+            };
+        if !moved {
+            export_blob(db, *hash, &target, ExportMode::Copy)
+                .await
+                .map_err(|cause| anyhow::anyhow!("error exporting {}: {}", name, cause))?;
+        }
+
+        if let Some(original) = replace {
+            // Replaces in place on every platform (MoveFileEx on Windows).
+            if let Err(cause) = std::fs::rename(&target, &original) {
+                tracing::warn!("could not replace {name}, keeping both: {cause}");
+                conflicts.push(ExportConflict {
+                    original: original.to_string_lossy().to_string(),
+                    resolved: target.to_string_lossy().to_string(),
+                });
             }
         }
-        export_blob(db, *hash, &target, ExportMode::Copy)
-            .await
-            .map_err(|cause| anyhow::anyhow!("error exporting {}: {}", name, cause))?;
     }
 
     Ok(conflicts)
@@ -208,6 +253,25 @@ mod tests {
     #[test]
     fn get_export_path_blocks_backslash() {
         assert!(get_export_path(Path::new("/tmp/test"), "file\\name").is_err());
+    }
+
+    #[test]
+    fn find_conflicts_lists_only_names_taken_by_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("taken.txt"), b"x").unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        let hash = iroh_blobs::Hash::new(b"payload");
+        let collection: Collection = [
+            ("taken.txt", hash),
+            ("free.txt", hash),
+            ("folder", hash),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            find_conflicts(&collection, dir.path()).unwrap(),
+            vec!["taken.txt".to_string()]
+        );
     }
 
     #[test]

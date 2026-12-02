@@ -6,7 +6,8 @@ use data_encoding::HEXLOWER;
 use iroh::SecretKey;
 use protocol::{
     default_device_type, default_display_name, detect_os, is_placeholder_display_name,
-    normalize_display_name, DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
+    normalize_display_name, AddedVia, DeviceMetaFile, PairedDevice, PairedDeviceList,
+    PairingStatus, Relationship,
 };
 use serde::{Deserialize, Serialize};
 
@@ -204,6 +205,43 @@ impl PairedDeviceStore {
         Ok(true)
     }
 
+    pub fn set_relationship(
+        &self,
+        endpoint_id: &str,
+        relationship: Relationship,
+    ) -> anyhow::Result<PairedDevice> {
+        self.modify(endpoint_id, |d| {
+            let changed = d.relationship != relationship;
+            d.relationship = relationship;
+            changed
+        })?;
+        self.get(endpoint_id)?
+            .ok_or_else(|| anyhow::anyhow!("unknown paired device"))
+    }
+
+    /// Applies `edit` to one record and writes the file if it reports a
+    /// change. `Ok(None)` when unchanged; an error when the device is unknown.
+    fn modify(
+        &self,
+        endpoint_id: &str,
+        edit: impl FnOnce(&mut PairedDevice) -> bool,
+    ) -> anyhow::Result<Option<PairedDevice>> {
+        let _guard = self.lock_file();
+        let mut file = self.read_file()?;
+        let id = endpoint_id.to_lowercase();
+        let device = file
+            .devices
+            .iter_mut()
+            .find(|d| d.endpoint_id.to_lowercase() == id)
+            .ok_or_else(|| anyhow::anyhow!("unknown paired device"))?;
+        if !edit(device) {
+            return Ok(None);
+        }
+        let saved = device.clone();
+        self.write_file(&file)?;
+        Ok(Some(saved))
+    }
+
     pub fn mark_unpaired_remotely(&self, endpoint_id: &str) -> anyhow::Result<Option<PairedDevice>> {
         let _guard = self.lock_file();
         let mut file = self.read_file()?;
@@ -351,6 +389,10 @@ pub struct PairedDeviceInfo {
     pub pairing_status: PairingStatus,
     #[serde(default)]
     pub trusted: bool,
+    #[serde(default)]
+    pub relationship: Relationship,
+    #[serde(default)]
+    pub added_via: AddedVia,
     pub online: bool,
 }
 
@@ -366,6 +408,8 @@ impl PairedDeviceInfo {
             relay_url: device.relay_url,
             pairing_status: device.pairing_status,
             trusted: device.trusted,
+            relationship: device.relationship,
+            added_via: device.added_via,
             online,
         }
     }
@@ -383,7 +427,7 @@ pub fn presence_summary(devices: &[PairedDeviceInfo]) -> (usize, usize) {
 }
 
 /// Serializable device info for the frontend.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DeviceInfo {
     pub endpoint_id: String,
     pub display_name: String,
@@ -418,6 +462,8 @@ mod presence_summary_tests {
             relay_url: None,
             pairing_status: status,
             trusted: false,
+            relationship: Default::default(),
+            added_via: Default::default(),
             online,
         }
     }
@@ -453,7 +499,7 @@ mod presence_summary_tests {
 #[cfg(test)]
 mod trust_flag_tests {
     use super::{PairedDeviceInfo, PairedDeviceStore};
-    use protocol::identity::{PairedDevice, PairingStatus};
+    use protocol::identity::{PairedDevice, PairingStatus, Relationship};
 
     fn device(endpoint_id: &str) -> PairedDevice {
         PairedDevice {
@@ -465,7 +511,7 @@ mod trust_flag_tests {
             last_seen_at: 1,
             relay_url: None,
             pairing_status: PairingStatus::Active,
-            trusted: false,
+            ..Default::default()
         }
     }
 
@@ -554,6 +600,38 @@ mod trust_flag_tests {
         let stored = store.get("aaaa").unwrap().unwrap();
         assert!(!stored.trusted);
         assert_eq!(stored.display_name, "Old");
+    }
+
+    #[test]
+    fn marking_unpaired_remotely_twice_reports_only_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+
+        assert!(store.mark_unpaired_remotely("aaaa").unwrap().is_some());
+        // A repeated Forget must not re-announce the unpairing.
+        assert!(store.mark_unpaired_remotely("AAAA").unwrap().is_none());
+        assert_eq!(
+            store.get("aaaa").unwrap().unwrap().pairing_status,
+            PairingStatus::UnpairedRemotely
+        );
+    }
+
+    #[test]
+    fn relationship_persists_and_survives_a_re_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+        let saved = store.set_relationship("aaaa", Relationship::Mine).unwrap();
+        assert_eq!(saved.relationship, Relationship::Mine);
+
+        store.remember(device("aaaa")).unwrap();
+        let reopened = PairedDeviceStore::new(dir.path());
+        assert_eq!(
+            reopened.get("aaaa").unwrap().unwrap().relationship,
+            Relationship::Mine
+        );
+        assert!(store.set_relationship("missing", Relationship::Mine).is_err());
     }
 
     #[test]

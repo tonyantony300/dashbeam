@@ -132,6 +132,8 @@ pub struct TransferContext {
     /// Receive only, set at open so a crash still leaves a reclaimable pointer.
     pub resumable_store_path: Option<String>,
     pub peer: Option<TransferPeer>,
+    /// Send only: what was selected, kept on the row for Resume.
+    pub source_paths: Vec<String>,
 }
 
 /// Mutable state a transfer accumulates between opening and finalizing.
@@ -220,6 +222,7 @@ impl HistoryRecordingEmitter {
         record.save_path = context.save_path.clone();
         record.resumable_store_path = context.resumable_store_path.clone();
         record.peer = context.peer.clone();
+        record.source_paths = context.source_paths.clone();
 
         match self.store.open(record) {
             Ok(id) => row.id = Some(id),

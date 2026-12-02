@@ -103,6 +103,18 @@ async fn e2e_sender_events_on_transfer() {
     .await
     .expect("timed out waiting for transfer-completed event");
 
+    // Same machine, so the recipient's path is direct to a loopback/LAN address.
+    let routes: Vec<String> = sender_emitter
+        .events_with_name("peer-progress")
+        .iter()
+        .filter_map(|e| serde_json::from_str::<serde_json::Value>(e.payload.as_deref()?).ok())
+        .filter_map(|p| p["route"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        routes.iter().any(|r| r == "local"),
+        "expected a local route in peer-progress, got {routes:?}"
+    );
+
     drop(share);
 }
 

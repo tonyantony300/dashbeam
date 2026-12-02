@@ -28,3 +28,6 @@ pub const PRESENCE_CONNECT_TIMEOUT_SECS: u64 = 8;
 pub fn pairing_host_is_persistent(ttl_secs: Option<u64>) -> bool {
     ttl_secs.is_none()
 }
+
+/// How long a one-time invite link stays usable.
+pub const INVITE_LINK_TTL_SECS: u64 = 10 * 60;

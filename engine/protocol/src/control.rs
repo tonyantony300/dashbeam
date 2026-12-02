@@ -65,6 +65,15 @@ pub enum ControlMessage {
     RelayHint {
         relay_url: String,
     },
+    /// Redeems a one-time invite link. `token` is the credential; the host's
+    /// user still confirms before anything is stored.
+    LinkPairRequest {
+        token: String,
+        sender_name: String,
+        device_type: String,
+        #[serde(default)]
+        os: String,
+    },
 }
 
 impl ControlMessage {
@@ -82,6 +91,7 @@ impl ControlMessage {
             Self::Identity { .. } => "identity",
             Self::PairRequest { .. } => "pair-request",
             Self::RelayHint { .. } => "relay-hint",
+            Self::LinkPairRequest { .. } => "link-pair-request",
         }
     }
 }
@@ -178,6 +188,50 @@ impl PairingTicket {
             });
         }
         anyhow::bail!("invalid pairing ticket")
+    }
+}
+
+/// A one-time invite link: the host's endpoint, an optional relay hint, the
+/// single-use token and how the host describes itself for the confirm screen
+/// (self-reported, cosmetic only). Encoded as `dashbeam://invite/<base64url JSON>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteLink {
+    pub endpoint_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_url: Option<String>,
+    pub token: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub device_type: String,
+    #[serde(default)]
+    pub os: String,
+}
+
+impl InviteLink {
+    pub const PREFIX: &'static str = "dashbeam://invite/";
+
+    pub fn encode(&self) -> anyhow::Result<String> {
+        let json = serde_json::to_vec(self)?;
+        Ok(format!(
+            "{}{}",
+            Self::PREFIX,
+            data_encoding::BASE64URL_NOPAD.encode(&json)
+        ))
+    }
+
+    pub fn decode(s: &str) -> anyhow::Result<Self> {
+        let body = s
+            .trim()
+            .strip_prefix(Self::PREFIX)
+            .ok_or_else(|| anyhow::anyhow!("not a DashBeam invite link"))?;
+        let json = data_encoding::BASE64URL_NOPAD
+            .decode(body.trim_end_matches('=').as_bytes())
+            .map_err(|_| anyhow::anyhow!("invalid invite link"))?;
+        let link: Self = serde_json::from_slice(&json)?;
+        anyhow::ensure!(is_endpoint_id_hex(&link.endpoint_id), "invalid invite link");
+        anyhow::ensure!(!link.token.is_empty(), "invalid invite link");
+        Ok(link)
     }
 }
 
@@ -319,6 +373,12 @@ mod nearby_message_tests {
                 device_type: String::new(),
                 os: String::new(),
             },
+            ControlMessage::LinkPairRequest {
+                token: String::new(),
+                sender_name: String::new(),
+                device_type: String::new(),
+                os: String::new(),
+            },
         ];
 
         for message in samples {
@@ -367,5 +427,36 @@ mod nearby_message_tests {
     #[test]
     fn unknown_message_types_fail_to_parse() {
         assert!(serde_json::from_str::<ControlMessage>(r#"{"type":"from-the-future"}"#).is_err());
+    }
+
+    #[test]
+    fn invite_link_round_trips() {
+        let link = super::InviteLink {
+            endpoint_id: "ab".repeat(32),
+            relay_url: Some("https://relay.example/".to_string()),
+            token: "t0k3n".to_string(),
+            display_name: "Sara's Phone".to_string(),
+            device_type: "phone".to_string(),
+            os: "ios".to_string(),
+        };
+        let encoded = link.encode().unwrap();
+        assert!(encoded.starts_with(super::InviteLink::PREFIX));
+        assert_eq!(super::InviteLink::decode(&format!("  {encoded}
+")).unwrap(), link);
+    }
+
+    #[test]
+    fn invite_link_rejects_garbage() {
+        assert!(super::InviteLink::decode("ab".repeat(32).as_str()).is_err());
+        assert!(super::InviteLink::decode("dashbeam://invite/!!!").is_err());
+        let no_token = super::InviteLink {
+            endpoint_id: "ab".repeat(32),
+            relay_url: None,
+            token: String::new(),
+            display_name: String::new(),
+            device_type: String::new(),
+            os: String::new(),
+        };
+        assert!(super::InviteLink::decode(&no_token.encode().unwrap()).is_err());
     }
 }
