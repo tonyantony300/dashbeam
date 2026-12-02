@@ -27,6 +27,16 @@ on:
   push:
     tags:
       - 'v*.*.*'
+    # Temporary: workflow_dispatch only works once this file is on main, so
+    # iOS changes pushed to `fixes` build and upload from there until then.
+    # (paths does not apply to tag pushes.)
+    branches:
+      - fixes
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'scripts/ios-ci-signing.*'
+      - 'src-tauri/ios/**'
+      - 'src-tauri/tauri.ios.conf.json'
 
 concurrency:
   group: ios-${{ github.ref }}
