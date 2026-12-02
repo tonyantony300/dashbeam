@@ -287,54 +287,6 @@ where
     })
 }
 
-/// Build a share ticket on an already-online endpoint (node-owned router handles ALPNs).
-pub async fn run_share_on_endpoint(
-    endpoint: &Endpoint,
-    temp_tag: TempTag,
-    size: u64,
-    ticket_type: AddrInfoOptions,
-    app_handle: &AppHandle,
-    entry_type: String,
-    relay_mode: RelayMode,
-    cleanup_dir: Option<PathBuf>,
-    progress_rx: mpsc::Receiver<ProviderMessage>,
-) -> anyhow::Result<ShareSessionOutcome<()>> {
-    let completed_peers = Arc::new(AtomicUsize::new(0));
-    let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
-        progress_rx,
-        app_handle.clone(),
-        size,
-        completed_peers.clone(),
-        // The node-owned router serves blobs here, so routes aren't tracked.
-        Routes::default(),
-    ));
-
-    timeout(Duration::from_secs(30), async move {
-        if !matches!(relay_mode, RelayMode::Disabled) {
-            let _ = endpoint.online().await;
-        }
-    })
-    .await?;
-
-    let hash = temp_tag.hash();
-    let mut addr = endpoint.addr();
-    apply_options(&mut addr, ticket_type);
-    let ticket = BlobTicket::new(addr, hash, BlobFormat::HashSeq);
-
-    Ok(ShareSessionOutcome {
-        ticket: ticket.to_string(),
-        hash: hash.to_hex().to_string(),
-        size,
-        entry_type,
-        router: None,
-        temp_tag,
-        store: (),
-        progress_handle: AbortOnDropHandle::new(progress_handle),
-        cleanup_dir,
-        completed_peers,
-    })
-}
-
 /// Range specs used by receivers before the main payload download (hash-seq + child sizes).
 fn is_sizes_probe_request(ranges: &iroh_blobs::protocol::ChunkRangesSeq) -> bool {
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
