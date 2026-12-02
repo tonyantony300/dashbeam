@@ -7,8 +7,6 @@ import { consumeShareIntent, onShareReceived } from '@/plugins/nativeUtils'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
 import { useSenderStore } from '@/store/sender-store'
 
-const POLL_MS = 1000
-
 /**
  * App-lifetime share-sheet intake (Android and iOS only; RootLayout mounts it).
  * Shares are consumed while the sender is idle, whatever screen is open.
@@ -69,13 +67,20 @@ export function useShareIntake(): void {
 		})
 
 		void intake.drain()
-		// Shares that arrive while the sender is busy are picked up by this poll.
-		const pollTimer = window.setInterval(() => void intake.drain(), POLL_MS)
+		// A share that arrived while the sender or a copy was busy waits for it to free up.
+		const unsubSender = useSenderStore.subscribe((s, prev) => {
+			if (s.viewState === 'IDLE' && prev.viewState !== 'IDLE')
+				void intake.drain()
+		})
+		const unsubCopy = useCopyProgressStore.subscribe((s, prev) => {
+			if (prev.isCopying && !s.isCopying) void intake.drain()
+		})
 
 		return () => {
 			disposed = true
 			unlisten?.()
-			window.clearInterval(pollTimer)
+			unsubSender()
+			unsubCopy()
 		}
 	}, [])
 }
