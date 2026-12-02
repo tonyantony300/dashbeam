@@ -21,6 +21,7 @@ import {
 	requestNearbyPair,
 	setPairedRelationship,
 } from '@/lib/pairing-api'
+import { pairedDeviceStep } from '@/lib/added-device'
 import { IS_MOBILE, IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { copyTextToClipboard } from '@/lib/utils'
 import { startNearbyListeners, useNearbyStore } from '@/store/nearby-store'
@@ -52,9 +53,10 @@ export function AddContactSheet({
 	const [tab, setTab] = useState<Tab>('qr')
 	const [joinCode, setJoinCode] = useState('')
 	const [added, setAdded] = useState<string | null>(null)
-	const known = useRef<Set<string> | null>(null)
+	const known = useRef<string[] | null>(null)
 	const {
 		devices,
+		hasHydrated,
 		openHostPairing,
 		trustDevice,
 		hostExpiresIn,
@@ -62,14 +64,13 @@ export function AddContactSheet({
 	} = pairing
 
 	// Joining needs the host window open; open it while the sheet is up.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: snapshot only when the sheet opens
+	// biome-ignore lint/correctness/useExhaustiveDependencies: opening only; the snapshot is taken below
 	useEffect(() => {
 		if (!open) {
 			known.current = null
 			setAdded(null)
 			return
 		}
-		known.current = new Set(devices.map((d) => d.endpoint_id))
 		if (hostExpiresIn == null)
 			void openHostPairing().catch(() =>
 				toastManager.add({
@@ -79,20 +80,24 @@ export function AddContactSheet({
 			)
 	}, [open])
 
-	// A device that appears while the sheet is open is the one just added.
+	// Snapshot once the list is hydrated; a device that appears after that is the one just added.
 	useEffect(() => {
-		if (!known.current) return
-		const fresh = devices.find((d) => !known.current?.has(d.endpoint_id))
-		if (!fresh) return
-		known.current.add(fresh.endpoint_id)
-		setAdded(fresh.endpoint_id)
+		if (!open) return
+		const step = pairedDeviceStep(
+			known.current,
+			hasHydrated,
+			devices.map((d) => d.endpoint_id)
+		)
+		known.current = step.known
+		if (!step.added) return
+		setAdded(step.added)
 		if (mine) {
-			void setPairedRelationship(fresh.endpoint_id, 'mine')
+			void setPairedRelationship(step.added, 'mine')
 				.then(() => refreshDevices())
 				.catch(() => {})
-			void trustDevice(fresh.endpoint_id, true).catch(() => {})
+			void trustDevice(step.added, true).catch(() => {})
 		}
-	}, [devices, mine, refreshDevices, trustDevice])
+	}, [open, hasHydrated, devices, mine, refreshDevices, trustDevice])
 
 	const code = pairing.pairingCode ?? pairing.pairingTicket
 	const addedDevice = devices.find((d) => d.endpoint_id === added)
