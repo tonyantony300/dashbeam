@@ -11,10 +11,7 @@ import {
 	respondNearbyInvite,
 	type PairedInvitePayload,
 } from '@/lib/pairing-api'
-import {
-	pairingDataHydrated,
-	usePairingDataStore,
-} from '@/store/pairing-data-store'
+import { pairedDevicesForInvite } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
@@ -65,9 +62,10 @@ export function NearbyInviteDialog() {
 					void (async () => {
 						// Wait for `devices` to hydrate, or a paired sender's invite
 						// shows here as "unverified" instead of in `PairedInviteDialog`.
-						await pairingDataHydrated()
+						const devices = await pairedDevicesForInvite(
+							payload.remote_endpoint_id
+						)
 						if (disposed) return
-						const { devices } = usePairingDataStore.getState()
 						if (isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
 							return
 						}
@@ -205,8 +203,9 @@ export function NearbyInviteDialog() {
 						onClick={decline}
 					/>
 					<Button size="sm" disabled={!canAccept} onClick={() => void accept()}>
+						{/* Accepting a Nearby invite also pairs the two devices. */}
 						{isText
-							? t('common:receiver.message.open')
+							? t('common:receiver.message.pairAndOpen')
 							: t('common:receiver.acceptInvite')}
 					</Button>
 				</AlertDialogFooter>

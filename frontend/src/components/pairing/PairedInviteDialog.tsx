@@ -4,8 +4,13 @@ import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
 import { formatReceiveSavePath } from '@/lib/receive-save-path'
 import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
 import { formatFileSize } from '@/lib/utils'
-import { isTextInvite, respondPairedInvite } from '@/lib/pairing-api'
+import {
+	isTextInvite,
+	respondPairedInvite,
+	trustPairedDevice,
+} from '@/lib/pairing-api'
 import { usePairedInviteStore } from '@/store/paired-invite-store'
+import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
@@ -70,6 +75,33 @@ export function PairedInviteDialog() {
 		}
 	}
 
+	/** Opens this message and stops asking for this device from now on. */
+	const trustAndAccept = async () => {
+		const current = usePairedInviteStore.getState().invite
+		if (!current) return
+		const endpointId = current.remote_endpoint_id
+		try {
+			await trustPairedDevice(endpointId, true)
+			usePairingDataStore
+				.getState()
+				.setDevices((devices) =>
+					devices.map((device) =>
+						device.endpoint_id.toLowerCase() === endpointId.toLowerCase()
+							? { ...device, trusted: true }
+							: device
+					)
+				)
+		} catch (error) {
+			// The message can still be opened; only the trust change failed.
+			console.error('Failed to trust device:', error)
+			toastManager.add({
+				title: t('common:settings.devices.trustFailed'),
+				type: 'error',
+			})
+		}
+		await accept()
+	}
+
 	const changeFolder = async () => {
 		if (!browseSaveFolder) {
 			toastManager.add({
@@ -129,8 +161,11 @@ export function PairedInviteDialog() {
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				{isText ? (
-					<div className="px-6 pb-4">
+					<div className="space-y-2 px-6 pb-4">
 						<InviteMessagePreview text={invite.text_preview} />
+						<p className="text-muted-foreground text-xs">
+							{t('common:receiver.message.trustHint')}
+						</p>
 					</div>
 				) : null}
 				<div className={`space-y-2 px-6 pb-4 ${isText ? 'hidden' : ''}`}>
@@ -165,6 +200,15 @@ export function PairedInviteDialog() {
 						}
 						onClick={decline}
 					/>
+					{isText ? (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => void trustAndAccept()}
+						>
+							{t('common:receiver.message.trustAndOpen')}
+						</Button>
+					) : null}
 					<Button size="sm" onClick={accept}>
 						{isText
 							? t('common:receiver.message.open')

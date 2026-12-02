@@ -157,7 +157,7 @@ function MessageBody({
 					<SenderIcon className="size-8 sm:size-5" />
 				</span>
 				<div className="min-w-0 max-w-full sm:flex-1">
-					<DialogTitle className="truncate text-2xl leading-tight sm:text-lg">
+					<DialogTitle className="truncate text-2xl leading-normal sm:text-lg">
 						{senderName ?? t('common:receiver.message.titleUnknown')}
 					</DialogTitle>
 					{senderName ? (

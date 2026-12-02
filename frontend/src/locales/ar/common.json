@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "إرسال",
-		"subtitle": "شارك الملفات أو المجلدات عبر اتصالات مشفرة من نظير إلى نظير.",
+		"subtitle": "شارك الملفات أو المجلدات أو النصوص عبر اتصالات مشفرة من نظير إلى نظير.",
 		"stoppingTransmission": "إيقاف الإرسال...",
 		"startSharing": "بدء المشاركة",
 		"startingShare": "بدء المشاركة...",
@@ -58,6 +58,7 @@
 		"multipleFilesSelected": "{{name}} ... و {{count}} أخرى",
 		"browseFile": "تصفح الملف",
 		"browseFolder": "تصفح المجلد",
+		"browseText": "نص",
 		"addMoreFiles": "إضافة المزيد من الملفات",
 		"addMoreFolders": "إضافة المزيد من المجلدات",
 		"multipleItemsSelected": "{{firstName}} و {{count}} أخرى",
@@ -75,6 +76,18 @@
 		"removedItem": "تمت إزالة {{name}}",
 		"removeItem": "إزالة {{name}}",
 		"removeAll": "إزالة الكل",
+		"text": {
+			"title": "اكتب رسالة",
+			"editTitle": "تعديل الرسالة",
+			"placeholder": "اكتب نصًا أو الصقه…",
+			"add": "إضافة",
+			"save": "حفظ",
+			"edit": "تعديل",
+			"itemLabel": "رسالة",
+			"shortcutHint": "{{shortcut}} للإضافة",
+			"longTextAsFile": "هذا النص طويل، لذا سيُستلَم كملف .txt بدلًا من رسالة.",
+			"addFailed": "تعذّرت إضافة هذا النص. يُرجى المحاولة مرة أخرى."
+		},
 		"addMore": "إضافة المزيد",
 		"categories": {
 			"folders": "المجلدات",
@@ -100,6 +113,7 @@
 		},
 		"addFile": "إضافة ملف",
 		"addFolder": "إضافة مجلد",
+		"addText": "إضافة نص",
 		"clearSelection": "مسح التحديد",
 		"exitSharing": "إنهاء المشاركة",
 		"pairDevice": "اقتران الجهاز",
@@ -191,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "رسالة",
+			"titleUnknown": "رسالة جديدة",
+			"sentYou": "أرسل إليك رسالة",
+			"fromPairedTitle": "رسالة واردة من جهاز مقترن",
+			"fromNearbyTitle": "رسالة واردة من جهاز قريب",
+			"wantsToSend": "{{sender}} يريد إرسال رسالة إليك.",
+			"wantsToSendNearby": "{{sender}} (غير موثَّق) يريد إرسال رسالة إليك.",
+			"open": "فتح",
+			"openMessage": "فتح الرسالة",
+			"pairAndOpen": "اقتران وفتح",
+			"trustAndOpen": "وثوق وفتح",
+			"trustHint": "هذا الجهاز مقترن لكنه غير موثوق. ثِق به لتستلم رسائله وملفاته دون سؤالك.",
+			"ignore": "تجاهل",
+			"copy": "نسخ",
+			"copied": "تم النسخ",
+			"save": "حفظ كملف .txt",
+			"saved": "تم حفظ الرسالة",
+			"saveFailed": "تعذّر حفظ الرسالة",
+			"close": "إغلاق",
+			"next": "التالي ({{count}} أخرى)"
 		}
 	},
 	"transfer": {
@@ -206,6 +242,8 @@
 		"open": "فتح",
 		"wasStopped": "تم إيقاف النقل قبل اكتماله.",
 		"successMessage": "تم إكمال عملية النقل بنجاح.",
+		"messageDelivered": "تم تسليم الرسالة!",
+		"messageDeliveredDesc": "تم استلام رسالتك على الجهاز الآخر.",
 		"file": "ملف",
 		"files": "ملفات",
 		"folder": "مجلد",
@@ -475,5 +513,15 @@
 		"survey": "ساعد في تشكيل DashBeam Pro: شارك في استطلاع لمدة دقيقة",
 		"maybeLater": "ربما لاحقًا",
 		"dontAskAgain": "لا تسألني مجددًا"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} أرسل إليك رسالة",
+		"nearbyMessageTitle": "{{sender}} القريب منك يريد إرسال رسالة إليك",
+		"messageBody": "افتح DashBeam لقراءتها"
+	},
+	"history": {
+		"row": {
+			"message": "رسالة"
+		}
 	}
 }

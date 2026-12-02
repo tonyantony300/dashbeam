@@ -222,7 +222,7 @@ export function TicketInput({
 			>
 				{previewMetadata?.kind === KIND_TEXT ? (
 					<>
-						{t('common:receiver.message.open')}{' '}
+						{t('common:receiver.message.openMessage')}{' '}
 						<MessageSquare className="h-8 w-8" />
 					</>
 				) : (

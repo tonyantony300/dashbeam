@@ -128,7 +128,8 @@ function ComposeBody({
 				>
 					{t('common:cancel')}
 				</DialogClose>
-				<DialogTitle className="min-w-0 flex-1 truncate max-sm:text-center max-sm:text-base">
+				{/* `truncate` clips at the line box, so it needs room for descenders. */}
+				<DialogTitle className="min-w-0 flex-1 truncate leading-normal max-sm:text-center max-sm:text-base">
 					{title}
 				</DialogTitle>
 				<Button type="submit" disabled={!canSubmit} className="sm:hidden">
