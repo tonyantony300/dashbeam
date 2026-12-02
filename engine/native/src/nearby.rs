@@ -3,6 +3,7 @@
 //! Deliberately free of I/O — it consumes observations from `lan_discovery`, so
 //! the state machine is testable without multicast, which CI often blocks.
 
+use crate::pairing_util::peer_label;
 use protocol::identity::short_fingerprint;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -143,6 +144,9 @@ impl NearbyRegistry {
         device_type: String,
         os: Option<String>,
     ) -> bool {
+        // Capped here, not by callers, so commit_nearby reads the same values.
+        let device_type = peer_label(device_type, protocol::identity::default_device_type);
+        let os = os.map(|o| peer_label(o, String::new)).filter(|o| !o.is_empty());
         // `display_name` is user-authored and these logs end up in bug reports,
         // so log only its presence.
         tracing::debug!(

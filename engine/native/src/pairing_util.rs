@@ -240,6 +240,18 @@ pub fn set_presence(
     }
 }
 
+/// A peer-sent device type or OS label, capped at 32 chars. Empty or too long
+/// falls back, so a hostile peer cannot fill the pairing UI or the record.
+/// Every path that stores peer text must go through this.
+pub(crate) fn peer_label(value: String, fallback: impl FnOnce() -> String) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 32 {
+        fallback()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

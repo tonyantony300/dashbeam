@@ -30,7 +30,7 @@ use crate::device_identity::{
 use crate::lan_discovery::{LanDiscovery, LanEvent};
 use crate::nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
 use crate::paired_connections::{invite_wait_timeout, PairedConnectionManager};
-use crate::pairing_util::{build_control_connect_addr, set_presence};
+use crate::pairing_util::{build_control_connect_addr, peer_label, set_presence};
 use crate::rate_limit::UnpairedRateLimiter;
 use crate::runtime::NodeRuntime;
 
@@ -331,8 +331,11 @@ impl ControlProtocol {
                     let device = PairedDevice {
                         endpoint_id: endpoint_id.clone(),
                         display_name: display_name.clone(),
-                        device_type: device_type.clone(),
-                        os: os.clone(),
+                        device_type: peer_label(
+                            device_type.clone(),
+                            protocol::identity::default_device_type,
+                        ),
+                        os: peer_label(os.clone(), String::new),
                         paired_at: now,
                         last_seen_at: now,
                         relay_url,
@@ -2140,6 +2143,8 @@ fn nearby_peer_identity(endpoint_id: &str, probed: Option<DeviceInfo>) -> Device
     match probed {
         Some(info) if info.endpoint_id.eq_ignore_ascii_case(endpoint_id) => DeviceInfo {
             endpoint_id: endpoint_id.to_string(),
+            device_type: peer_label(info.device_type, protocol::identity::default_device_type),
+            os: peer_label(info.os, String::new),
             ..info
         },
         Some(info) => {
@@ -2157,17 +2162,6 @@ fn nearby_peer_identity(endpoint_id: &str, probed: Option<DeviceInfo>) -> Device
 /// with iroh's own `remote_id=` fields. Takes a `&str` for string-only paths.
 pub(crate) fn short_remote(endpoint_id: &str) -> String {
     endpoint_id.chars().take(10).collect()
-}
-
-/// A peer-sent device type or OS label, capped at 32 chars. Empty or too long
-/// falls back, so a hostile peer cannot fill the pairing UI or the record.
-fn peer_label(value: String, fallback: impl FnOnce() -> String) -> String {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > 32 {
-        fallback()
-    } else {
-        trimmed.to_string()
-    }
 }
 
 fn load_allowed_from_store(paired_store: &PairedDeviceStore) -> anyhow::Result<HashSet<EndpointId>> {
@@ -2681,6 +2675,17 @@ mod tests {
         assert_eq!(info.endpoint_id, "abcdef1234567890");
         assert_eq!(info.display_name, "abcdef12", "falls back to the id prefix");
         assert_ne!(info.display_name, "Bob's Laptop");
+    }
+
+    /// The accept path stores this as the paired record, so the cap must hold here.
+    #[test]
+    fn nearby_peer_identity_caps_an_overlong_reply_before_it_is_stored() {
+        let mut reply = probe_reply("abcdef1234567890");
+        reply.device_type = "x".repeat(33);
+        reply.os = "y".repeat(40);
+        let info = nearby_peer_identity("abcdef1234567890", Some(reply));
+        assert_eq!(info.device_type, protocol::identity::default_device_type());
+        assert_eq!(info.os, "");
     }
 
     #[test]
