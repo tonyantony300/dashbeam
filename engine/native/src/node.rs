@@ -645,6 +645,8 @@ impl ControlProtocol {
                 {
                     let mut access = self.ctx.access.write().await;
                     if !access.redeem_invite_link(&token, std::time::Instant::now()) {
+                        // A bad token is charged, so a guessing loop drains the bucket. Valid tokens stay free.
+                        let _ = self.spend_unpaired_token(&remote_id);
                         // Tell the redeemer, so its accept doesn't wait for an answer that never comes.
                         tracing::debug!("refusing link pair request from {remote}: bad or used token");
                         conn.close(LINK_REJECTED.into(), b"invite link expired");
@@ -768,6 +770,10 @@ impl ControlProtocol {
         if matches!(msg, ControlMessage::LinkPairRequest { .. }) {
             return true;
         }
+        self.spend_unpaired_token(endpoint_id)
+    }
+
+    fn spend_unpaired_token(&self, endpoint_id: &str) -> bool {
         self.ctx
             .unpaired_limiter
             .lock()
