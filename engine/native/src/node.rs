@@ -630,6 +630,13 @@ impl ControlProtocol {
                 os,
             } if !peer_is_paired => {
                 let remote_id = remote.to_string();
+                let request = PendingNearbyInvite {
+                    display_name: protocol::normalize_display_name(&sender_name)
+                        .unwrap_or_else(|_| short_remote(&remote_id)),
+                    device_type,
+                    os: os.clone(),
+                    added_via: AddedVia::Link,
+                };
                 {
                     let mut access = self.ctx.access.write().await;
                     if !access.redeem_invite_link(&token, std::time::Instant::now()) {
@@ -638,18 +645,8 @@ impl ControlProtocol {
                         conn.close(LINK_REJECTED.into(), b"invite link expired");
                         return true;
                     }
-                    access.link_requests.insert(
-                        remote_id.clone(),
-                        PendingNearbyInvite {
-                            display_name: protocol::normalize_display_name(&sender_name)
-                                .unwrap_or_else(|_| short_remote(&remote_id)),
-                            device_type,
-                            os: os.clone(),
-                            added_via: AddedVia::Link,
-                        },
-                    );
+                    access.link_requests.insert(remote_id.clone(), request.clone());
                 }
-                let request = self.ctx.access.read().await.link_requests[&remote_id].clone();
                 emit_nearby_payload(
                     &self.ctx.app_handle,
                     "nearby-pair-request-received",
