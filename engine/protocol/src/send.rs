@@ -404,6 +404,17 @@ fn emit_session_progress(app_handle: &AppHandle, session: &SessionProgress, at_s
     );
 }
 
+/// Outcome of one recipient's request. A clean end is Completed even when the
+/// peer asked for less than the payload (a resume only asks for the missing
+/// part); only an error is Failed.
+fn request_outcome(ended_cleanly: bool) -> events::PeerState {
+    if ended_cleanly {
+        events::PeerState::Completed
+    } else {
+        events::PeerState::Failed
+    }
+}
+
 /// One recipient's payload request, reported on its own so a share pulled by
 /// several devices shows each device's progress and outcome apart.
 struct PeerReporter {
@@ -466,14 +477,9 @@ impl PeerReporter {
         }
     }
 
-    /// A request that ends short of the payload is a failure for this peer.
-    fn finish(&self, app_handle: &AppHandle, bytes: u64) {
-        let state = if transfer_payload_complete(bytes, self.total) {
-            events::PeerState::Completed
-        } else {
-            events::PeerState::Failed
-        };
-        self.emit(app_handle, bytes, state);
+    /// Reports how this peer's request ended, once it has ended.
+    fn finish(&self, app_handle: &AppHandle, bytes: u64, ended_cleanly: bool) {
+        self.emit(app_handle, bytes, request_outcome(ended_cleanly));
     }
 }
 
@@ -652,17 +658,17 @@ async fn show_provide_progress_with_logging(
 
                                             request_completed = true;
 
+                                            // The request ended cleanly, so this peer is done even if it
+                                            // asked for less than the payload (a resume asks for the rest).
+                                            if let Some(peer) = peer.as_ref() {
+                                                peer.finish(&app_handle_task, bytes_sent, true);
+                                            }
                                             if !transfer_payload_complete(
                                                 bytes_sent,
                                                 total_collection_size_task,
                                             ) {
-                                                // Not a failure: the peer asked for less (a
-                                                // resume or a probe), so its outcome is left open.
                                                 active_requests_task.fetch_sub(1, Ordering::SeqCst);
                                                 continue;
-                                            }
-                                            if let Some(peer) = peer.as_ref() {
-                                                peer.finish(&app_handle_task, bytes_sent);
                                             }
 
                                             let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
@@ -725,7 +731,7 @@ async fn show_provide_progress_with_logging(
                                                 );
                                                 session.ledger.retire(key, credited);
                                                 if let Some(peer) = peer.as_ref() {
-                                                    peer.emit(&app_handle_task, bytes_sent, events::PeerState::Failed);
+                                                    peer.finish(&app_handle_task, bytes_sent, false);
                                                 }
                                                 session.ledger.active_requests()
                                             };
@@ -756,8 +762,11 @@ async fn show_provide_progress_with_logging(
                                     session.ledger.retire(key, credited);
                                     bytes_sent
                                 };
+                                // No terminal update: only a whole payload counts as a clean end.
                                 if let Some(peer) = peer.as_ref() {
-                                    peer.finish(&app_handle_task, bytes_sent);
+                                    let ended_cleanly =
+                                        transfer_payload_complete(bytes_sent, total_collection_size_task);
+                                    peer.finish(&app_handle_task, bytes_sent, ended_cleanly);
                                 }
 
                                 if !transfer_payload_complete(
@@ -878,8 +887,8 @@ mod tests {
         let app: crate::types::AppHandle = Some(captured.clone());
         let mut peer = super::PeerReporter::new("peer-a".into(), 1000, Default::default());
         peer.progress(&app, 100);
-        peer.finish(&app, 100);
-        peer.finish(&app, 1000);
+        peer.finish(&app, 100, false);
+        peer.finish(&app, 1000, true);
         let states: Vec<PeerProgress> = captured
             .0
             .lock()
@@ -894,6 +903,12 @@ mod tests {
         assert!(states
             .iter()
             .all(|p| p.endpoint_id == "peer-a" && p.total == 1000));
+    }
+
+    #[test]
+    fn a_request_outcome_follows_how_it_ended() {
+        assert_eq!(request_outcome(true), PeerState::Completed);
+        assert_eq!(request_outcome(false), PeerState::Failed);
     }
 
     #[test]
