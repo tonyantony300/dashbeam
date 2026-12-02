@@ -1,5 +1,4 @@
-import { CheckCircleIcon, LinkIcon } from '@phosphor-icons/react'
-import { Button } from '@/components/ui/button'
+import { LinkIcon } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n'
 import { DeviceIcon } from './DeviceIcon'
 import { ListGroup, ListRow } from './ListRow'
@@ -19,13 +18,9 @@ interface RecipientListProps {
 	myDevices: RecipientItem[]
 	contacts: RecipientItem[]
 	nearby: RecipientItem[]
-	/** Files are picked, so sending to several at once makes sense. */
-	canSelect: boolean
-	/** Multi-select mode: rows become checkboxes. */
-	selecting: boolean
-	onSelectingChange: (selecting: boolean) => void
+	/** Ticked recipient ids; every device row is a checkbox. */
 	selected: string[]
-	/** Tap in normal mode sends now; in multi-select it ticks the row. */
+	/** Ticks or unticks a row. */
 	onTap: (id: string) => void
 	onPair: () => void
 	/** "Send with a link or QR", the last row. */
@@ -34,14 +29,11 @@ interface RecipientListProps {
 
 type Group = 'mine' | 'contact' | 'nearby'
 
-/** One list of who to send to, grouped; state is shown before tapping. */
+/** One list of who to send to, grouped; tick devices, then Send. State is shown before ticking. */
 export function RecipientList({
 	myDevices,
 	contacts,
 	nearby,
-	canSelect,
-	selecting,
-	onSelectingChange,
 	selected,
 	onTap,
 	onPair,
@@ -75,45 +67,23 @@ export function RecipientList({
 	)
 
 	const row = (r: RecipientItem, group: Group) => {
-		const status = stateOf(r, group)
-		const auto = t('common:sendScreen.acceptsAutomatically')
+		const state = stateOf(r, group)
+		// Trust is words, not an icon, so it can't be mistaken for the tick.
+		const status = r.trusted
+			? `${state} · ${t('common:sendScreen.acceptsAutomaticallyShort')}`
+			: state
 		return (
 			<ListRow
 				key={r.id}
 				icon={<DeviceIcon type={r.deviceType} online={r.online} />}
 				title={r.name}
 				subtitle={status}
-				label={
-					r.trusted ? `${r.name}, ${status}, ${auto}` : `${r.name}, ${status}`
-				}
-				check={selecting ? selected.includes(r.id) : undefined}
-				meta={
-					r.trusted && !selecting ? (
-						<span role="img" aria-label={auto} title={auto}>
-							<CheckCircleIcon
-								aria-hidden="true"
-								className="size-4 shrink-0 text-muted-foreground"
-							/>
-						</span>
-					) : undefined
-				}
+				label={`${r.name}, ${status}`}
+				check={selected.includes(r.id)}
 				onClick={() => onTap(r.id)}
 			/>
 		)
 	}
-
-	const selectToggle = canSelect ? (
-		<Button
-			size="xs"
-			variant="ghost"
-			aria-pressed={selecting}
-			onClick={() => onSelectingChange(!selecting)}
-		>
-			{selecting
-				? t('common:sendScreen.doneSelecting')
-				: t('common:sendScreen.selectMultiple')}
-		</Button>
-	) : undefined
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -125,11 +95,9 @@ export function RecipientList({
 					</p>
 				</section>
 			)}
-			{shown.map(([heading, group, items], i) => (
+			{shown.map(([heading, group, items]) => (
 				<section key={group} className="flex flex-col gap-1">
-					<SectionHeading action={i === 0 ? selectToggle : undefined}>
-						{heading}
-					</SectionHeading>
+					<SectionHeading>{heading}</SectionHeading>
 					{items.length ? (
 						<ListGroup>{items.map((r) => row(r, group))}</ListGroup>
 					) : (

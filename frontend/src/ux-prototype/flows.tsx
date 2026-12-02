@@ -4,7 +4,10 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
-import { ReceiveView, type ReceiveViewProps } from '@/components/screens/ReceiveView'
+import {
+	ReceiveView,
+	type ReceiveViewProps,
+} from '@/components/screens/ReceiveView'
 import { SendView, type SendViewProps } from '@/components/screens/SendView'
 import { AddContactSheet } from '@/components/sections/AddContactSheet'
 import type { DeviceRef } from '@/components/sections/DeviceIcon'
@@ -111,8 +114,6 @@ const sendBase: SendViewProps = {
 	myDevices,
 	contacts,
 	nearby,
-	selecting: false,
-	onSelectingChange: noop,
 	selected: [],
 	onRecipientTap: noop,
 	onSendSelected: noop,
@@ -120,8 +121,6 @@ const sendBase: SendViewProps = {
 	onSomeoneElse: noop,
 	offline: null,
 	onCancelOffline: noop,
-	undo: null,
-	onUndo: noop,
 	progress: [],
 	linkDone: false,
 	onRetry: noop,
@@ -145,6 +144,9 @@ const sendBase: SendViewProps = {
 const sendView = (over: Partial<SendViewProps> = {}) => (
 	<SendView {...sendBase} {...over} />
 )
+
+/** Today's transfers, as Send lists them under the current one (declared below, read lazily). */
+const today = () => <HistoryList groups={historyGroups.slice(0, 1)} />
 
 /** Only what AddContactSheet reads; its host window is shown as already open. */
 const pairingStub = {
@@ -195,10 +197,7 @@ const receiveBase = {
 	alert: closedAlert,
 }
 
-type PendingOffer = Extract<
-	ReceiveViewProps,
-	{ phase: 'idle' }
->['pendingOffer']
+type PendingOffer = Extract<ReceiveViewProps, { phase: 'idle' }>['pendingOffer']
 
 const receiveIdle = (
 	value: ReceiveVisibility,
@@ -404,23 +403,27 @@ export const flows: Flow[] = [
 				screen: sendView({ stage: 'picked', selection: picked }),
 			},
 			{
-				id: 'undo',
-				label: 'Undo countdown: tapped Sara, 4 s left',
+				id: 'ticked',
+				label: "Picked: Sara's iPhone ticked, Send to Sara's iPhone",
 				screen: sendView({
 					stage: 'picked',
 					selection: picked,
-					undo: { device: sara, what: '4 items', secondsLeft: 4 },
+					selected: ['sara-iphone'],
 				}),
 			},
 			{
 				id: 'select',
-				label: 'Picked: "Select multiple" mode, 2 ticked',
+				label: 'Picked: 2 ticked, Send to 2',
 				screen: sendView({
 					stage: 'picked',
 					selection: picked,
-					selecting: true,
 					selected: ['pixel', 'sara-iphone'],
 				}),
+			},
+			{
+				id: 'ticked-no-files',
+				label: 'Nothing picked, a device ticked: Choose files to send',
+				screen: sendView({ selected: ['pixel'] }),
 			},
 			{
 				id: 'offline',
@@ -443,13 +446,30 @@ export const flows: Flow[] = [
 			{
 				id: 'sending',
 				label: 'Sending to 2: 72% local, 31% relay',
-				screen: sendView({ stage: 'sending', progress: sendingRows }),
+				screen: sendView({
+					stage: 'sending',
+					selection: picked,
+					progress: sendingRows,
+					today: today(),
+				}),
+			},
+			{
+				id: 'sending-add',
+				label: 'Sending, another device ticked: Also send to',
+				screen: sendView({
+					stage: 'sending',
+					selection: picked,
+					progress: sendingRows,
+					selected: ['sara-laptop'],
+				}),
 			},
 			{
 				id: 'sent',
 				label: 'Sent',
 				screen: sendView({
 					stage: 'sent',
+					selection: picked,
+					today: today(),
 					progress: [
 						{
 							device: pixel,
@@ -466,6 +486,7 @@ export const flows: Flow[] = [
 				label: 'Failed: Retry',
 				screen: sendView({
 					stage: 'failed',
+					selection: picked,
 					progress: [
 						{
 							device: pixel,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { type SendStage, SendView } from '@/components/screens/SendView'
 import { AddContactSheet } from '@/components/sections/AddContactSheet'
+import { HistoryList } from '@/components/sections/HistoryList'
 import type { DeviceRef } from '@/components/sections/DeviceIcon'
 import type { RecipientItem } from '@/components/sections/RecipientList'
 import type { Recipient } from '@/components/sections/RecipientProgress'
@@ -34,8 +35,10 @@ import { useNearbyStore } from '@/store/nearby-store'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useSenderStore } from '@/store/sender-store'
 import { useUnfinishedSendsStore } from '@/store/unfinished-sends-store'
+import { useHistoryGroups } from './history-v2'
 
-const UNDO_SECONDS = 5
+/** Rows of today's history shown on Send; the rest is on the History page. */
+const TODAY_LIMIT = 5
 
 const toDevice = (d: PairedDevice): DeviceRef => ({
 	name: contactName(d),
@@ -124,19 +127,13 @@ export function SendPage() {
 
 	// "Send to <contact>" arrives with that contact's endpoint id in route state.
 	const sendTo = (useLocation().state as { sendTo?: string } | null)?.sendTo
-	const [selecting, setSelecting] = useState(
-		() => !!sendTo && selectedPaths.length > 0
-	)
-	const [picked, setPicked] = useState<string[]>(() =>
-		sendTo && selectedPaths.length ? [sendTo] : []
-	)
+	const [picked, setPicked] = useState<string[]>(() => (sendTo ? [sendTo] : []))
 	// In the store, not local state: leaving Send mid-transfer must not lose them.
 	const recipients = useSenderStore((s) => s.recipients)
 	const results = useSenderStore((s) => s.results)
 	const setRecipients = useSenderStore((s) => s.setRecipients)
 	const setResults = useSenderStore((s) => s.setResults)
 	const [linkOpen, setLinkOpen] = useState(false)
-	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
 	const [offline, setOffline] = useState<{ id: string; name: string } | null>(
 		null
 	)
@@ -186,15 +183,21 @@ export function SendPage() {
 		setOffline(null)
 	}
 
-	/** `add`: join a send already in flight instead of replacing it (undo flush). */
+	/** `add`: join a send already in flight instead of replacing it ("Also send to"). */
 	const send = async (picks: string[], add = false) => {
 		if (!picks.length || !selectedPaths.length) return
 		const ids = picks.filter(isOnlineTarget)
-		queue(picks.filter((id) => !ids.includes(id)))
+		const away = picks.filter((id) => !ids.includes(id))
+		queue(away)
+		// Named in a notice: the queued device is sent to once it's back.
+		const note = away.length ? { id: away[0], name: nameOf(away[0]) } : null
+		setPicked([])
 		if (!ids.length) {
 			await finish()
+			setOffline(note)
 			return
 		}
+		setOffline(note)
 		useSenderStore.getState().forgetInvites(ids)
 		const current = useSenderStore.getState().recipients
 		if (add && current) {
@@ -214,59 +217,8 @@ export function SendPage() {
 		}
 	}
 
-	// Tap-to-send: a single send waits a few seconds so a wrong tap can be undone.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: send reads fresh store state; re-running per render would reset the timer
-	useEffect(() => {
-		if (!undo) return
-		if (undo.left <= 0) {
-			setUndo(null)
-			void send([undo.id], true)
-			return
-		}
-		const timer = setTimeout(
-			() => setUndo((u) => u && { ...u, left: u.left - 1 }),
-			1000
-		)
-		return () => clearTimeout(timer)
-	}, [undo])
-
-	// Leaving Send during the undo countdown sends now instead of cancelling.
-	const sendRef = useRef(send)
-	sendRef.current = send
-	const undoRef = useRef(undo)
-	undoRef.current = undo
-	useEffect(
-		() => () => {
-			const pending = undoRef.current
-			if (pending) void sendRef.current([pending.id], true)
-		},
-		[]
-	)
-
-	const tapRecipient = (id: string) => {
-		if (selecting)
-			return setPicked((p) =>
-				p.includes(id) ? p.filter((x) => x !== id) : [...p, id]
-			)
-		// No files yet: open the file picker, then this recipient gets what was picked.
-		if (!selectedPaths.length) {
-			void drag.browseFile().then(() => {
-				if (useSenderStore.getState().selectedPaths.length)
-					setUndo({ id, left: UNDO_SECONDS })
-			})
-			return
-		}
-		if (!isOnlineTarget(id)) {
-			queue([id])
-			setOffline({ id, name: nameOf(id) })
-			return
-		}
-		setOffline(null)
-		if (undo?.id === id) return
-		// A second tap sends the first recipient now; it must not cancel it.
-		if (undo) void send([undo.id], true)
-		setUndo({ id, left: UNDO_SECONDS })
-	}
+	const tapRecipient = (id: string) =>
+		setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
 
 	// "Send to <contact>" without files: open the picker once on arrival.
 	const sendToHandled = useRef(false)
@@ -274,7 +226,7 @@ export function SendPage() {
 	useEffect(() => {
 		if (!sendTo || sendToHandled.current) return
 		sendToHandled.current = true
-		if (!useSenderStore.getState().selectedPaths.length) tapRecipient(sendTo)
+		if (!useSenderStore.getState().selectedPaths.length) void drag.browseFile()
 	}, [])
 
 	const finish = async () => {
@@ -282,8 +234,7 @@ export function SendPage() {
 		setRecipients(null)
 		setResults({})
 		setPicked([])
-		setSelecting(false)
-		setUndo(null)
+		setOffline(null)
 	}
 
 	const cancel = async () => {
@@ -409,6 +360,14 @@ export function SendPage() {
 				? 'picked'
 				: 'idle'
 
+	// ---------- today's transfers ----------
+	const history = useHistoryGroups()
+	const todayLabel = new Date().toLocaleDateString(undefined, {
+		dateStyle: 'medium',
+	})
+	const todayEntries =
+		history.groups.find((g) => g.day === todayLabel)?.entries ?? []
+
 	// ---------- picked files ----------
 	const items = selectedPaths.map((p) => {
 		const mime = mimeTypes[p] ?? ''
@@ -467,35 +426,18 @@ export function SendPage() {
 					online: true,
 					trusted: false,
 				}))}
-				selecting={selecting}
-				onSelectingChange={(v) => {
-					setSelecting(v)
-					if (!v) setPicked([])
-				}}
 				selected={picked}
 				onRecipientTap={tapRecipient}
-				onSendSelected={() => void send(picked)}
+				onSendSelected={() => void send(picked, !!recipients)}
 				onPairDevice={() => setPairOpen(true)}
 				onSomeoneElse={openLink}
 				offline={offline}
 				onCancelOffline={cancelQueued}
-				undo={
-					undo
-						? {
-								device: deviceOf(undo.id),
-								what: t('common:sendScreen.items', {
-									count: selectedPaths.length,
-								}),
-								secondsLeft: undo.left,
-							}
-						: null
-				}
-				onUndo={() => setUndo(null)}
 				progress={linkMode ? linkRows : rows}
 				linkDone={linkDone}
 				onRetry={() => void send((recipients ?? []).filter(isFailedId))}
-					onDone={() => void finish()}
-					onSendMore={() => void finish().then(() => drag.browseFile())}
+				onDone={() => void finish()}
+				onSendMore={() => void finish().then(() => drag.browseFile())}
 				onCancelSend={() => void (recipients ? cancel() : finish())}
 				notice={shareError}
 				onCloseNotice={closeAlert}
@@ -514,6 +456,18 @@ export function SendPage() {
 					await stopSharing()
 				}}
 				onCopyLink={() => linkUrl && void copyTextToClipboard(linkUrl)}
+				today={
+					todayEntries.length > 0 && (
+						<HistoryList
+							groups={[
+								{
+									day: t('common:sendScreen.today'),
+									entries: todayEntries.slice(0, TODAY_LIMIT),
+								},
+							]}
+						/>
+					)
+				}
 				waiting={
 					<WaitingSends
 						sends={unfinishedSends}

@@ -82,7 +82,8 @@ export function useTransferRecords() {
 	return { records, devices, isLoading }
 }
 
-export function HistoryPage2() {
+/** History rows grouped by day, with open (received) and resume (failed send) wired in. Also used for "Today" on Send. */
+export function useHistoryGroups() {
 	const { t } = useTranslation()
 	const { records, devices, isLoading } = useTransferRecords()
 	const [missing, setMissing] = useState<TransferRecord | null>(null)
@@ -167,6 +168,13 @@ export function HistoryPage2() {
 		}
 		return [...byDay].map(([day, entries]) => ({ day, entries }))
 	}, [records, devices, open, resume, t])
+
+	return { groups, missing, isLoading }
+}
+
+export function HistoryPage2() {
+	const { t } = useTranslation()
+	const { groups, missing, isLoading } = useHistoryGroups()
 
 	return (
 		<ScreenShell title={t('common:history.title')} back nav="send">

@@ -1,8 +1,8 @@
 import type { DOMAttributes, ReactNode } from 'react'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
 import { TextMorph } from '@/components/motion/text-morph'
-import type { DeviceRef } from '@/components/sections/DeviceIcon'
 import { DropTarget } from '@/components/sections/DropTarget'
+import { type RowTone, toneText } from '@/components/sections/ListRow'
 import {
 	type RecipientItem,
 	RecipientList,
@@ -11,10 +11,10 @@ import {
 	type Recipient,
 	RecipientProgress,
 } from '@/components/sections/RecipientProgress'
+import { SectionHeading } from '@/components/sections/SectionHeading'
 import { type Item, SelectionCard } from '@/components/sections/SelectionCard'
 import { ShareLink } from '@/components/sections/ShareLink'
 import { StatusNotice } from '@/components/sections/StatusNotice'
-import { UndoSend } from '@/components/sections/UndoSend'
 import { Button } from '@/components/ui/button'
 import {
 	Drawer,
@@ -23,6 +23,7 @@ import {
 	DrawerTitle,
 } from '@/components/ui/drawer'
 import { useTranslation } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 /** idle: nothing picked · picked: files chosen · sending/sent/failed: per-recipient progress · link: someone downloading from the link */
 export type SendStage =
@@ -49,35 +50,29 @@ export interface SendViewProps {
 	myDevices: RecipientItem[]
 	contacts: RecipientItem[]
 	nearby: RecipientItem[]
-	/** Multi-select mode and the ticked recipient ids. */
-	selecting: boolean
-	onSelectingChange: (selecting: boolean) => void
+	/** Ticked recipient ids. */
 	selected: string[]
-	/** Tap a recipient: sends at once in normal mode, ticks it in multi-select. */
+	/** Ticks or unticks a recipient. */
 	onRecipientTap: (id: string) => void
-	/** Multi-select: send to every ticked recipient. */
+	/** Sends to every ticked recipient (joins the live send when there is one). */
 	onSendSelected: () => void
 	/** "Pair a device", the one pairing entry. */
 	onPairDevice: () => void
 	/** "Send with a link or QR", the last row of the list. */
 	onSomeoneElse: () => void
 
-	/** A device that was offline when tapped; its send is queued. */
+	/** A device that was offline when sent to; its send is queued. */
 	offline: { id: string; name: string } | null
 	onCancelOffline: (id: string) => void
-
-	/** Undo window after a single tap-to-send; null when none is pending. */
-	undo: { device: DeviceRef; what: string; secondsLeft: number } | null
-	onUndo: () => void
 
 	/** Per-recipient progress for sending, sent, failed and link stages. */
 	progress: Recipient[]
 	/** Link stage only: the person on the other end has finished. */
 	linkDone: boolean
 	onRetry: () => void
-	/** Sent, failed or link finished: back to the start. */
+	/** Sent, failed or link finished: clear the transfer. */
 	onDone: () => void
-	/** Sent or link finished: back to the start and open the picker. */
+	/** Sent or link finished: clear the transfer and open the picker. */
 	onSendMore: () => void
 	/** Sending (or link stage still running): stop. */
 	onCancelSend: () => void
@@ -102,6 +97,8 @@ export interface SendViewProps {
 
 	/** Queued sends (WaitingSends), shown at the top of the screen. */
 	waiting?: ReactNode
+	/** Today's transfers (a HistoryList), under the current one. */
+	today?: ReactNode
 }
 
 /** The Send screen as a plain view: all state and actions come in as props. */
@@ -117,8 +114,6 @@ export function SendView(props: SendViewProps) {
 		myDevices,
 		contacts,
 		nearby,
-		selecting,
-		onSelectingChange,
 		selected,
 		onRecipientTap,
 		onSendSelected,
@@ -126,8 +121,6 @@ export function SendView(props: SendViewProps) {
 		onSomeoneElse,
 		offline,
 		onCancelOffline,
-		undo,
-		onUndo,
 		progress,
 		linkDone,
 		onRetry,
@@ -147,6 +140,7 @@ export function SendView(props: SendViewProps) {
 		onStopLink,
 		onCopyLink,
 		waiting,
+		today,
 	} = props
 
 	const progressing =
@@ -154,172 +148,238 @@ export function SendView(props: SendViewProps) {
 		stage === 'sent' ||
 		stage === 'failed' ||
 		stage === 'link'
-	const title =
-		stage === 'link'
-			? t('common:sendScreen.linkTitle')
-			: stage === 'sending'
-				? t('common:sendScreen.sending')
-				: stage === 'sent'
-					? t('common:sendScreen.sent')
-					: stage === 'failed'
-						? t('common:sendScreen.failedTitle')
-						: t('common:sendScreen.title')
+	const count = (tone: Recipient['tone']) =>
+		progress.filter((r) => r.tone === tone).length
 
-	// One primary action per state. Idle and picked (tap-to-send) need none.
-	const footer = undo ? null : stage === 'picked' && selecting ? (
-		<Button size="lg" disabled={!selected.length} onClick={onSendSelected}>
-			<TextMorph as="span">
-				{t('common:sendScreen.sendToCount', { count: selected.length })}
-			</TextMorph>
-		</Button>
-	) : stage === 'sending' || (stage === 'link' && !linkDone) ? (
-		<Button size="lg" variant="ghost" onClick={onCancelSend}>
-			{stage === 'link'
-				? t('common:sendScreen.stopSharing')
-				: t('common:sendScreen.cancel')}
-		</Button>
-	) : stage === 'failed' ? (
-		<>
-			<Button size="lg" onClick={onRetry}>
-				{t('common:sendScreen.retry')}
+	// The title stays "Send"; what is happening is a badge beside it.
+	const badge: { text: string; tone: RowTone } | null =
+		stage === 'sending'
+			? {
+					text: t('common:sendScreen.badgeSending', {
+						count: progress.length - count('success') - count('error'),
+					}),
+					tone: 'muted',
+				}
+			: stage === 'failed'
+				? {
+						text: t('common:sendScreen.badgeFailed', { count: count('error') }),
+						tone: 'error',
+					}
+				: stage === 'sent'
+					? { text: t('common:sendScreen.badgeSent'), tone: 'success' }
+					: stage === 'link'
+						? {
+								text: linkDone
+									? t('common:sendScreen.badgeSent')
+									: t('common:sendScreen.badgeLink'),
+								tone: linkDone ? 'success' : 'muted',
+							}
+						: null
+
+	// The Send button names who it goes to, so the outcome is clear before pressing.
+	const everyone = [...myDevices, ...contacts, ...nearby]
+	const firstName = everyone.find((r) => r.id === selected[0])?.name ?? ''
+	const sendLabel = progressing
+		? selected.length === 1
+			? t('common:sendScreen.alsoSendToName', { name: firstName })
+			: t('common:sendScreen.alsoSendToCount', { count: selected.length })
+		: selected.length === 1
+			? t('common:sendScreen.sendToName', { name: firstName })
+			: t('common:sendScreen.sendToCount', { count: selected.length })
+
+	// One primary action per state (plus at most one secondary).
+	const action =
+		selected.length > 0 && stage !== 'link' ? (
+			selection ? (
+				<Button size="lg" onClick={onSendSelected}>
+					<TextMorph as="span">{sendLabel}</TextMorph>
+				</Button>
+			) : (
+				<Button size="lg" onClick={onChooseFiles}>
+					{t('common:sendScreen.chooseFilesToSend')}
+				</Button>
+			)
+		) : stage === 'picked' ? (
+			<Button size="lg" disabled>
+				{t('common:sendScreen.chooseDevice')}
 			</Button>
-			<Button size="lg" variant="secondary" onClick={onDone}>
-				{t('common:sendScreen.done')}
+		) : stage === 'sending' || (stage === 'link' && !linkDone) ? (
+			<Button size="lg" variant="secondary" onClick={onCancelSend}>
+				{stage === 'link'
+					? t('common:sendScreen.stopSharing')
+					: t('common:sendScreen.cancel')}
 			</Button>
-		</>
-	) : stage === 'sent' || stage === 'link' ? (
-		<>
-			<Button size="lg" onClick={onDone}>
-				{t('common:sendScreen.done')}
-			</Button>
-			<Button size="lg" variant="secondary" onClick={onSendMore}>
-				{t('common:sendScreen.sendMore')}
-			</Button>
-		</>
-	) : undefined
+		) : stage === 'failed' ? (
+			<>
+				<Button size="lg" onClick={onRetry}>
+					{t('common:sendScreen.retry')}
+				</Button>
+				<Button size="lg" variant="secondary" onClick={onDone}>
+					{t('common:sendScreen.done')}
+				</Button>
+			</>
+		) : stage === 'sent' || stage === 'link' ? (
+			<>
+				<Button size="lg" onClick={onSendMore}>
+					{t('common:sendScreen.sendMore')}
+				</Button>
+				<Button size="lg" variant="secondary" onClick={onDone}>
+					{t('common:sendScreen.done')}
+				</Button>
+			</>
+		) : undefined
+
+	const main = (
+		<div className="flex min-w-0 flex-col gap-6">
+			{waiting}
+			{notice && (
+				<StatusNotice
+					tone="error"
+					title={notice.title}
+					action={
+						<Button size="sm" variant="ghost" onClick={onCloseNotice}>
+							{t('common:ok')}
+						</Button>
+					}
+				>
+					{notice.description}
+				</StatusNotice>
+			)}
+			{unfinished && !progressing && (
+				<StatusNotice
+					tone="warning"
+					title={t('common:sendScreen.unfinishedTitle')}
+					action={
+						<Button size="sm" variant="ghost" onClick={onResumeUnfinished}>
+							{t('common:sender.unfinished.resume')}
+						</Button>
+					}
+				>
+					{t('common:sendScreen.unfinishedBody', { name: unfinished.name })}
+				</StatusNotice>
+			)}
+			{offline && (
+				<StatusNotice
+					tone="info"
+					title={t('common:sendScreen.offlineTitle', { name: offline.name })}
+					action={
+						<Button
+							size="sm"
+							variant="ghost"
+							onClick={() => onCancelOffline(offline.id)}
+						>
+							{t('common:sendScreen.cancel')}
+						</Button>
+					}
+				/>
+			)}
+
+			{progressing ? (
+				// The current transfer stays on Send: what is going, to whom, and how.
+				<section className="flex flex-col gap-1">
+					<SectionHeading
+						action={
+							selection && (
+								<span className="text-muted-foreground text-xs">
+									{selection.total}
+								</span>
+							)
+						}
+					>
+						{stage === 'link'
+							? t('common:sendScreen.linkTitle')
+							: (selection?.title ?? t('common:sendScreen.sending'))}
+					</SectionHeading>
+					<RecipientProgress recipients={progress} />
+					{firewallHint && (
+						<StatusNotice
+							tone="info"
+							title={t('common:sendScreen.firewallHintTitle')}
+							action={
+								<>
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={onDismissFirewallHint}
+									>
+										{t('common:sendScreen.firewallHintDismiss')}
+									</Button>
+									<Button size="sm" variant="ghost" onClick={onFirewallHelp}>
+										{t('common:sendScreen.firewallHintHelp')}
+									</Button>
+								</>
+							}
+						>
+							{t('common:sendScreen.firewallHintBody')}
+						</StatusNotice>
+					)}
+					{(stage === 'sending' || (stage === 'link' && !linkDone)) && (
+						<p className="pt-2 text-muted-foreground text-xs">
+							{stage === 'link'
+								? t('common:sendScreen.keepOpenLink')
+								: t('common:sendScreen.keepsGoing')}
+						</p>
+					)}
+				</section>
+			) : (
+				<>
+					{selection && (
+						<SelectionCard
+							title={selection.title}
+							total={selection.total}
+							items={selection.items}
+						/>
+					)}
+					<DropTarget
+						compact={!!selection}
+						onFiles={onChooseFiles}
+						onFolder={onChooseFolder}
+						dragProps={dropProps}
+					/>
+				</>
+			)}
+
+			{today}
+		</div>
+	)
 
 	return (
 		<>
-			<ScreenShell title={title} history={onHistory} action={footer}>
-				{waiting}
-				{notice && (
-					<StatusNotice
-						tone="error"
-						title={notice.title}
-						action={
-							<Button size="sm" variant="ghost" onClick={onCloseNotice}>
-								{t('common:ok')}
-							</Button>
-						}
-					>
-						{notice.description}
-					</StatusNotice>
-				)}
-				{unfinished && !progressing && (
-					<StatusNotice
-						tone="warning"
-						title={t('common:sendScreen.unfinishedTitle')}
-						action={
-							<Button size="sm" variant="ghost" onClick={onResumeUnfinished}>
-								{t('common:sender.unfinished.resume')}
-							</Button>
-						}
-					>
-						{t('common:sendScreen.unfinishedBody', { name: unfinished.name })}
-					</StatusNotice>
-				)}
-				{offline && !progressing && (
-					<StatusNotice
-						tone="info"
-						title={t('common:sendScreen.offlineTitle', { name: offline.name })}
-						action={
-							<Button
-								size="sm"
-								variant="ghost"
-								onClick={() => onCancelOffline(offline.id)}
-							>
-								{t('common:sendScreen.cancel')}
-							</Button>
-						}
-					/>
-				)}
-
-				{progressing ? (
-					<>
-						<RecipientProgress recipients={progress} />
-						{firewallHint && (
-							<StatusNotice
-								tone="info"
-								title={t('common:sendScreen.firewallHintTitle')}
-								action={
-									<>
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={onDismissFirewallHint}
-										>
-											{t('common:sendScreen.firewallHintDismiss')}
-										</Button>
-										<Button size="sm" variant="ghost" onClick={onFirewallHelp}>
-											{t('common:sendScreen.firewallHintHelp')}
-										</Button>
-									</>
-								}
-							>
-								{t('common:sendScreen.firewallHintBody')}
-							</StatusNotice>
-						)}
-						{stage === 'sending' && (
-							<p className="text-center text-muted-foreground text-xs">
-								{t('common:sendScreen.keepsGoing')}
-							</p>
-						)}
-						{stage === 'link' && !linkDone && (
-							<p className="text-center text-muted-foreground text-xs">
-								{t('common:sendScreen.keepOpenLink')}
-							</p>
-						)}
-					</>
-				) : (
-					<>
-						{selection && (
-							<SelectionCard
-								title={selection.title}
-								total={selection.total}
-								items={selection.items}
+			<ScreenShell
+				title={t('common:sendScreen.title')}
+				titleExtra={
+					badge && (
+						<span
+							className={cn(
+								'ml-1 shrink-0 rounded-full border px-2 py-0.5 font-medium text-xs',
+								toneText[badge.tone]
+							)}
+						>
+							{badge.text}
+						</span>
+					)
+				}
+				history={onHistory}
+				action={action}
+				wide
+			>
+				{/* Phones: one column. Wide windows: devices beside the files. */}
+				<div className="flex flex-col gap-6 @4xl:grid @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-8">
+					{main}
+					<aside className="flex flex-col gap-4 @4xl:sticky @4xl:top-0">
+						{stage !== 'link' && (
+							<RecipientList
+								myDevices={myDevices}
+								contacts={contacts}
+								nearby={nearby}
+								selected={selected}
+								onTap={onRecipientTap}
+								onPair={onPairDevice}
+								onSomeoneElse={onSomeoneElse}
 							/>
 						)}
-						<DropTarget
-							compact={!!selection}
-							onFiles={onChooseFiles}
-							onFolder={onChooseFolder}
-							dragProps={dropProps}
-						/>
-						<RecipientList
-							myDevices={myDevices}
-							contacts={contacts}
-							nearby={nearby}
-							canSelect={!!selection}
-							selecting={selecting}
-							onSelectingChange={onSelectingChange}
-							selected={selected}
-							onTap={onRecipientTap}
-							onPair={onPairDevice}
-							onSomeoneElse={onSomeoneElse}
-						/>
-					</>
-				)}
-
-				{undo && (
-					<div className="mt-auto">
-						<UndoSend
-							device={undo.device}
-							what={undo.what}
-							secondsLeft={undo.secondsLeft}
-							onUndo={onUndo}
-						/>
-					</div>
-				)}
+					</aside>
+				</div>
 			</ScreenShell>
 
 			<Drawer open={linkOpen} onOpenChange={onLinkOpenChange}>

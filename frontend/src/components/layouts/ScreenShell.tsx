@@ -14,6 +14,10 @@ interface ScreenShellProps {
 	nav?: NavKey
 	/** Count dots on nav items. Defaults to the pending (dismissed, unanswered) incoming offer on Receive. */
 	badge?: Partial<Record<NavKey, number>>
+	/** Shown after the title, e.g. a status badge. */
+	titleExtra?: ReactNode
+	/** Two-column screens: the column grows to max-w-5xl on wide windows, and the action sits at the right, under the second column. */
+	wide?: boolean
 	/** Shows a history shortcut at the right of the header. */
 	history?: boolean | (() => void)
 	/** The screen's one primary action (plus at most one secondary), pinned to the bottom. */
@@ -27,10 +31,13 @@ export function ScreenShell({
 	back,
 	nav = 'send',
 	badge: badgeProp,
+	titleExtra,
+	wide,
 	history,
 	action,
 	children,
 }: ScreenShellProps) {
+	const column = cn('mx-auto max-w-xl', wide && '@4xl:max-w-5xl')
 	const navigate = useNavigate()
 	const { t } = useTranslation()
 	const pending = usePairedInviteStore((s) => (s.invite && s.dismissed ? 1 : 0))
@@ -41,7 +48,7 @@ export function ScreenShell({
 			<div className="flex min-w-0 flex-1 flex-col">
 				<header className="shrink-0 px-3 @3xl:px-8">
 					{/* Same column as the body, so the title lines up with the content. */}
-					<div className="mx-auto flex h-14 max-w-xl items-center gap-1 @3xl:h-16">
+					<div className={cn(column, 'flex h-14 items-center gap-1 @3xl:h-16')}>
 						{back && (
 							<Button
 								variant="ghost"
@@ -62,6 +69,7 @@ export function ScreenShell({
 						>
 							{title}
 						</h1>
+						{titleExtra}
 						{history && (
 							<Button
 								variant="ghost"
@@ -80,11 +88,20 @@ export function ScreenShell({
 					</div>
 				</header>
 				<main className="flex-1 overflow-y-auto px-4 py-4 @3xl:px-8 @3xl:py-6">
-					<div className="mx-auto flex max-w-xl flex-col gap-6">{children}</div>
+					<div className={cn(column, 'flex flex-col gap-6')}>{children}</div>
 				</main>
 				{action && (
 					<footer className="shrink-0 px-4 pt-2 pb-4 @3xl:px-8">
-						<div className="mx-auto flex max-w-xl gap-2 *:flex-1">{action}</div>
+						<div className={cn(column, 'flex')}>
+							<div
+								className={cn(
+									'flex flex-1 gap-2 *:flex-1',
+									wide && '@4xl:ml-auto @4xl:w-80 @4xl:flex-none'
+								)}
+							>
+								{action}
+							</div>
+						</div>
 					</footer>
 				)}
 				{!back && (

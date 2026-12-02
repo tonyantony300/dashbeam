@@ -71,7 +71,7 @@ function ReceiveLinkIntake() {
 
 /**
  * Offers the share to each recipient once it has a ticket. Mounted app-wide so
- * leaving Send during the undo countdown still invites the recipient.
+ * leaving Send before the ticket is ready still invites the recipient.
  */
 function RecipientInviter() {
 	const { onInvitePairedDevice, onInviteNearbyDevice } = useSenderContext()
