@@ -296,8 +296,8 @@ impl ControlProtocol {
                     let peer_is_paired = self.is_allowed(&remote).await;
                     let admitted = peer_is_paired
                         || (unpaired_message_allowed(&other)
-                            && self.charge_unpaired(&remote.to_string())
-                            && self.unpaired_reach_ok(&conn, &other).await);
+                            && self.unpaired_reach_ok(&conn, &other).await
+                            && self.charge_unpaired(&remote.to_string(), &other));
                     if !admitted {
                         continue;
                     }
@@ -447,23 +447,16 @@ impl ControlProtocol {
                 }
             }
 
-            // Unpaired peers pay a token per message; an empty bucket means a
-            // probe/invite loop. Paired peers are never charged.
-            if !peer_is_paired {
-                let allowed_now = self
-                    .ctx
-                    .unpaired_limiter
-                    .lock()
-                    .expect("unpaired limiter lock")
-                    .allow(&endpoint_id, std::time::Instant::now());
-                if !allowed_now {
-                    tracing::debug!("rate-limiting unpaired control messages from {remote}");
-                    conn.close(429u32.into(), b"unpaired control rate limit");
-                    break;
-                }
-            }
+            // Admission first, so a refused stranger costs nothing; then the
+            // unpaired peer pays a token per message (an empty bucket means a
+            // probe/invite loop). Paired peers are never charged.
             if !peer_is_paired && !self.unpaired_reach_ok(&conn, &msg).await {
                 conn.close(403u32.into(), b"unauthorized control peer");
+                break;
+            }
+            if !peer_is_paired && !self.charge_unpaired(&endpoint_id, &msg) {
+                tracing::debug!("rate-limiting unpaired control messages from {remote}");
+                conn.close(429u32.into(), b"unpaired control rate limit");
                 break;
             }
 
@@ -768,7 +761,11 @@ impl ControlProtocol {
     }
 
     /// Spends one unpaired-message token; false once the peer's bucket is empty.
-    fn charge_unpaired(&self, endpoint_id: &str) -> bool {
+    /// A link request is exempt: its token is its own credential, checked on redeem.
+    fn charge_unpaired(&self, endpoint_id: &str, msg: &ControlMessage) -> bool {
+        if matches!(msg, ControlMessage::LinkPairRequest { .. }) {
+            return true;
+        }
         self.ctx
             .unpaired_limiter
             .lock()
