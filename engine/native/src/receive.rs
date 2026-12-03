@@ -1,18 +1,22 @@
-use protocol::{
-    download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
-};
+use crate::download::{download_to_staging, load_staged, staged_path, StagingWriter};
+use crate::export::{load_placed, move_into_place};
+use crate::storage;
+use crate::types::ReceiveResult;
 use iroh::endpoint::presets;
 use iroh::{
     address_lookup::{dns::DnsAddressLookup, pkarr::PkarrResolver},
     Endpoint,
 };
-use iroh_blobs::api::blobs::ExportMode;
+use iroh_blobs::format::collection::Collection;
 use iroh_blobs::ticket::BlobTicket;
+use protocol::{
+    get_or_create_secret, probe_collection, AppHandle, DiscoveryModeOption, ReceiveOptions,
+};
+use std::path::Path;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tokio::select;
-use crate::export::export_to_directory;
-use crate::storage;
-use crate::types::ReceiveResult;
 
 fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &str) {
     if let Some(handle) = app_handle {
@@ -32,8 +36,7 @@ pub async fn download(
     let addr = ticket.addr().clone();
     let secret_key = get_or_create_secret()?;
 
-    let custom_infra =
-        protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
+    let custom_infra = protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let mut builder =
         protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
             .alpns(vec![])
@@ -53,9 +56,7 @@ pub async fn download(
                 }
                 builder
             }
-            DiscoveryModeOption::Default => {
-                builder.address_lookup(DnsAddressLookup::n0_dns())
-            }
+            DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
         };
     }
     if let Some(addr) = options.magic_ipv4_addr {
@@ -66,129 +67,147 @@ pub async fn download(
     }
 
     let endpoint = builder.bind().await?;
-    let output_dir = options
-        .output_dir
-        .clone()
-        .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap()));
-    let recv_store =
-        storage::create_recv_store(&ticket.hash().to_hex().to_string(), &output_dir).await?;
-    // Same volume as the destination: move the blobs into place. From the temp
-    // dir the volumes may differ, so copy as before.
-    let export_mode = if recv_store.in_destination {
-        ExportMode::TryReference
-    } else {
-        ExportMode::Copy
+    let output_dir = options.output_dir.clone().unwrap_or_else(|| {
+        dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap())
+    });
+    let hash = ticket.hash();
+    // Kept unless the receive completes: whatever it holds is staged file by
+    // file, so a retry fetches only what is missing, and a failed placement
+    // leaves the files it did not get to.
+    let staging = storage::create_recv_store(&hash.to_hex(), &output_dir).await?;
+    let placed = load_placed(&staging, &output_dir).await;
+    let writer = StagingWriter::spawn();
+    let mut cancel_rx = cancel_rx;
+
+    let fetch = async {
+        if let Some(handle) = &app_handle {
+            let _ = handle.emit_event("receive-started");
+        }
+        if let Some(staged) = load_staged(&staging, hash, &placed, &app_handle).await {
+            tracing::info!("payload already staged by an earlier attempt; placing it");
+            return Ok(staged);
+        }
+        let probed = probe_collection(hash, addr, &endpoint).await?;
+        download_to_staging(probed, hash, &staging, &placed, &writer, &app_handle).await
     };
-    let db = recv_store.store;
-    let mut cleanup_guard = storage::recv_cleanup_guard(recv_store.path);
-    let db2 = db.clone();
-    // Once export starts moving blobs out, the store points at the user's
-    // files and cannot be resumed from; a failure past this point deletes it.
-    let moved_out = std::sync::atomic::AtomicBool::new(false);
-    let keep_for_resume = || !moved_out.load(std::sync::atomic::Ordering::Relaxed);
-
-    let transfer = async {
-        let downloaded =
-            download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
-
-        if options.as_message {
-            if let Some(text) = read_message_text(&db, &downloaded.collection).await {
-                // `kind` lets history tell a message from a saved file; the
-                // text itself is for the UI only.
-                let completion = serde_json::json!({
-                    "durationMs": downloaded.download_duration_ms,
-                    "exportMs": 0,
-                    "bytes": downloaded.payload_size,
-                    "kind": "message",
-                    "text": text,
-                });
-                emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
-                return anyhow::Ok((
-                    downloaded.total_files,
-                    downloaded.payload_size,
-                    downloaded.stats,
-                    0,
-                    Some(text),
-                ));
-            }
-        }
-
-        let export_start = std::time::Instant::now();
-        if export_mode == ExportMode::TryReference {
-            moved_out.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        let conflicts = export_to_directory(&db, downloaded.collection, &output_dir, export_mode).await?;
-        let export_duration_ms =
-            protocol::duration_ms(export_start.elapsed().as_secs_f64());
-
-        if !conflicts.is_empty() {
-            let payload = serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
-            emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
-        }
-
-        // Writing the files out to disk is a separate cost from the transfer;
-        // report them apart so both ends can compare like with like.
-        // `outputDir` is where the bytes actually landed. The UI cannot re-derive
-        // it once an auto-accepted transfer files itself under a per-device
-        // subfolder, so "Open" would otherwise reveal the wrong directory.
-        let completion = serde_json::json!({
-            "durationMs": downloaded.download_duration_ms,
-            "exportMs": export_duration_ms,
-            "bytes": downloaded.payload_size,
-            "outputDir": output_dir.to_string_lossy(),
-        });
-        emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
-
-        anyhow::Ok((
-            downloaded.total_files,
-            downloaded.payload_size,
-            downloaded.stats,
-            conflicts.len(),
-            None,
-        ))
+    let fetched = select! {
+        result = fetch => Some(result),
+        _ = &mut cancel_rx => None,
     };
-
-    let (total_files, payload_size, _stats, conflict_count, text) = match select! {
-        result = transfer => result,
-        _ = cancel_rx => {
-            if keep_for_resume() {
-                tracing::info!("Download cancelled by user - preserving partial store for resume");
-                cleanup_guard.disarm();
+    if fetched.is_none() {
+        writer.abort();
+    }
+    endpoint.close().await;
+    // Every staged write is done before the staging dir is read, kept or
+    // deleted.
+    let written = writer.finish().await;
+    let downloaded = match fetched {
+        Some(Ok(downloaded)) => {
+            if let Err(e) = written {
+                tracing::warn!("staging writer reported an error after success: {e:#}");
             }
-            db2.shutdown().await?;
-            endpoint.close().await;
-            anyhow::bail!("cancelled");
+            downloaded
         }
-    } {
-        Ok(values) => {
-            endpoint.close().await;
-            // Release the store's files before the guard deletes the directory;
-            // Windows cannot remove files that are still open.
-            if let Err(e) = db2.shutdown().await {
-                tracing::warn!("recv store did not shut down cleanly: {e}");
-            }
-            values
-        }
-        Err(e) => {
+        Some(Err(e)) => {
             tracing::error!("Download operation failed: {e}");
-            endpoint.close().await;
-            if keep_for_resume() {
-                cleanup_guard.disarm();
-            }
-            db2.shutdown().await?;
             anyhow::bail!("error: {e}");
         }
+        None => {
+            tracing::info!("Download cancelled by user - preserving partial store for resume");
+            anyhow::bail!("cancelled");
+        }
     };
 
-    // Remove the store here rather than in the guard's detached drop: every store
-    // handle must be gone first, and Windows may still hold its files briefly after
-    // shutdown. A store that survives stays listed for the launch sweep.
-    drop(db2);
-    drop(db);
-    let store_dir = cleanup_guard.path().to_path_buf();
-    cleanup_guard.disarm();
-    remove_store_dir(store_dir).await;
+    let message_text = if options.as_message {
+        select! {
+            text = read_message_text(&staging, &downloaded.collection) => text,
+            _ = &mut cancel_rx => {
+                tracing::info!("Receive cancelled while reading the message - keeping it staged");
+                anyhow::bail!("cancelled");
+            }
+        }
+    } else {
+        None
+    };
+    let conflict_count = match &message_text {
+        Some(text) => {
+            // `kind` lets history tell a message from a saved file; the text
+            // itself is for the UI only.
+            let completion = serde_json::json!({
+                "durationMs": downloaded.download_duration_ms,
+                "exportMs": 0,
+                "bytes": downloaded.payload_size,
+                "kind": "message",
+                "text": text,
+            });
+            emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+            0
+        }
+        None => {
+            let export_start = std::time::Instant::now();
+            let stop = Arc::new(AtomicBool::new(false));
+            let keep_staged = !storage::stages_in_destination()
+                || staging.parent() != Some(output_dir.as_path());
+            let placing = move_into_place(
+                &staging,
+                &downloaded.collection,
+                &output_dir,
+                &placed,
+                keep_staged,
+                stop.clone(),
+            );
+            tokio::pin!(placing);
+            // A cancel stops placement between files and waits for it, so no
+            // file is placed after this returns.
+            let outcome = select! {
+                result = &mut placing => result,
+                _ = &mut cancel_rx => {
+                    stop.store(true, Ordering::Relaxed);
+                    placing.await
+                }
+            };
+            let conflicts = match outcome {
+                Ok(conflicts) => conflicts,
+                Err(_) if stop.load(Ordering::Relaxed) => {
+                    tracing::info!("Receive cancelled while placing - keeping the rest staged");
+                    anyhow::bail!("cancelled");
+                }
+                Err(e) => {
+                    tracing::error!("Placing the received files failed: {e}");
+                    anyhow::bail!("error: {e}");
+                }
+            };
+            let export_duration_ms = protocol::duration_ms(export_start.elapsed().as_secs_f64());
 
+            if !conflicts.is_empty() {
+                let payload =
+                    serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
+                emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
+            }
+
+            // Writing the files out to disk is a separate cost from the
+            // transfer; report them apart so both ends can compare like with
+            // like. `outputDir` is where the bytes actually landed. The UI
+            // cannot re-derive it once an auto-accepted transfer files itself
+            // under a per-device subfolder, so "Open" would otherwise reveal
+            // the wrong directory.
+            let completion = serde_json::json!({
+                "durationMs": downloaded.download_duration_ms,
+                "exportMs": export_duration_ms,
+                "bytes": downloaded.payload_size,
+                "outputDir": output_dir.to_string_lossy(),
+            });
+            emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+            conflicts.len()
+        }
+    };
+
+    // Removed here rather than by a guard's detached drop, so a staging dir
+    // that survives (Windows may hold files briefly) stays listed for the
+    // launch sweep.
+    remove_store_dir(staging).await;
+
+    let (total_files, payload_size) = (downloaded.total_files, downloaded.payload_size);
     let message = if conflict_count > 0 {
         format!(
             "Downloaded {} files, {} bytes ({} name conflicts auto-resolved)",
@@ -201,32 +220,29 @@ pub async fn download(
     Ok(ReceiveResult {
         message,
         file_path: output_dir,
-        text,
+        text: message_text,
     })
 }
 
 /// The collection's content as message text, or `None` when it is not one
 /// small UTF-8 entry — the sender's "this is a message" flag is only a hint.
-async fn read_message_text(
-    db: &iroh_blobs::api::Store,
-    collection: &iroh_blobs::format::collection::Collection,
-) -> Option<String> {
+async fn read_message_text(staging: &Path, collection: &Collection) -> Option<String> {
     let mut entries = collection.iter();
     let (_name, hash) = entries.next()?;
     if entries.next().is_some() {
         return None;
     }
-    // Size first: `get_bytes` would load a mislabelled huge file into memory.
-    match db.blobs().status(*hash).await {
-        Ok(iroh_blobs::api::blobs::BlobStatus::Complete { size })
-            if size <= protocol::MAX_MESSAGE_BYTES as u64 => {}
-        _ => return None,
+    let path = staged_path(staging, hash);
+    // Size first: a mislabelled huge file must not be loaded into memory.
+    let size = tokio::fs::metadata(&path).await.ok()?.len();
+    if size > protocol::MAX_MESSAGE_BYTES as u64 {
+        return None;
     }
-    let bytes = db.blobs().get_bytes(*hash).await.ok()?;
-    String::from_utf8(bytes.to_vec()).ok()
+    let bytes = tokio::fs::read(&path).await.ok()?;
+    String::from_utf8(bytes).ok()
 }
 
-/// Delete a finished receive store, retrying briefly while the OS releases its files.
+/// Delete a finished receive's staging dir, retrying briefly while the OS releases its files.
 async fn remove_store_dir(path: std::path::PathBuf) {
     const ATTEMPTS: u64 = 5;
     for attempt in 1..=ATTEMPTS {
@@ -252,9 +268,7 @@ async fn remove_store_dir(path: std::path::PathBuf) {
 mod tests {
     use super::*;
     use crate::send::start_share;
-    use protocol::{
-        AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions,
-    };
+    use protocol::{AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions};
     use std::io::Write;
     use tempfile::NamedTempFile;
 

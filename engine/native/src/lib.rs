@@ -1,4 +1,5 @@
 pub mod device_identity;
+pub mod download;
 pub mod export;
 pub mod history;
 pub mod identity_store;
