@@ -133,7 +133,7 @@ volume. TLS is provisioned automatically via Let's Encrypt on first start.
 ## Advanced: Reverse Proxy 
 If you are putting the Discovery Relay behind a already existing reverse proxy, i.e. Pangolin, Netbird, Caddy, Nginx to name a few: You should do the following:
 in `docker-compose.yml`, adjust the port mapping to a different port then 80 
-i.e. '80:80' should be switched to '8080:80', do not adjust 443:443. Do keep in mind that if the discovery relay does not work with '8080:80', go ahead and try '8080:8080' instead. 
+i.e. '80:80' should be switched to '8080:80', feel free to comment out or remove 443:443 if the reverse proxy lives on the same machine as Dashbeam. Do keep in mind that if the discovery relay does not work with '8080:80', go ahead and try '8080:8080' instead. 
 
 In `config.toml` when you copied the file from `config.toml.example` comment out with # the entire https section. This will allow dashbeam to connect to the reverse proxies, and you should be getting a connection from the Dashbeam applications after that. 
 > [!TIP]
