@@ -3,7 +3,7 @@
 use crate::types::AutoCleanupDir;
 use anyhow::Context;
 use data_encoding::HEXLOWER;
-use iroh_blobs::store::fs::FsStore;
+use iroh_blobs::store::fs::{options::Options, FsStore};
 use rand::RngExt;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,17 @@ pub fn new_send_blobs_dir() -> PathBuf {
 }
 
 pub async fn create_send_store(dir: &Path) -> anyhow::Result<FsStore> {
-    open_store(dir)
+    let mut options = Options::new(dir);
+    // Shared files are referenced where they are (`ImportMode::TryReference`).
+    // By default a file up to 16 KiB is instead copied into the store's
+    // database, which rewrites several times its size on disk and keeps it in
+    // memory: for many small files, the share would mostly write.
+    options.inline.max_data_inlined = 0;
+    // The store is temporary and deleted with the share, so durability buys
+    // nothing: commit the import's entries on the time limit alone instead of
+    // every 1000 files, which rewrote the database dozens of times.
+    options.batch.max_write_batch = usize::MAX;
+    open_store(dir, options)
         .await
         .with_context(|| format!("failed to load send store at {}", dir.display()))
 }
@@ -72,7 +82,7 @@ pub async fn create_recv_store(hash_hex: &str, output_dir: &Path) -> anyhow::Res
     let fallback = temp_recv_store_dir(hash_hex);
     let staged = recv_store_dir(hash_hex, output_dir);
     if staged != fallback {
-        match open_store(&staged).await {
+        match open_store(&staged, Options::new(&staged)).await {
             Ok(store) => {
                 hide_dir(&staged);
                 return Ok(RecvStore {
@@ -92,7 +102,7 @@ pub async fn create_recv_store(hash_hex: &str, output_dir: &Path) -> anyhow::Res
             }
         }
     }
-    let store = open_store(&fallback)
+    let store = open_store(&fallback, Options::new(&fallback))
         .await
         .with_context(|| format!("failed to load recv store at {}", fallback.display()))?;
     Ok(RecvStore {
@@ -111,12 +121,13 @@ const STORE_OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6
 /// plain file operations first, so an unusable folder fails fast with a clear
 /// reason. The open itself is bounded as a backstop: iroh-blobs before 0.104
 /// deadlocked instead of returning an error when its setup failed.
-async fn open_store(dir: &Path) -> anyhow::Result<FsStore> {
+async fn open_store(dir: &Path, options: Options) -> anyhow::Result<FsStore> {
     let probe_dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || probe_store_dir(&probe_dir))
         .await
         .context("store probe panicked")??;
-    match tokio::time::timeout(STORE_OPEN_TIMEOUT, FsStore::load(dir)).await {
+    let load = FsStore::load_with_opts(dir.join("blobs.db"), options);
+    match tokio::time::timeout(STORE_OPEN_TIMEOUT, load).await {
         Ok(store) => Ok(store?),
         Err(_) => anyhow::bail!("timed out opening the blob store"),
     }
@@ -179,7 +190,8 @@ mod tests {
         let blocked = dir.path().join("store");
         std::fs::write(&blocked, b"not a directory").expect("write");
 
-        let opened = tokio::time::timeout(std::time::Duration::from_secs(10), open_store(&blocked))
+        let open = open_store(&blocked, Options::new(&blocked));
+        let opened = tokio::time::timeout(std::time::Duration::from_secs(10), open)
             .await
             .expect("open_store must return, not hang");
 
@@ -191,7 +203,9 @@ mod tests {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let store_dir = dir.path().join("store");
 
-        let store = open_store(&store_dir).await.expect("open");
+        let store = open_store(&store_dir, Options::new(&store_dir))
+            .await
+            .expect("open");
 
         assert!(!store_dir.join(".probe").exists(), "the probe cleans up");
         store.shutdown().await.expect("shutdown");
