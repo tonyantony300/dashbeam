@@ -1,7 +1,7 @@
 use protocol::{
     download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
 };
-use iroh::endpoint::presets;
+use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
 use iroh::{
     address_lookup::{dns::DnsAddressLookup, pkarr::PkarrResolver},
     Endpoint,
@@ -13,6 +13,18 @@ use tokio::select;
 use crate::export::export_to_directory;
 use crate::storage;
 use crate::types::ReceiveResult;
+
+/// How far the sender may run ahead of what this end has read, per stream.
+/// QUIC's default (1.25 MB, sized for 100 Mbit/s at 100 ms) caps a transfer at
+/// window / RTT: 62 MB/s once a busy Wi-Fi link's queue lifts the RTT to
+/// 20 ms. Data is read as fast as it arrives, so the window is rarely filled.
+const STREAM_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
+
+fn receive_transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW))
+        .build()
+}
 
 fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &str) {
     if let Some(handle) = app_handle {
@@ -38,7 +50,8 @@ pub async fn download(
         protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
             .alpns(vec![])
             .secret_key(secret_key)
-            .relay_mode(options.relay_mode.clone().into());
+            .relay_mode(options.relay_mode.clone().into())
+            .transport_config(receive_transport_config());
 
     if ticket.addr().relay_urls().count() == 0 && ticket.addr().ip_addrs().count() == 0 {
         builder = match &options.discovery_mode {
