@@ -1,6 +1,6 @@
 use crate::send::METADATA_ALPN;
 use crate::progress::{
-    duration_ms, split_child_sizes, EmitThrottle, SpeedMeter, PROGRESS_MIN_BYTES,
+    duration_ms, split_child_sizes, EmitThrottle, PayloadSizes, SpeedMeter, PROGRESS_MIN_BYTES,
     PROGRESS_MIN_SECS, SPEED_WINDOW_SECS,
 };
 use crate::time_compat::{sleep, timeout, Duration, Instant};
@@ -17,6 +17,7 @@ use iroh_blobs::{
     api::{remote::GetProgressItem, Store},
     format::collection::Collection,
     get::{request::get_hash_seq_and_sizes, GetError, Stats},
+    hashseq::HashSeq,
     ticket::BlobTicket,
 };
 use n0_future::StreamExt;
@@ -120,6 +121,153 @@ pub struct DownloadToStoreResult {
     pub download_duration_ms: u64,
 }
 
+/// A connection to the sender and the collection's verified child sizes,
+/// fetched before the payload so progress has a total from the start.
+pub struct ProbedCollection {
+    pub connection: iroh::endpoint::Connection,
+    /// Entry 0 is the collection metadata, the rest are the files.
+    pub hash_seq: HashSeq,
+    /// Sizes of the `hash_seq` entries, in the same order.
+    pub sizes: std::sync::Arc<[u64]>,
+    pub split: PayloadSizes,
+}
+
+impl ProbedCollection {
+    pub fn total_files(&self) -> u64 {
+        self.sizes.len().saturating_sub(1) as u64
+    }
+}
+
+/// Connects to the sender of `hash` and fetches its hash seq and child sizes.
+pub async fn probe_collection(
+    hash: iroh_blobs::Hash,
+    addr: iroh::EndpointAddr,
+    endpoint: &Endpoint,
+) -> anyhow::Result<ProbedCollection> {
+    let connection = match endpoint
+        .connect(addr.clone(), iroh_blobs::protocol::ALPN)
+        .await
+    {
+        Ok(conn) => conn,
+        Err(e) => {
+            tracing::error!("Connection failed: {}", e);
+            tracing::error!("Error details: {:?}", e);
+            tracing::error!("Tried to connect to node: {}", addr.id);
+            tracing::error!("With relay: {:?}", addr.relay_urls().collect::<Vec<_>>());
+            tracing::error!(
+                "With direct addrs: {:?}",
+                addr.ip_addrs().collect::<Vec<_>>()
+            );
+            return Err(anyhow::anyhow!("Connection failed: {}", e));
+        }
+    };
+
+    let (hash_seq, sizes) =
+        match get_hash_seq_and_sizes(&connection, &hash, 1024 * 1024 * 32, None).await {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::error!("Failed to get sizes: {:?}", e);
+                return Err(show_get_error(e).into());
+            }
+        };
+    // `sizes` holds children only (entry 0 is the collection metadata), but
+    // the get stream counts the hash-seq root and that blob too — subtract
+    // them to leave the same "file bytes" the sender reports.
+    let root_bytes = (hash_seq.len() as u64).saturating_mul(32);
+    let split = split_child_sizes(root_bytes, &sizes);
+    Ok(ProbedCollection {
+        connection,
+        hash_seq,
+        sizes,
+        split,
+    })
+}
+
+/// `receive-progress` reporting for one payload download: throttled events
+/// with a sliding-window speed, up to `total` bytes.
+pub struct ReceiveProgress<'a> {
+    app_handle: &'a AppHandle,
+    total: u64,
+    start: Instant,
+    speed: SpeedMeter,
+    last_speed_sample: f64,
+    throttle: EmitThrottle,
+    stopped: Option<f64>,
+    /// Bytes counted as present without crossing the wire (see
+    /// [`credit`](Self::credit)); kept out of the speed.
+    credited: u64,
+}
+
+impl<'a> ReceiveProgress<'a> {
+    /// Starts the clock and reports `already` of `total` bytes as present.
+    pub fn start(app_handle: &'a AppHandle, already: u64, total: u64) -> Self {
+        emit_progress_event(app_handle, already, total, 0.0);
+        Self {
+            app_handle,
+            total,
+            start: Instant::now(),
+            speed: SpeedMeter::new(SPEED_WINDOW_SECS),
+            last_speed_sample: f64::NEG_INFINITY,
+            throttle: EmitThrottle::new(PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS),
+            stopped: None,
+            credited: 0,
+        }
+    }
+
+    /// Reports `received` bytes, counted from the start's `already`, as
+    /// present besides any [`credit`](Self::credit)ed ones.
+    pub fn record(&mut self, received: u64) {
+        let elapsed = self.start.elapsed().as_secs_f64();
+        let received = received.min(self.total);
+        let present = received.saturating_add(self.credited).min(self.total);
+        let emit = self.throttle.should_emit(elapsed, present);
+        // Sample at ~20 Hz (and whenever emitting) so high-throughput transfers
+        // with 16 KiB leaves do not bloat the sliding-window deque.
+        if emit || elapsed - self.last_speed_sample >= 0.05 {
+            self.speed.record(elapsed, received);
+            self.last_speed_sample = elapsed;
+        }
+        if emit {
+            emit_progress_event(
+                self.app_handle,
+                present,
+                self.total,
+                self.speed.bytes_per_sec_at(elapsed),
+            );
+        }
+    }
+
+    /// Counts `bytes` that became present without being received, such as a
+    /// second name for a blob already fetched: they advance the progress but
+    /// not the speed. Reported with the next [`record`](Self::record).
+    pub fn credit(&mut self, bytes: u64) {
+        self.credited = self.credited.saturating_add(bytes);
+    }
+
+    /// Ends the wire time without reporting completion, for a download that
+    /// still has local checks to pass before it is complete.
+    pub fn stop(&mut self) {
+        self.stopped.get_or_insert(self.start.elapsed().as_secs_f64());
+    }
+
+    /// Reports completion and returns the wire time in milliseconds, up to
+    /// [`stop`](Self::stop) when it was called.
+    pub fn finish(mut self) -> u64 {
+        let elapsed = self
+            .stopped
+            .unwrap_or_else(|| self.start.elapsed().as_secs_f64());
+        let wire_total = self.total.saturating_sub(self.credited);
+        self.speed.record(elapsed, wire_total);
+        emit_progress_event(
+            self.app_handle,
+            self.total,
+            self.total,
+            self.speed.bytes_per_sec_at(elapsed),
+        );
+        duration_ms(elapsed)
+    }
+}
+
 /// Download ticket payload into the blob store (no filesystem export).
 pub async fn download_to_store(
     ticket: BlobTicket,
@@ -134,84 +282,23 @@ pub async fn download_to_store(
     let (stats, total_files, payload_size, download_duration_ms) = if !local.is_complete() {
         emit_event(app_handle, "receive-started");
 
-        let connection = match endpoint
-            .connect(addr.clone(), iroh_blobs::protocol::ALPN)
-            .await
-        {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::error!("Connection failed: {}", e);
-                tracing::error!("Error details: {:?}", e);
-                tracing::error!("Tried to connect to node: {}", addr.id);
-                tracing::error!("With relay: {:?}", addr.relay_urls().collect::<Vec<_>>());
-                tracing::error!(
-                    "With direct addrs: {:?}",
-                    addr.ip_addrs().collect::<Vec<_>>()
-                );
-                return Err(anyhow::anyhow!("Connection failed: {}", e));
-            }
-        };
-
-        let sizes_result =
-            get_hash_seq_and_sizes(&connection, &hash_and_format.hash, 1024 * 1024 * 32, None)
-                .await;
-
-        let (hash_seq, sizes) = match sizes_result {
-            Ok((hash_seq, sizes)) => (hash_seq, sizes),
-            Err(e) => {
-                tracing::error!("Failed to get sizes: {:?}", e);
-                tracing::error!("Error type: {}", std::any::type_name_of_val(&e));
-                return Err(show_get_error(e).into());
-            }
-        };
-        // `sizes` holds children only (entry 0 is the collection metadata), but
-        // the get stream counts the hash-seq root and that blob too — subtract
-        // them to leave the same "file bytes" the sender reports.
-        let root_bytes = (hash_seq.len() as u64).saturating_mul(32);
-        let split = split_child_sizes(root_bytes, &sizes);
+        let probed = probe_collection(hash_and_format.hash, addr, endpoint).await?;
+        let total_files = probed.total_files();
+        let split = probed.split;
         let payload_size = split.payload_bytes;
-        let total_files = (sizes.len().saturating_sub(1)) as u64;
 
-        emit_progress_event(app_handle, 0, payload_size, 0.0);
-
-        let get = db.remote().execute_get(connection, local.missing());
-        let mut stats = Stats::default();
+        let mut progress = ReceiveProgress::start(app_handle, 0, payload_size);
+        let get = db.remote().execute_get(probed.connection, local.missing());
         let mut stream = get.stream();
-        let transfer_start_time = Instant::now();
-        let mut speed = SpeedMeter::new(SPEED_WINDOW_SECS);
-        let mut throttle = EmitThrottle::new(PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS);
-        let mut download_duration_ms = 0u64;
+        let mut finished = None;
 
         while let Some(item) = stream.next().await {
             match item {
                 GetProgressItem::Progress(offset) => {
-                    let elapsed = transfer_start_time.elapsed().as_secs_f64();
-                    let received = offset
-                        .saturating_sub(split.overhead_bytes)
-                        .min(payload_size);
-                    speed.record(elapsed, received);
-                    if throttle.should_emit(elapsed, received) {
-                        emit_progress_event(
-                            app_handle,
-                            received,
-                            payload_size,
-                            speed.bytes_per_sec_at(elapsed),
-                        );
-                    }
+                    progress.record(offset.saturating_sub(split.overhead_bytes));
                 }
                 GetProgressItem::Done(value) => {
-                    stats = value;
-
-                    let elapsed = transfer_start_time.elapsed().as_secs_f64();
-                    download_duration_ms = duration_ms(elapsed);
-                    speed.record(elapsed, payload_size);
-                    emit_progress_event(
-                        app_handle,
-                        payload_size,
-                        payload_size,
-                        speed.bytes_per_sec_at(elapsed),
-                    );
-
+                    finished = Some(value);
                     break;
                 }
                 GetProgressItem::Error(cause) => {
@@ -220,6 +307,10 @@ pub async fn download_to_store(
                 }
             }
         }
+        let (stats, download_duration_ms) = match finished {
+            Some(stats) => (stats, progress.finish()),
+            None => (Stats::default(), 0),
+        };
         (stats, total_files, payload_size, download_duration_ms)
     } else {
         let total_files = local.children().unwrap() - 1;
