@@ -6405,6 +6405,8 @@ name = "sendme-native"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bao-tree",
+ "bytes",
  "data-encoding",
  "dirs 6.0.0",
  "iroh",
@@ -6412,6 +6414,7 @@ dependencies = [
  "iroh-mdns-address-lookup",
  "n0-future",
  "num_cpus",
+ "postcard",
  "rand 0.10.2",
  "sendme-protocol",
  "serde",

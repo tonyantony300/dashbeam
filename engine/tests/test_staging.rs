@@ -8,9 +8,14 @@ use engine::{download, start_share, AddrInfoOptions, ReceiveOptions, SendOptions
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-/// Bigger than the store's inline threshold, so the blob is a real data file
-/// that export has to move or copy.
+/// Bigger than one chunk group, so the file is staged in several writes.
 const BIG: usize = 1024 * 1024;
+
+/// A `BIG` payload unique to `seed`. Tests run in parallel and the temp-dir
+/// staging path is keyed by content, so tests that touch it must not share it.
+fn payload(seed: usize) -> Vec<u8> {
+    (0..BIG).map(|i| ((i + seed) % 251) as u8).collect()
+}
 
 fn hash_hex(ticket: &str) -> String {
     let parsed = iroh_blobs::ticket::BlobTicket::from_str(ticket).unwrap();
@@ -65,7 +70,7 @@ async fn receive(ticket: &str, output_dir: &Path) -> anyhow::Result<()> {
 #[tokio::test]
 async fn e2e_partial_store_lives_in_the_destination_not_temp() {
     let fixture = TestFixture::new();
-    let source = fixture.create_large_file("big.bin", BIG);
+    let source = fixture.create_file("big.bin", &payload(1));
     let recv_dir = fixture.output_dir();
 
     let share = start_share(source, send_options(), None, None)
@@ -105,7 +110,7 @@ async fn e2e_partial_store_lives_in_the_destination_not_temp() {
 #[tokio::test]
 async fn e2e_finished_receive_leaves_only_the_files_behind() {
     let fixture = TestFixture::new();
-    let source = fixture.create_large_file("big.bin", BIG);
+    let source = fixture.create_file("big.bin", &payload(2));
     let expected = std::fs::read(&source).unwrap();
     let recv_dir = fixture.output_dir();
 
@@ -130,8 +135,8 @@ async fn e2e_finished_receive_leaves_only_the_files_behind() {
     drop(share);
 }
 
-/// The second copy of a blob cannot be moved out of the store (the first move
-/// already took the data file), so it takes the copy path.
+/// A blob listed under two names is staged once: the first name gets the
+/// staged file, the second a copy.
 #[tokio::test]
 async fn e2e_identical_files_in_one_transfer_all_arrive() {
     let fixture = TestFixture::new();
@@ -163,7 +168,7 @@ async fn e2e_identical_files_in_one_transfer_all_arrive() {
 #[tokio::test]
 async fn e2e_falls_back_to_temp_when_the_destination_cannot_host_the_store() {
     let fixture = TestFixture::new();
-    let source = fixture.create_large_file("big.bin", BIG);
+    let source = fixture.create_file("big.bin", &payload(3));
     let expected = std::fs::read(&source).unwrap();
     let recv_dir = fixture.output_dir();
 
@@ -192,8 +197,8 @@ async fn e2e_falls_back_to_temp_when_the_destination_cannot_host_the_store() {
     drop(share);
 }
 
-/// Export moves blobs out of the store, so a store left behind by a failed
-/// export would resume from files the user now owns. It is deleted instead.
+/// Placement moves staged files into the destination, so a staging dir left
+/// behind by a failed export is dropped rather than kept for resume.
 #[tokio::test]
 async fn e2e_failed_export_does_not_keep_the_store() {
     let fixture = TestFixture::new();
@@ -254,6 +259,71 @@ async fn e2e_unusable_leftover_store_is_removed_on_fallback() {
     assert!(
         wait_until_gone(&in_temp).await,
         "temp store should be removed"
+    );
+
+    drop(share);
+}
+
+/// Payload whose first bytes an earlier, interrupted receive already staged.
+fn staged_payload() -> Vec<u8> {
+    (0..300 * 1024).map(|i| (i % 227) as u8).collect()
+}
+
+/// Where the receive of `ticket` stages the blob of `content`.
+fn staged_blob(ticket: &str, recv_dir: &Path, content: &[u8]) -> PathBuf {
+    native::storage::recv_store_dir(&hash_hex(ticket), recv_dir)
+        .join(iroh_blobs::Hash::new(content).to_hex())
+}
+
+#[tokio::test]
+async fn e2e_receive_continues_a_partially_staged_file() {
+    let fixture = TestFixture::new();
+    let payload = staged_payload();
+    let source = fixture.create_file("resumed.bin", &payload);
+    let recv_dir = fixture.output_dir();
+
+    let share = start_share(source, send_options(), None, None)
+        .await
+        .unwrap();
+    let staged = staged_blob(&share.ticket, &recv_dir, &payload);
+    std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    std::fs::write(&staged, &payload[..100_000]).unwrap();
+
+    receive(&share.ticket, &recv_dir).await.expect("download");
+
+    assert_eq!(
+        std::fs::read(recv_dir.join("resumed.bin")).unwrap(),
+        payload
+    );
+    assert!(wait_until_gone(staged.parent().unwrap()).await);
+
+    drop(share);
+}
+
+/// Staged bytes are written without fsync, so a crash can leave garbage. The
+/// resumed file then fails its hash check; the next attempt starts it over.
+#[tokio::test]
+async fn e2e_corrupt_staged_prefix_is_refetched_on_retry() {
+    let fixture = TestFixture::new();
+    let payload = staged_payload();
+    let source = fixture.create_file("resumed.bin", &payload);
+    let recv_dir = fixture.output_dir();
+
+    let share = start_share(source, send_options(), None, None)
+        .await
+        .unwrap();
+    let staged = staged_blob(&share.ticket, &recv_dir, &payload);
+    std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    std::fs::write(&staged, vec![0u8; 100_000]).unwrap();
+
+    assert!(receive(&share.ticket, &recv_dir).await.is_err());
+    assert!(!recv_dir.join("resumed.bin").exists());
+    assert!(!staged.exists(), "the corrupt staged file is dropped");
+
+    receive(&share.ticket, &recv_dir).await.expect("retry");
+    assert_eq!(
+        std::fs::read(recv_dir.join("resumed.bin")).unwrap(),
+        payload
     );
 
     drop(share);
