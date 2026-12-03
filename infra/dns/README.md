@@ -130,6 +130,12 @@ docker compose up -d
 `docker-compose.yml` publishes only 80 + 443 and persists `/data` in a named
 volume. TLS is provisioned automatically via Let's Encrypt on first start.
 
+## Advanced: Reverse Proxy 
+If you are putting the Discovery Relay behind a already existing reverse proxy, i.e. Pangolin, Netbird, Caddy, Nginx to name a few: You should do the following:
+in `docker-compose.yml`, adjust the port mapping to a different port then 80 
+i.e. '80:80' should be switched to '8080:8080', do not adjust 443:443. 
+In `config.toml` when you copied the file from `config.toml.example` comment out with # the entire https section. This will allow dashbeam to connect to the reverse proxies, and you should be getting a connection from the Dashbeam applications after that. 
+
 ## Advanced: authoritative DNS + NS delegation
 
 Use this when you want DashBeam to resolve peers the same way the default n0
