@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use protocol::{
     run_share_session, AppHandle, DiscoveryModeOption, FileMetadata, SendOptions, METADATA_ALPN,
 };
-use iroh::endpoint::presets;
+use iroh::endpoint::{presets, AckFrequencyConfig, QuicTransportConfig, VarInt};
 use iroh::{address_lookup::pkarr::PkarrPublisher, endpoint::RelayMode, Endpoint};
 use iroh_blobs::{
     provider::events::{ConnectMode, EventMask, EventSender, RequestMode},
@@ -14,6 +14,21 @@ use tokio::sync::mpsc;
 use crate::import::canonicalize_input_paths;
 use crate::storage;
 use crate::types::{AutoCleanupDir, SendResult};
+
+/// Packets the receiver may take in before it must acknowledge them. QUIC's
+/// default is 1 (an ACK for every second packet); without UDP segmentation
+/// offload (macOS, iOS) every ACK costs a syscall on both ends.
+const ACK_ELICITING_THRESHOLD: u32 = 9;
+
+/// Asks the receiver to acknowledge every tenth packet. Receivers without the
+/// QUIC ACK frequency extension ignore the request.
+fn share_transport_config() -> QuicTransportConfig {
+    let mut ack_frequency = AckFrequencyConfig::default();
+    ack_frequency.ack_eliciting_threshold(VarInt::from_u32(ACK_ELICITING_THRESHOLD));
+    QuicTransportConfig::builder()
+        .ack_frequency_config(Some(ack_frequency))
+        .build()
+}
 
 /// Deprecated: prefer [`start_share_items`].
 pub async fn start_share(
@@ -50,7 +65,8 @@ pub async fn start_share_items(
     let mut builder = protocol::with_system_ca_if_custom(builder, custom_infra)
         .alpns(vec![iroh_blobs::ALPN.to_vec(), METADATA_ALPN.to_vec()])
         .secret_key(secret_key)
-        .relay_mode(relay_mode.clone());
+        .relay_mode(relay_mode.clone())
+        .transport_config(share_transport_config());
 
     match &options.discovery_mode {
         // Self-hosted discovery: publish our home relay to the custom pkarr relay so
