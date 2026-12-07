@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
         "send" => {
             anyhow::ensure!(!args.is_empty(), "send needs at least one path");
             let start = Instant::now();
-            let share = start_share_items(
+            let mut share = start_share_items(
                 args.into_iter().map(PathBuf::from).collect(),
                 SendOptions {
                     relay_mode,
@@ -75,7 +75,14 @@ async fn main() -> anyhow::Result<()> {
             // Serve until the driver closes stdin.
             let mut sink = Vec::new();
             tokio::io::stdin().read_to_end(&mut sink).await?;
+            // Remove the blob store dir ourselves: dropping `share` only queues the
+            // removal on the blocking pool, which runtime shutdown can cancel.
+            // Router shutdown also shuts down the store behind the blobs protocol.
+            let blobs_dir = share.blobs_data_dir.path().to_owned();
+            share.blobs_data_dir.disarm();
+            share.router.shutdown().await?;
             drop(share);
+            tokio::fs::remove_dir_all(blobs_dir).await?;
         }
         "recv" => {
             anyhow::ensure!(args.len() == 2, "recv needs <ticket> <out_dir>");
