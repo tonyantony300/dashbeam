@@ -79,10 +79,11 @@ async fn main() -> anyhow::Result<()> {
             // removal on the blocking pool, which runtime shutdown can cancel.
             // Router shutdown also shuts down the store behind the blobs protocol.
             let blobs_dir = share.blobs_data_dir.path().to_owned();
+            let shutdown = share.router.shutdown().await;
             share.blobs_data_dir.disarm();
-            share.router.shutdown().await?;
             drop(share);
             tokio::fs::remove_dir_all(blobs_dir).await?;
+            shutdown?;
         }
         "recv" => {
             anyhow::ensure!(args.len() == 2, "recv needs <ticket> <out_dir>");
