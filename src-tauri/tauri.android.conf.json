@@ -16,7 +16,8 @@
 	"bundle": {
 		"createUpdaterArtifacts": false,
 		"android": {
-			"minSdkVersion": 24
+			"minSdkVersion": 24,
+			"versionCode": 8003
 		}
 	}
 }

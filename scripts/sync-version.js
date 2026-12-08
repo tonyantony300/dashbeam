@@ -3,12 +3,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { androidVersionCode, VERSION_CODE_RE } from './android-version-code.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 const rootPackageJsonPath = path.join(__dirname, '../package.json')
 const tauriConfigPath = path.join(__dirname, '../src-tauri/tauri.conf.json')
+const androidConfigPath = path.join(
+	__dirname,
+	'../src-tauri/tauri.android.conf.json'
+)
 const cargoTomlPath = path.join(__dirname, '../src-tauri/Cargo.toml')
 const readmePath = path.join(__dirname, '../README.md')
 const translatedReadmeDir = path.join(__dirname, '../docs/readme')
@@ -31,6 +36,16 @@ if (!tauriVersionRe.test(tauriConfig)) {
 fs.writeFileSync(
 	tauriConfigPath,
 	tauriConfig.replace(tauriVersionRe, `$1${version}$2`)
+)
+
+const androidConfig = fs.readFileSync(androidConfigPath, 'utf8')
+if (!VERSION_CODE_RE.test(androidConfig)) {
+	console.error('Error: No "versionCode" in tauri.android.conf.json')
+	process.exit(1)
+}
+fs.writeFileSync(
+	androidConfigPath,
+	androidConfig.replace(VERSION_CODE_RE, `$1${androidVersionCode(version)}`)
 )
 
 let cargoToml = fs.readFileSync(cargoTomlPath, 'utf8')
