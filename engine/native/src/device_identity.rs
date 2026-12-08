@@ -284,13 +284,6 @@ pub fn load_or_create_identity(data_dir: &Path) -> anyhow::Result<DeviceIdentity
     // collide with this endpoint on the relay.
     let endpoint_id = HEXLOWER.encode(secret.public().as_bytes());
 
-    if matches!(
-        outcome.source,
-        identity_store::SecretSource::KeychainMigrated | identity_store::SecretSource::Generated
-    ) {
-
-    }
-
     let mut identity_rotated = false;
     let mut previous_endpoint_id = None;
     let mut meta = if meta_path.exists() {
