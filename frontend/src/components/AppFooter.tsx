@@ -17,7 +17,7 @@ import {
 import { Separator } from './ui/separator'
 import { Link } from 'react-router-dom'
 import { handleExternalLinkClick } from '@/lib/openExternalUrl'
-import { IS_PAIRING_CAPABLE, IS_TAURI } from '@/lib/platform'
+import { IS_PAIRING_CAPABLE, IS_STORE_BUILD, IS_TAURI } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { useAppSettingStore } from '@/store/app-setting'
 import { useSenderStore } from '@/store/sender-store'
@@ -29,11 +29,16 @@ const CONTACTS = [
 		icon: <GithubIcon />,
 		'aria-label': 'Github source code',
 	},
-	{
-		link: DONATE_LINK,
-		icon: <CoffeeIcon />,
-		'aria-label': 'Buy me a coffee',
-	},
+	// Store builds can't link to outside tipping (App Store guideline 3.1.1).
+	...(IS_STORE_BUILD
+		? []
+		: [
+				{
+					link: DONATE_LINK,
+					icon: <CoffeeIcon />,
+					'aria-label': 'Buy me a coffee',
+				},
+			]),
 	{
 		link: WEBSITE_LINK,
 		icon: <GlobeIcon />,

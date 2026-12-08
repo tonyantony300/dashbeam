@@ -1,0 +1,8 @@
+# The web app's landing page may be indexed. Transfer and settings routes send
+# "X-Robots-Tag: noindex" instead of being disallowed here: a Disallow would
+# stop crawlers from fetching them, so they would never see the noindex and
+# ticket URLs already in search results would stay there.
+User-agent: *
+Allow: /
+
+Sitemap: https://dashbeam.net/sitemap.xml

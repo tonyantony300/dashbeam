@@ -110,7 +110,9 @@ targets:
         # mDNS (iroh-mdns-address-lookup advertises `_irohv1._udp`), both need
         # the local network permission. Nearby's raw multicast socket also
         # needs the com.apple.developer.networking.multicast entitlement.
-        NSLocalNetworkUsageDescription: "{{app.stylized-name}} connects directly to your devices on the same network to transfer files faster and find nearby devices."
+        # Nearby is off on iOS for now, so the text must not promise discovery
+        # (App Review checks purpose strings against the app).
+        NSLocalNetworkUsageDescription: "{{app.stylized-name}} connects directly to your devices on the same network so transfers are faster and stay on your network."
         NSBonjourServices:
           - _irohv1._udp
         UIRequiredDeviceCapabilities: [arm64, metal]
