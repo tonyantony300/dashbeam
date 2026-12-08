@@ -37,6 +37,7 @@ on:
       - '.github/workflows/macos-app-store.yml'
       - 'scripts/macos-app-store-signing.sh'
       - 'src-tauri/macos/**'
+      - 'src-tauri/icons/**'
       - 'src-tauri/tauri.macos-appstore.conf.json'
 
 concurrency:
