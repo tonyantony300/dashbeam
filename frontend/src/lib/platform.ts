@@ -44,6 +44,14 @@ export const IS_NEARBY_CAPABLE = IS_PAIRING_CAPABLE && !IS_IOS
 export const IS_FLATPAK = IS_TAURI && import.meta.env.VITE_IS_FLATPAK === 'true'
 
 /**
+ * Mac App Store build (sandboxed, `tauri.macos-appstore.conf.json`). No
+ * in-app updater and no LaunchAgent autostart, both of which the sandbox and
+ * App Review rule out.
+ */
+export const IS_MAC_APP_STORE =
+	IS_MACOS && import.meta.env.VITE_IS_MAC_APP_STORE === 'true'
+
+/**
  * Android APKs are sideloaded from GitHub releases, so those builds check for
  * a newer one and hand the user to the release page — they cannot install it
  * themselves. Opt-in per build, because a Play Store build must not do this:
@@ -59,7 +67,7 @@ export const IS_ANDROID_UPDATE_CHECK_ENABLED =
  * payment for tips, so donation links stay hidden there.
  */
 export const IS_STORE_BUILD =
-	IS_IOS || (IS_ANDROID && !IS_ANDROID_UPDATE_CHECK_ENABLED)
+	IS_IOS || IS_MAC_APP_STORE || (IS_ANDROID && !IS_ANDROID_UPDATE_CHECK_ENABLED)
 
 /**
  * Whether this build has an in-app updater at all. Flatpak updates through
@@ -71,4 +79,5 @@ export const IS_STORE_BUILD =
  * Windows portable is excluded too, but only at runtime (`useIsWindowsPortable`).
  */
 export const IS_UPDATER_AVAILABLE =
-	(IS_DESKTOP && !IS_FLATPAK) || IS_ANDROID_UPDATE_CHECK_ENABLED
+	(IS_DESKTOP && !IS_FLATPAK && !IS_MAC_APP_STORE) ||
+	IS_ANDROID_UPDATE_CHECK_ENABLED
