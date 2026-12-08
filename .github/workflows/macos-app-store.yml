@@ -29,16 +29,6 @@ on:
   push:
     tags:
       - 'v*.*.*'
-    # Temporary: workflow_dispatch only works once this file is on main.
-    # (paths does not apply to tag pushes.)
-    branches:
-      - feat/mac-app-store
-    paths:
-      - '.github/workflows/macos-app-store.yml'
-      - 'scripts/macos-app-store-signing.sh'
-      - 'src-tauri/macos/**'
-      - 'src-tauri/icons/**'
-      - 'src-tauri/tauri.macos-appstore.conf.json'
 
 concurrency:
   group: macos-app-store-${{ github.ref }}
