@@ -12,7 +12,6 @@ pub mod pairing_util;
 mod rate_limit;
 pub mod receive;
 pub mod runtime;
-pub mod secret_store;
 pub mod send;
 pub mod staged_stores;
 pub mod storage;
