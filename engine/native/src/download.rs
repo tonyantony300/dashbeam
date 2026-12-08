@@ -9,12 +9,15 @@
 //! An interrupted receive leaves its staged files behind. The next attempt
 //! keeps every file that hashes correctly and continues a partial one from
 //! the last whole chunk group, verifying it in full once it is complete.
+//! Once every file is staged and verified, the collection's own blobs (its
+//! hash seq and its names) are staged beside them, so an attempt that finds
+//! them can place the files without reaching the sender.
 //!
 //! Skipping `fsync` on staged files is deliberate: per-file fsync is what made
 //! many-file receives slow, and a crash-corrupted partial file is caught by the
 //! full-file BLAKE3 check on resume and refetched on the next attempt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +35,8 @@ use iroh_blobs::{
 };
 use protocol::{AppHandle, ProbedCollection, ReceiveProgress};
 use tokio::sync::{mpsc, oneshot};
+
+use crate::export::Placed;
 
 /// iroh-blobs sends data in chunk groups of this many bytes; a partial file is
 /// resumed from the last whole group.
@@ -52,6 +57,92 @@ pub struct Downloaded {
 /// The staged file of `hash` inside `staging`.
 pub fn staged_path(staging: &Path, hash: &Hash) -> PathBuf {
     staging.join(hash.to_hex())
+}
+
+/// Where the collection's own blobs, its hash seq and its names, are staged.
+/// Apart from the files: a payload file may hash like either, and placing it
+/// must not take the collection with it.
+const ROOT_FILE: &str = "collection";
+const NAMES_FILE: &str = "names";
+
+/// The collection `root` as an earlier attempt staged it in full, every file
+/// still to be placed verified; `None` when anything is missing or does not
+/// hash, and the collection has to be fetched. Entries in `placed` were
+/// placed by an earlier attempt and need no staged file.
+pub async fn load_staged(
+    staging: &Path,
+    root: Hash,
+    placed: &Placed,
+    writer: &StagingWriter,
+    app_handle: &AppHandle,
+) -> Option<Downloaded> {
+    let (collection, payload_size) = writer
+        .read_staged(staging.to_path_buf(), root, placed.clone())
+        .await
+        .ok()??;
+    emit_file_names(app_handle, &collection);
+    // Reports the whole payload as present.
+    ReceiveProgress::start(app_handle, payload_size, payload_size);
+    Some(Downloaded {
+        total_files: collection.len() as u64,
+        collection,
+        payload_size,
+        download_duration_ms: 0,
+    })
+}
+
+fn read_staged(
+    staging: &Path,
+    root: Hash,
+    placed: &Placed,
+    stop: &AtomicBool,
+) -> Option<(Collection, u64)> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let root_bytes = std::fs::read(staging.join(ROOT_FILE)).ok()?;
+    if Hash::new(&root_bytes) != root {
+        return None;
+    }
+    let links = HashSeq::new(Bytes::from(root_bytes))?;
+    let meta_hash = links.get(0)?;
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let meta = std::fs::read(staging.join(NAMES_FILE)).ok()?;
+    if Hash::new(&meta) != meta_hash {
+        return None;
+    }
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let collection = parse_collection(&links, &meta).ok()?;
+    let mut verified: HashMap<Hash, u64> = HashMap::new();
+    let mut hash_buf = vec![0u8; HASH_BUFFER];
+    let mut payload_size = 0;
+    for (index, hash) in links.iter().skip(1).enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        if let Some(entry) = placed.get(&index).filter(|e| e.hash == hash) {
+            payload_size += entry.size;
+            continue;
+        }
+        let size = match verified.get(&hash) {
+            Some(size) => *size,
+            None => {
+                let path = staged_path(staging, &hash);
+                let size = std::fs::metadata(&path).ok()?.len();
+                if hash_file_into(&path, &mut hash_buf, stop).ok()? != hash {
+                    return None;
+                }
+                verified.insert(hash, size);
+                size
+            }
+        };
+        payload_size += size;
+    }
+    Some((collection, payload_size))
 }
 
 /// The collection named by `meta` over the files of the hash seq `links`.
@@ -75,11 +166,12 @@ fn parse_collection(links: &HashSeq, meta: &[u8]) -> anyhow::Result<Collection> 
 }
 
 /// Downloads the probed collection into `staging`, reusing whatever an earlier
-/// attempt already staged there.
+/// attempt already staged there and skipping files only `placed` entries need.
 pub async fn download_to_staging(
     probed: ProbedCollection,
     root: Hash,
     staging: &Path,
+    placed: &Placed,
     writer: &StagingWriter,
     app_handle: &AppHandle,
 ) -> anyhow::Result<Downloaded> {
@@ -92,14 +184,16 @@ pub async fn download_to_staging(
     let total_files = sizes.len().saturating_sub(1) as u64;
     let payload_size = split.payload_bytes;
 
-    // `blobs[0]` is the collection metadata, kept in memory; the rest are the
-    // files, each staged on disk.
+    // `blobs[0]` is the collection metadata, kept in memory until the files
+    // are staged; the rest are the files, each staged on disk.
     let blobs: Vec<(Hash, u64)> = hash_seq.iter().zip(sizes.iter().copied()).collect();
     let meta_hash = blobs
         .first()
         .map(|(hash, _)| *hash)
         .context("the collection has no metadata")?;
-    let plan = writer.plan(staging.to_path_buf(), blobs.clone()).await?;
+    let plan = writer
+        .plan(staging.to_path_buf(), blobs.clone(), placed.clone())
+        .await?;
 
     let mut ranges = vec![ChunkRanges::all(), ChunkRanges::all()];
     ranges.extend(plan.iter().map(|step| match step {
@@ -117,7 +211,7 @@ pub async fn download_to_staging(
     else {
         anyhow::bail!("sender did not send the collection root");
     };
-    let (at_end, _root_bytes) = start_root
+    let (at_end, root_bytes) = start_root
         .next()
         .concatenate_into_vec()
         .await
@@ -134,7 +228,7 @@ pub async fn download_to_staging(
     emit_file_names(app_handle, &collection);
     let mut next = at_end.next();
 
-    let (already, repeats) = initial_progress(&plan, &blobs);
+    let (already, repeats) = initial_progress(&plan, &blobs, placed);
     let already = already.min(payload_size);
     let mut progress = ReceiveProgress::start(app_handle, already, payload_size);
     let mut received = already;
@@ -211,6 +305,16 @@ pub async fn download_to_staging(
         writer.verify(resumed).await?;
     }
 
+    // Every file is staged and verified. The root goes last: finding it is
+    // what makes a later attempt try to place the files without the sender.
+    writer
+        .write_file(staging.join(NAMES_FILE), meta_bytes.into())
+        .await?;
+    writer
+        .write_file(staging.join(ROOT_FILE), root_bytes.into())
+        .await?;
+    writer.flush().await?;
+
     Ok(Downloaded {
         collection,
         total_files,
@@ -245,16 +349,31 @@ enum Step {
 }
 
 /// Computes the bytes already present at startup and the duplicate-entry bytes
-/// to credit once each fetched blob completes.
-fn initial_progress(plan: &[Step], blobs: &[(Hash, u64)]) -> (u64, Vec<u64>) {
+/// to credit once each fetched blob completes. Already-placed entries count at
+/// startup and are never credited again; an unplaced duplicate of a fetched
+/// blob claims the wire copy if the first occurrence was already placed, so
+/// neither is double-counted.
+fn initial_progress(plan: &[Step], blobs: &[(Hash, u64)], placed: &Placed) -> (u64, Vec<u64>) {
     let mut repeats = vec![0u64; plan.len()];
+    let mut wire_claimed = vec![false; plan.len()];
     let mut already = 0u64;
-    for (step, (_, size)) in plan.iter().zip(blobs.iter().skip(1)) {
+    for (index, (step, (hash, size))) in plan.iter().zip(blobs.iter().skip(1)).enumerate() {
+        if placed.get(&index).is_some_and(|e| e.hash == *hash) {
+            already = already.saturating_add(*size);
+            continue;
+        }
         match *step {
             Step::Skip => already = already.saturating_add(*size),
-            Step::Fetch { from } => already = already.saturating_add(from),
+            Step::Fetch { from } => {
+                wire_claimed[index] = true;
+                already = already.saturating_add(from);
+            }
             Step::Repeat { of } => match plan[of] {
                 Step::Skip => already = already.saturating_add(*size),
+                Step::Fetch { from } if !wire_claimed[of] => {
+                    wire_claimed[of] = true;
+                    already = already.saturating_add(from);
+                }
                 Step::Fetch { .. } | Step::Repeat { .. } => {
                     repeats[of] = repeats[of].saturating_add(*size);
                 }
@@ -264,12 +383,21 @@ fn initial_progress(plan: &[Step], blobs: &[(Hash, u64)]) -> (u64, Vec<u64>) {
     (already, repeats)
 }
 
-/// One step per payload blob (`blobs[1..]`; entry 0 is the metadata).
+/// One step per payload blob (`blobs[1..]`; entry 0 is the metadata). A blob
+/// whose entries are all `placed` already is skipped without looking for it.
 fn plan_resume(
     staging: &Path,
     blobs: &[(Hash, u64)],
+    placed: &Placed,
     stop: &AtomicBool,
 ) -> anyhow::Result<Vec<Step>> {
+    let needed: HashSet<Hash> = blobs
+        .iter()
+        .skip(1)
+        .enumerate()
+        .filter(|(index, (hash, _))| !placed.get(index).is_some_and(|e| e.hash == *hash))
+        .map(|(_, (hash, _))| *hash)
+        .collect();
     let has_staged = std::fs::read_dir(staging)
         .map(|mut d| d.next().is_some())
         .unwrap_or(true);
@@ -283,6 +411,10 @@ fn plan_resume(
             continue;
         }
         seen.insert(*hash, index);
+        if !needed.contains(hash) {
+            plan.push(Step::Skip);
+            continue;
+        }
         if !has_staged {
             plan.push(Step::Fetch { from: 0 });
             continue;
@@ -317,10 +449,14 @@ fn plan_resume(
     Ok(plan)
 }
 
-const HASH_BUFFER: usize = 256 * 1024;
+pub(crate) const HASH_BUFFER: usize = 256 * 1024;
 
 /// Hashes the file at `path` using `buf`, giving up between reads once `stop` is set.
-fn hash_file_into(path: &Path, buf: &mut [u8], stop: &AtomicBool) -> anyhow::Result<Hash> {
+pub(crate) fn hash_file_into(
+    path: &Path,
+    buf: &mut [u8],
+    stop: &AtomicBool,
+) -> anyhow::Result<Hash> {
     let mut file =
         std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let mut hasher = bao_tree::blake3::Hasher::new();
@@ -350,12 +486,22 @@ fn verify_resumed(files: &[(PathBuf, Hash)], stop: &AtomicBool) -> anyhow::Resul
 }
 
 enum WriteOp {
+    /// Verify whether `staging` already holds the complete collection `root`.
+    /// Run on the writer thread so [`StagingWriter::abort`] stops hashing
+    /// immediately and [`StagingWriter::finish`] joins it before returning.
+    ReadStaged {
+        staging: PathBuf,
+        root: Hash,
+        placed: Placed,
+        done: oneshot::Sender<Option<(Collection, u64)>>,
+    },
     /// Inspect `staging` and decide which blobs to skip, resume, or fetch.
     /// Run on the writer thread so [`StagingWriter::abort`] stops hashing
     /// immediately and [`StagingWriter::finish`] joins it before returning.
     Plan {
         staging: PathBuf,
         blobs: Vec<(Hash, u64)>,
+        placed: Placed,
         done: oneshot::Sender<anyhow::Result<Vec<Step>>>,
     },
     /// Make `path` the current file, keeping its first `at` bytes.
@@ -437,11 +583,34 @@ impl StagingWriter {
         done_rx.await.map_err(|_| self.failed())
     }
 
-    async fn plan(&self, staging: PathBuf, blobs: Vec<(Hash, u64)>) -> anyhow::Result<Vec<Step>> {
+    async fn read_staged(
+        &self,
+        staging: PathBuf,
+        root: Hash,
+        placed: Placed,
+    ) -> anyhow::Result<Option<(Collection, u64)>> {
+        let (done, result) = oneshot::channel();
+        self.send(WriteOp::ReadStaged {
+            staging,
+            root,
+            placed,
+            done,
+        })
+        .await?;
+        result.await.map_err(|_| self.failed())
+    }
+
+    async fn plan(
+        &self,
+        staging: PathBuf,
+        blobs: Vec<(Hash, u64)>,
+        placed: Placed,
+    ) -> anyhow::Result<Vec<Step>> {
         let (done, result) = oneshot::channel();
         self.send(WriteOp::Plan {
             staging,
             blobs,
+            placed,
             done,
         })
         .await?;
@@ -452,6 +621,12 @@ impl StagingWriter {
         let (done, result) = oneshot::channel();
         self.send(WriteOp::Verify { files, done }).await?;
         result.await.map_err(|_| self.failed())?
+    }
+
+    /// Queues `path` to be replaced by `data`.
+    async fn write_file(&self, path: PathBuf, data: Bytes) -> anyhow::Result<()> {
+        self.send(WriteOp::Open { path, at: 0 }).await?;
+        self.send(WriteOp::Write { offset: 0, data }).await
     }
 
     /// Waits for every queued operation; afterwards nothing touches the
@@ -507,13 +682,23 @@ fn write_loop(rx: &mut mpsc::Receiver<WriteOp>, stop: &AtomicBool) -> std::io::R
     let mut buf = Vec::with_capacity(WRITE_BUFFER);
     while let Some(op) = rx.blocking_recv() {
         match op {
-            WriteOp::Plan {
+            WriteOp::ReadStaged {
                 staging,
-                blobs,
+                root,
+                placed,
                 done,
             } => {
                 close(&mut current, &mut buf)?;
-                let _ = done.send(plan_resume(&staging, &blobs, stop));
+                let _ = done.send(read_staged(&staging, root, &placed, stop));
+            }
+            WriteOp::Plan {
+                staging,
+                blobs,
+                placed,
+                done,
+            } => {
+                close(&mut current, &mut buf)?;
+                let _ = done.send(plan_resume(&staging, &blobs, &placed, stop));
             }
             WriteOp::Open { path, at } => {
                 close(&mut current, &mut buf)?;
@@ -602,6 +787,7 @@ mod tests {
                 (done_hash, done.len() as u64),
                 (fresh, 5),
             ],
+            &Placed::new(),
             &AtomicBool::new(false),
         )
         .unwrap();
@@ -627,11 +813,28 @@ mod tests {
         let plan = plan_resume(
             dir.path(),
             &[(Hash::new(b"m"), 1), (hash, 5)],
+            &Placed::new(),
             &AtomicBool::new(false),
         )
         .unwrap();
 
         assert_eq!(plan, vec![Step::Fetch { from: 0 }]);
+    }
+
+    #[test]
+    fn plan_skips_a_blob_only_placed_entries_need() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gone, kept) = (Hash::new(b"gone"), Hash::new(b"kept"));
+        let blobs = [(Hash::new(b"m"), 1), (gone, 4), (kept, 4), (kept, 4)];
+        // Entry 1 is placed but entry 2 still needs the same staged file.
+        let placed = placed_entries(&[(0, 4, gone), (1, 4, kept)]);
+
+        let plan = plan_resume(dir.path(), &blobs, &placed, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!(
+            plan,
+            vec![Step::Skip, Step::Fetch { from: 0 }, Step::Repeat { of: 1 }]
+        );
     }
 
     #[test]
@@ -679,26 +882,147 @@ mod tests {
         );
     }
 
+    /// Stages `collection` in full, as a finished download leaves it.
+    fn stage_collection(dir: &Path, collection: &Collection, files: &[&[u8]]) -> Hash {
+        for data in files {
+            write(dir, data);
+        }
+        let mut blobs = collection.to_blobs();
+        let meta = blobs.next().unwrap();
+        let root = blobs.next().unwrap();
+        std::fs::write(dir.join(NAMES_FILE), &meta).unwrap();
+        std::fs::write(dir.join(ROOT_FILE), &root).unwrap();
+        Hash::new(&root)
+    }
+
+    fn placed_entries(entries: &[(usize, u64, Hash)]) -> Placed {
+        entries
+            .iter()
+            .map(|&(index, size, hash)| {
+                let entry = crate::export::PlacedEntry {
+                    size,
+                    hash,
+                    relative_target: format!("entry-{index}"),
+                    conflict: None,
+                };
+                (index, entry)
+            })
+            .collect()
+    }
+
+    /// A file may hold exactly the collection's serialized names; placing it
+    /// must leave the collection readable for the entries still staged.
     #[test]
-    fn initial_progress_credits_duplicates_only_when_their_source_is_ready() {
+    fn a_file_shaped_like_the_names_does_not_take_them_when_placed() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = meta_with_names(&["a", "b"]);
+        let collection: Collection = [("a", Hash::new(&names)), ("b", Hash::new(b"b"))]
+            .into_iter()
+            .collect();
+        let root = stage_collection(dir.path(), &collection, &[&names, b"b"]);
+        assert_eq!(std::fs::read(dir.path().join(NAMES_FILE)).unwrap(), names);
+        // Placement of entry 0 renames its staged file away.
+        std::fs::remove_file(staged_path(dir.path(), &Hash::new(&names))).unwrap();
+
+        let staged = read_staged(
+            dir.path(),
+            root,
+            &placed_entries(&[(0, names.len() as u64, Hash::new(&names))]),
+            &AtomicBool::new(false),
+        );
+
+        assert!(staged.is_some(), "the collection is still staged");
+    }
+
+    #[test]
+    fn a_fully_staged_collection_is_read_back_without_the_sender() {
+        let dir = tempfile::tempdir().unwrap();
+        let collection: Collection = [
+            ("a", Hash::new(b"same")),
+            ("b", Hash::new(b"same")),
+            ("c", Hash::new(b"other")),
+        ]
+        .into_iter()
+        .collect();
+        let root = stage_collection(dir.path(), &collection, &[b"same", b"other"]);
+
+        let (read, payload_size) =
+            read_staged(dir.path(), root, &Placed::new(), &AtomicBool::new(false))
+                .expect("complete");
+
+        assert_eq!(read, collection);
+        assert_eq!(payload_size, 4 + 4 + 5);
+    }
+
+    #[test]
+    fn a_staged_collection_missing_a_file_is_fetched_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let collection: Collection = [("a", Hash::new(b"a")), ("b", Hash::new(b"b"))]
+            .into_iter()
+            .collect();
+        let root = stage_collection(dir.path(), &collection, &[b"a", b"b"]);
+        std::fs::write(staged_path(dir.path(), &Hash::new(b"b")), b"x").unwrap();
+
+        assert!(read_staged(dir.path(), root, &Placed::new(), &AtomicBool::new(false)).is_none());
+
+        std::fs::remove_file(staged_path(dir.path(), &Hash::new(b"b"))).unwrap();
+        assert!(read_staged(dir.path(), root, &Placed::new(), &AtomicBool::new(false)).is_none());
+    }
+
+    #[test]
+    fn files_an_earlier_attempt_placed_need_not_be_staged() {
+        let dir = tempfile::tempdir().unwrap();
+        let collection: Collection = [("a", Hash::new(b"a")), ("b", Hash::new(b"bb"))]
+            .into_iter()
+            .collect();
+        let root = stage_collection(dir.path(), &collection, &[b"bb"]);
+
+        let (_, payload_size) = read_staged(
+            dir.path(),
+            root,
+            &placed_entries(&[(0, 1, Hash::new(b"a"))]),
+            &AtomicBool::new(false),
+        )
+        .expect("complete");
+
+        assert_eq!(payload_size, 1 + 2);
+    }
+
+    #[test]
+    fn a_cancelled_staged_scan_stops_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        let collection: Collection = [("a", Hash::new(b"a"))].into_iter().collect();
+        let root = stage_collection(dir.path(), &collection, &[b"a"]);
+
+        assert!(read_staged(dir.path(), root, &Placed::new(), &AtomicBool::new(true)).is_none());
+    }
+
+    #[test]
+    fn initial_progress_counts_placed_entry_whose_hash_is_still_needed() {
         let same = Hash::new(b"same");
-        let done = Hash::new(b"done");
         let blobs = [
             (Hash::new(b"m"), 1),
             (same, 100),
             (same, 100),
-            (done, 50),
-            (done, 50),
+            (same, 100),
         ];
         let plan = vec![
             Step::Fetch { from: 16 },
             Step::Repeat { of: 0 },
-            Step::Skip,
-            Step::Repeat { of: 2 },
+            Step::Repeat { of: 0 },
         ];
 
-        let (already, repeats) = initial_progress(&plan, &blobs);
-        assert_eq!(already, 16 + 50 + 50);
-        assert_eq!(repeats, vec![100, 0, 0, 0]);
+        // Entry 0 already placed, entry 1 pending (claims wire copy), entry 2 pending (repeat).
+        let placed = placed_entries(&[(0, 100, same)]);
+        let (already, repeats) = initial_progress(&plan, &blobs, &placed);
+        assert_eq!(already, 116);
+        assert_eq!(repeats, vec![100, 0, 0]);
+
+        // Only entry 0 placed and entry 1 pending: no extra repeat credit on top of wire bytes.
+        let two_blobs = [(Hash::new(b"m"), 1), (same, 100), (same, 100)];
+        let two_plan = vec![Step::Fetch { from: 0 }, Step::Repeat { of: 0 }];
+        let (already, repeats) = initial_progress(&two_plan, &two_blobs, &placed);
+        assert_eq!(already, 100);
+        assert_eq!(repeats, vec![0, 0]);
     }
 }
