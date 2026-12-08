@@ -12,6 +12,10 @@
 		{
 			"source": "/.well-known/assetlinks.json",
 			"headers": [{ "key": "Content-Type", "value": "application/json" }]
+		},
+		{
+			"source": "/(receive|history|settings)(/.*)?",
+			"headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
 		}
 	]
 }
