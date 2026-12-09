@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { androidVersionCode } from './android-version-code.js'
 import { changelogProblems, changelogVersions } from './changelog.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -10,6 +11,10 @@ const __dirname = path.dirname(__filename)
 
 const rootPackageJsonPath = path.join(__dirname, '../package.json')
 const tauriConfigPath = path.join(__dirname, '../src-tauri/tauri.conf.json')
+const androidConfigPath = path.join(
+	__dirname,
+	'../src-tauri/tauri.android.conf.json'
+)
 const cargoTomlPath = path.join(__dirname, '../src-tauri/Cargo.toml')
 const readmePath = path.join(__dirname, '../README.md')
 
@@ -56,6 +61,16 @@ if (!allMatch) {
 	mismatches.forEach(({ file, found, expected }) => {
 		console.error(`  - ${file}: found "${found}", expected "${expected}"`)
 	})
+	process.exit(1)
+}
+
+const expectedCode = androidVersionCode(sourceVersion)
+const actualCode = JSON.parse(fs.readFileSync(androidConfigPath, 'utf8')).bundle
+	?.android?.versionCode
+if (actualCode !== expectedCode) {
+	console.error(
+		`Android versionCode mismatch: tauri.android.conf.json has ${actualCode}, expected ${expectedCode}. Run pnpm sync-version.`
+	)
 	process.exit(1)
 }
 
