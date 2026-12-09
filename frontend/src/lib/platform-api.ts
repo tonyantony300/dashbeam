@@ -1,7 +1,8 @@
 export type { UnlistenFn } from '@tauri-apps/api/event'
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { IS_IOS, IS_TAURI, IS_WEB } from './platform'
+import { IS_IOS, IS_MAC_APP_STORE, IS_TAURI, IS_WEB } from './platform'
+import { unsandboxDownloadsPath } from './sandbox-path'
 import type { RelayConfigArg } from './relay-config'
 import {
 	ensureWasmBridge,
@@ -494,7 +495,8 @@ export async function downloadDir(): Promise<string> {
 		const { downloadDir: tauriDownloadDir } = await import(
 			'@tauri-apps/api/path'
 		)
-		return tauriDownloadDir()
+		const dir = await tauriDownloadDir()
+		return IS_MAC_APP_STORE ? unsandboxDownloadsPath(dir) : dir
 	}
 
 	const saved = await initWebSaveLocation()

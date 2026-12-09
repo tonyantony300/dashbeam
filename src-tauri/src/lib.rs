@@ -103,9 +103,10 @@ fn init_transfer_history(app: &tauri::App) {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_store::Builder::new().build());
 
-    // Skip in-app updater under Flatpak (`flatpak update` handles it).
+    // Skip the in-app updater where a store updates the app instead: Flatpak
+    // (`flatpak update`) and the Mac App Store.
     #[cfg(desktop)]
-    let builder = if std::env::var_os("FLATPAK_ID").is_none() {
+    let builder = if !autostart::is_flatpak() && !autostart::is_mac_app_sandbox() {
         builder.plugin(tauri_plugin_updater::Builder::new().build())
     } else {
         builder

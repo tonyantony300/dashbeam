@@ -104,6 +104,8 @@ pub async fn capture_first_second_frame_jpeg(file_path: &Path) -> Result<Vec<u8>
 
     match av_result {
         Ok(bytes) => Ok(bytes),
+        // App Review rejects sandboxed apps that run executables they don't ship.
+        Err(av_err) if crate::autostart::is_mac_app_sandbox() => Err(av_err),
         Err(av_err) => {
             tracing::warn!(
                 path = %file_path.display(),

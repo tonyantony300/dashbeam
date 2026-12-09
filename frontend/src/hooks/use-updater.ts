@@ -14,6 +14,7 @@ import {
 	IS_MOBILE,
 	IS_WEB,
 	IS_FLATPAK,
+	IS_MAC_APP_STORE,
 } from '../lib/platform'
 import { invoke } from '../lib/platform-api'
 import { openExternalUrl } from '../lib/openExternalUrl'
@@ -71,8 +72,8 @@ async function checkForUpdate(): Promise<UpdateInfo> {
 				}
 			: null
 	}
-	// Flatpak builds omit the updater plugin.
-	if (IS_WEB || IS_FLATPAK) {
+	// Flatpak and Mac App Store builds omit the updater plugin.
+	if (IS_WEB || IS_FLATPAK || IS_MAC_APP_STORE) {
 		return null
 	}
 	// Portable ZIP users must download a new archive; applying the NSIS/MSI
