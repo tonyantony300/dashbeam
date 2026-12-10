@@ -1357,12 +1357,12 @@ textarea {
 	font-size: 15px;
 	font-weight: 600;
 	line-height: 1.35;
-	color: var(--ds-ink);
+	color: var(--ds-foreground);
 }
 .ds-settings [data-slot="frame-panel-description"] {
 	font-size: 13px;
 	line-height: 1.35;
-	color: var(--ds-ink-secondary);
+	color: var(--ds-foreground-secondary);
 }
 .ds-settings [data-slot="frame-panel"] {
 	border-radius: 14px;

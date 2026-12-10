@@ -43,14 +43,14 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
 	const active = currentSection(pathname)
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
-			<label className="flex h-10 items-center gap-2 rounded-md border border-line bg-raised px-3 focus-within:border-ink focus-within:ring-2 focus-within:ring-ink-tertiary/20">
-				<Icon icon={Magnifier} size="sm" className="text-ink-tertiary" />
+			<label className="flex h-10 items-center gap-2 rounded-md border border-line bg-raised px-3 focus-within:border-foreground focus-within:ring-2 focus-within:ring-foreground-tertiary/20">
+				<Icon icon={Magnifier} size="sm" className="text-foreground-tertiary" />
 				<input
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
 					placeholder={t('common:settingsPage.search')}
 					aria-label={t('common:settingsPage.search')}
-					className="min-w-0 flex-1 bg-transparent text-label font-normal text-ink outline-none placeholder:text-ink-tertiary"
+					className="min-w-0 flex-1 bg-transparent text-label font-normal text-foreground outline-none placeholder:text-foreground-tertiary"
 				/>
 			</label>
 			<nav className="flex flex-col">
@@ -62,7 +62,7 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
 							index > 0 && 'mt-3 border-line border-t pt-3'
 						)}
 					>
-						<span className="px-2.5 py-1 text-overline text-ink-tertiary uppercase">
+						<span className="px-2.5 py-1 text-overline text-foreground-tertiary uppercase">
 							{t(group.labelKey)}
 						</span>
 						{group.items.map((item) => {
@@ -74,11 +74,11 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
 									to={`/settings/${item.path}`}
 									aria-current={isActive ? 'page' : undefined}
 									className={cn(
-										'flex items-center gap-2.5 rounded-md px-2.5 text-label outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink-tertiary/40',
+										'flex items-center gap-2.5 rounded-md px-2.5 text-label outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-foreground-tertiary/40',
 										variant === 'column' ? 'h-9' : 'h-12',
 										isActive
-											? 'bg-raised text-ink shadow-pill'
-											: 'text-ink-secondary hover:bg-surface hover:text-ink'
+											? 'bg-raised text-foreground shadow-pill'
+											: 'text-foreground-secondary hover:bg-surface hover:text-foreground'
 									)}
 								>
 									<Icon icon={item.icon} />
@@ -87,7 +87,7 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
 										<Icon
 											icon={ChevronRight}
 											size="sm"
-											className="text-ink-tertiary"
+											className="text-foreground-tertiary"
 										/>
 									) : null}
 								</Link>
@@ -96,7 +96,7 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
 					</div>
 				))}
 				{groups.length === 0 ? (
-					<p className="px-2.5 py-2 text-desc text-ink-tertiary">
+					<p className="px-2.5 py-2 text-desc text-foreground-tertiary">
 						{t('common:settingsPage.noResults')}
 					</p>
 				) : null}
@@ -119,11 +119,11 @@ export function SettingLayout() {
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1">
 			<aside className="hidden w-[240px] shrink-0 flex-col gap-4 border-line border-e bg-sidebar px-3 pt-5 pb-4 sm:flex">
-				<h2 className="px-2.5 text-heading text-ink">
+				<h2 className="px-2.5 text-heading text-foreground">
 					{t('common:settings.title')}
 				</h2>
 				<SettingsNav variant="column" />
-				<p className="mt-auto border-line border-t px-2.5 pt-3 text-caption text-ink-tertiary">
+				<p className="mt-auto border-line border-t px-2.5 pt-3 text-caption text-foreground-tertiary">
 					{t('common:settingsPage.versionLine', { version: VERSION_DISPLAY })}
 				</p>
 			</aside>
@@ -141,15 +141,17 @@ export function SettingLayout() {
 						<header className="flex flex-col gap-1">
 							<Link
 								to="/settings"
-								className="-ms-1 mb-2 flex w-fit items-center gap-1 rounded-xs px-1 text-desc font-medium text-ink-secondary sm:hidden"
+								className="-ms-1 mb-2 flex w-fit items-center gap-1 rounded-xs px-1 text-desc font-medium text-foreground-secondary sm:hidden"
 							>
 								<Icon icon={ChevronLeft} size="sm" />
 								{t('common:settings.title')}
 							</Link>
 							{section ? (
 								<>
-									<h1 className="text-title text-ink">{t(section.labelKey)}</h1>
-									<p className="text-desc text-ink-secondary">
+									<h1 className="text-title text-foreground">
+										{t(section.labelKey)}
+									</h1>
+									<p className="text-desc text-foreground-secondary">
 										{t(section.descKey)}
 									</p>
 								</>
