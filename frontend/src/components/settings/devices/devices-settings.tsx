@@ -1,5 +1,19 @@
+import {
+	Ellipsis,
+	Pencil as PencilGlyph,
+	Plus as PlusGlyph,
+	ShieldCheck,
+	TrashBin,
+} from '@gravity-ui/icons'
+import { Badge as DsBadge } from '@/components/ds/badge'
+import { Button as DsButton, IconButton } from '@/components/ds/button'
+import { Icon as DsIcon, Spinner } from '@/components/ds/icon'
+import { ListRow } from '@/components/ds/list-row'
+import { Tile } from '@/components/ds/tile'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@/components/ui/menu'
+import { deviceGlyph } from '@/lib/device-glyph'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Copy, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Loader2, Pencil } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { usePairing } from '../../../hooks/usePairing'
 import { Button } from '../../ui/button'
@@ -29,7 +43,6 @@ import { copyTextToClipboard } from '@/lib/utils'
 import { DevicePairingStatus } from '../../pairing/DevicePairingStatus'
 import { NearbyDevices } from '../../pairing/NearbyDevices'
 import { PairedDevicesSearchField } from '../../pairing/PairedDevicesSearchField'
-import { Switch } from '../../ui/switch'
 
 function PairJoinModal({
 	open,
@@ -305,7 +318,12 @@ function ConfirmModal({
 	)
 }
 
-export function DevicesSettings() {
+export function DevicesSettings({
+	section = 'all',
+}: {
+	/** Settings splits this view: This device, and Paired devices. */
+	section?: 'all' | 'this' | 'paired'
+} = {}) {
 	const { t } = useTranslation()
 	const {
 		devices,
@@ -480,7 +498,7 @@ export function DevicesSettings() {
 				</Frame>
 			) : (
 				<>
-					{thisDevice ? (
+					{thisDevice && section !== 'paired' ? (
 						<Frame>
 							<FramePanel className="flex flex-col gap-4">
 								<div className="space-y-1">
@@ -575,171 +593,200 @@ export function DevicesSettings() {
 						</Frame>
 					) : null}
 
-					<Frame>
-						<FramePanel className="flex flex-col gap-6">
-							<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-								<div className="space-y-2 min-w-0">
-									<FrameTitle>{t('common:settings.devices.title')}</FrameTitle>
-									<FrameDescription>
-										{t('common:settings.devices.description')}
-									</FrameDescription>
+					{section !== 'this' ? (
+						<Frame>
+							<FramePanel className="flex flex-col gap-6">
+								<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+									<div className="space-y-2 min-w-0">
+										<FrameTitle>
+											{t('common:settings.devices.title')}
+										</FrameTitle>
+										<FrameDescription>
+											{t('common:settings.devices.description')}
+										</FrameDescription>
+									</div>
+									<DsButton
+										className="shrink-0"
+										onClick={() => setJoinOpen(true)}
+										icon={<DsIcon icon={PlusGlyph} size="sm" />}
+									>
+										{t('common:settingsPage.pairDevice')}
+									</DsButton>
 								</div>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									className="shrink-0"
-									onClick={() => setJoinOpen(true)}
-								>
-									<Plus className="w-4 h-4 mr-2" />
-									{t('common:settings.devices.enterCode')}
-								</Button>
-							</div>
 
-							{sortedDevices.length === 0 ? (
-								<div className="py-8 text-center text-sm text-muted-foreground border-t">
-									<p className="font-medium text-foreground mb-2">
-										{t('common:settings.devices.noPairedDevices')}
-									</p>
-									<p>{t('common:settings.devices.noPairedDevicesHint')}</p>
-								</div>
-							) : (
-								<div className="space-y-3 border-t pt-4">
-									<PairedDevicesSearchField
-										value={searchQuery}
-										onChange={setSearchQuery}
-										namespace="settings"
-									/>
-
-									{filteredDevices.length === 0 ? (
-										<p className="py-8 text-center text-sm text-muted-foreground">
-											{t('common:settings.devices.searchNoResults')}
+								{sortedDevices.length === 0 ? (
+									<div className="py-8 text-center text-sm text-muted-foreground border-t">
+										<p className="font-medium text-foreground mb-2">
+											{t('common:settings.devices.noPairedDevices')}
 										</p>
-									) : (
-										<ul className="divide-y">
-											{filteredDevices.map((device) => {
-												const Icon = deviceTypeIcon(device.device_type)
-												const isActive = isPairedDeviceActive(device)
-												const isForgetting = forgettingIds.has(
-													device.endpoint_id
-												)
-												return (
-													<li
-														key={device.endpoint_id}
-														className="flex items-center gap-3 py-3 first:pt-4"
-													>
-														<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-															<Icon className="h-4 w-4" />
-														</div>
-														<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 sm:flex-nowrap">
-															<div className="min-w-0 flex-1">
-																<div className="flex min-w-0 items-center gap-1">
-																	<p className="text-sm font-medium truncate">
-																		{device.display_name}
-																	</p>
-																	{isActive ? (
-																		<Button
-																			type="button"
-																			variant="ghost"
-																			size="icon-xs"
-																			className="shrink-0 text-muted-foreground"
-																			aria-label={t(
-																				'common:settings.devices.rename'
-																			)}
-																			onClick={() =>
-																				setRenamePeerId(device.endpoint_id)
+										<p>{t('common:settings.devices.noPairedDevicesHint')}</p>
+									</div>
+								) : (
+									<div className="space-y-3 border-t pt-4">
+										<PairedDevicesSearchField
+											value={searchQuery}
+											onChange={setSearchQuery}
+											namespace="settings"
+										/>
+
+										{filteredDevices.length === 0 ? (
+											<p className="py-8 text-center text-sm text-muted-foreground">
+												{t('common:settings.devices.searchNoResults')}
+											</p>
+										) : (
+											<div className="-mx-1 flex flex-col divide-y divide-line">
+												{filteredDevices.map((device) => {
+													const isActive = isPairedDeviceActive(device)
+													const isForgetting = forgettingIds.has(
+														device.endpoint_id
+													)
+													const trusted = isTrustedDevice(device)
+													return (
+														<ListRow
+															key={device.endpoint_id}
+															className="rounded-none px-1"
+															state={
+																device.online || !isActive ? 'default' : 'dim'
+															}
+															lead={
+																<Tile
+																	presence={
+																		device.online ? 'online' : 'offline'
+																	}
+																>
+																	<DsIcon
+																		icon={deviceGlyph(device.device_type)}
+																	/>
+																</Tile>
+															}
+															title={device.display_name}
+															desc={
+																isActive
+																	? deviceSubtitle(device)
+																	: t('common:settings.devices.unpairedHint')
+															}
+															trail={
+																<>
+																	{!isActive ? (
+																		<DevicePairingStatus
+																			device={device}
+																			namespace="settings"
+																		/>
+																	) : !device.online ? (
+																		<DsBadge>
+																			{t('common:shell.offline')}
+																		</DsBadge>
+																	) : trusted ? (
+																		<DsBadge
+																			tone="success"
+																			icon={
+																				<DsIcon icon={ShieldCheck} size="xs" />
 																			}
 																		>
-																			<Pencil className="size-3" />
-																		</Button>
-																	) : null}
-																</div>
-																<p className="text-xs text-muted-foreground truncate">
-																	{deviceSubtitle(device)}
-																</p>
-																{!isActive ? (
-																	<p className="mt-1 text-xs text-muted-foreground">
-																		{t('common:settings.devices.unpairedHint')}
-																	</p>
-																) : null}
-															</div>
-															<div className="flex shrink-0 items-center gap-1.5">
-																<span className="text-xs text-muted-foreground">
-																	{t('common:settings.devices.trust')}
-																</span>
-																<Switch
-																	checked={isTrustedDevice(device)}
-																	disabled={!isActive}
-																	aria-label={t(
-																		'common:settings.devices.trustAria',
-																		{ name: device.display_name }
-																	)}
-																	onCheckedChange={(trust: boolean) => {
-																		// Turning trust on is confirmed in a
-																		// dialog; turning it off is not.
-																		if (trust) {
-																			setTrustPeerId(device.endpoint_id)
-																			return
-																		}
-																		void trustDevice(
-																			device.endpoint_id,
-																			false
-																		).catch((error) => {
-																			console.error(error)
-																			toastManager.add({
-																				title: t(
-																					'common:settings.devices.trustFailed'
-																				),
-																				type: 'error',
-																			})
-																		})
-																	}}
-																/>
-															</div>
-															<div className="flex w-full shrink-0 items-center justify-between gap-4 sm:w-auto sm:justify-normal">
-																<DevicePairingStatus
-																	device={device}
-																	namespace="settings"
-																/>
-																<Button
-																	type="button"
-																	variant="ghost"
-																	size="icon-sm"
-																	disabled={isForgetting}
-																	aria-busy={isForgetting}
-																	aria-label={
-																		isForgetting
-																			? t(
-																					'common:settings.devices.removingDevice'
-																				)
-																			: t(
-																					'common:settings.devices.removeDevice'
-																				)
-																	}
-																	onClick={() => {
-																		if (isForgetting) return
-																		setForgetPeerId(device.endpoint_id)
-																	}}
-																>
-																	{isForgetting ? (
-																		<Loader2 className="w-4 h-4 animate-spin" />
+																			{t('common:settingsPage.trusted')}
+																		</DsBadge>
 																	) : (
-																		<Trash2 className="w-4 h-4" />
+																		<DsBadge>
+																			{t('common:settingsPage.askFirst')}
+																		</DsBadge>
 																	)}
-																</Button>
-															</div>
-														</div>
-													</li>
-												)
-											})}
-										</ul>
-									)}
-								</div>
-							)}
-						</FramePanel>
-					</Frame>
+																	<Menu>
+																		<MenuTrigger
+																			render={
+																				<IconButton
+																					label={t(
+																						'common:settingsPage.deviceActions',
+																						{
+																							name: device.display_name,
+																						}
+																					)}
+																					disabled={isForgetting}
+																				/>
+																			}
+																		>
+																			{isForgetting ? (
+																				<Spinner size="sm" />
+																			) : (
+																				<DsIcon icon={Ellipsis} size="sm" />
+																			)}
+																		</MenuTrigger>
+																		<MenuPopup align="end">
+																			{isActive ? (
+																				<MenuItem
+																					onClick={() =>
+																						setRenamePeerId(device.endpoint_id)
+																					}
+																				>
+																					<DsIcon
+																						icon={PencilGlyph}
+																						size="sm"
+																					/>
+																					{t('common:settings.devices.rename')}
+																				</MenuItem>
+																			) : null}
+																			{isActive ? (
+																				<MenuItem
+																					onClick={() => {
+																						// Turning trust on is confirmed in a
+																						// dialog; turning it off is not.
+																						if (!trusted) {
+																							setTrustPeerId(device.endpoint_id)
+																							return
+																						}
+																						void trustDevice(
+																							device.endpoint_id,
+																							false
+																						).catch((error) => {
+																							console.error(error)
+																							toastManager.add({
+																								title: t(
+																									'common:settings.devices.trustFailed'
+																								),
+																								type: 'error',
+																							})
+																						})
+																					}}
+																				>
+																					<DsIcon
+																						icon={ShieldCheck}
+																						size="sm"
+																					/>
+																					{trusted
+																						? t(
+																								'common:settingsPage.stopTrusting'
+																							)
+																						: t(
+																								'common:settingsPage.trustDevice'
+																							)}
+																				</MenuItem>
+																			) : null}
+																			<MenuItem
+																				variant="destructive"
+																				onClick={() =>
+																					setForgetPeerId(device.endpoint_id)
+																				}
+																			>
+																				<DsIcon icon={TrashBin} size="sm" />
+																				{t(
+																					'common:settings.devices.removeDevice'
+																				)}
+																			</MenuItem>
+																		</MenuPopup>
+																	</Menu>
+																</>
+															}
+														/>
+													)
+												})}
+											</div>
+										)}
+									</div>
+								)}
+							</FramePanel>
+						</Frame>
+					) : null}
 
-					<NearbyDevices />
+					{section !== 'this' ? <NearbyDevices /> : null}
 
 					<PairJoinModal
 						open={joinOpen}

@@ -808,5 +808,67 @@
 		"acceptOnce": "Accept once",
 		"acceptOnceDesc": "Ask again next time",
 		"trustAndAcceptDesc": "Auto-accept from this device"
+	},
+	"settingsPage": {
+		"search": "Search settings",
+		"noResults": "No matching settings",
+		"versionLine": "DashBeam {{version}}",
+		"groups": {
+			"devices": "Devices",
+			"app": "App",
+			"connection": "Connection"
+		},
+		"sections": {
+			"thisDevice": {
+				"title": "This device",
+				"desc": "How this device shows up and starts."
+			},
+			"devices": {
+				"title": "Paired devices",
+				"desc": "Devices that can send to and receive from this one."
+			},
+			"transfers": {
+				"title": "Transfers",
+				"desc": "Sharing and the transfer history."
+			},
+			"notifications": {
+				"title": "Notifications",
+				"desc": "When DashBeam lets you know."
+			},
+			"appearance": {
+				"title": "Appearance",
+				"desc": "Theme and colours."
+			},
+			"language": {
+				"title": "Language",
+				"desc": "The language DashBeam uses."
+			},
+			"network": {
+				"title": "Network",
+				"desc": "Relays and how devices find each other."
+			},
+			"privacy": {
+				"title": "Privacy",
+				"desc": "Who can see this device."
+			},
+			"about": {
+				"title": "About",
+				"desc": "Version, updates and links."
+			}
+		},
+		"pairDevice": "Pair device",
+		"trusted": "Trusted",
+		"askFirst": "Ask first",
+		"trustDevice": "Trust device",
+		"stopTrusting": "Stop trusting",
+		"deviceActions": "Actions for {{name}}",
+		"about": {
+			"app": "DashBeam",
+			"version": "Version {{version}}",
+			"changelog": "What's new",
+			"website": "Website",
+			"source": "Source code",
+			"donate": "Support the project"
+		}
 	}
 }

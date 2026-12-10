@@ -77,7 +77,7 @@ function ThisDeviceTile() {
 			<TooltipTrigger
 				render={
 					<Link
-						to="/settings/devices"
+						to="/settings/this-device"
 						aria-label={`${thisDevice?.display_name ?? t('common:shell.thisDevice')} · ${status}`}
 						className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-foreground-tertiary/40"
 					/>
