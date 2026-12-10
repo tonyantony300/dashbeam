@@ -1,16 +1,12 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { usePairedInviteActions } from '@/hooks/usePairedInviteActions'
 import { useTranslation } from '@/i18n'
 import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
 import { formatReceiveSavePath } from '@/lib/receive-save-path'
 import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
 import { formatFileSize } from '@/lib/utils'
-import {
-	isTextInvite,
-	respondPairedInvite,
-	trustPairedDevice,
-} from '@/lib/pairing-api'
+import { isTextInvite } from '@/lib/pairing-api'
 import { usePairedInviteStore } from '@/store/paired-invite-store'
-import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
@@ -27,80 +23,12 @@ import { InviteMessagePreview } from './InviteMessagePreview'
 
 export function PairedInviteDialog() {
 	const { t } = useTranslation()
-	const navigate = useNavigate()
 	const location = useLocation()
 	const invite = usePairedInviteStore((s) => s.invite)
-	const setInvite = usePairedInviteStore((s) => s.setInvite)
-	const acceptPairedInvite = useReceiverActionsStore(
-		(s) => s.acceptPairedInvite
-	)
 	const browseSaveFolder = useReceiverActionsStore((s) => s.browseSaveFolder)
 	const savePath = useReceiverActionsStore((s) => s.savePath)
 
-	const notifyInviteResponse = (endpointId: string, accepted: boolean) => {
-		void respondPairedInvite(endpointId, accepted).catch(() => {
-			// Best-effort notify; accept/decline UI already proceeded.
-		})
-	}
-
-	const decline = () => {
-		const current = usePairedInviteStore.getState().invite
-		if (!current) return
-		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, false)
-	}
-
-	const accept = async () => {
-		const current = usePairedInviteStore.getState().invite
-		if (!current) return
-		if (!acceptPairedInvite) {
-			toastManager.add({
-				title: t('common:errors.receiveFailed'),
-				description: t('common:receiver.openReceiveTabHint'),
-				type: 'warning',
-			})
-			return
-		}
-
-		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, true)
-		// A message opens over whatever screen is showing.
-		if (!isTextInvite(current) && location.pathname !== '/') {
-			navigate('/')
-		}
-		try {
-			await acceptPairedInvite(current)
-		} catch {
-			// receiveWithTicket / accept path surfaces its own errors
-		}
-	}
-
-	/** Opens this message and stops asking for this device from now on. */
-	const trustAndAccept = async () => {
-		const current = usePairedInviteStore.getState().invite
-		if (!current) return
-		const endpointId = current.remote_endpoint_id
-		try {
-			await trustPairedDevice(endpointId, true)
-			usePairingDataStore
-				.getState()
-				.setDevices((devices) =>
-					devices.map((device) =>
-						device.endpoint_id.toLowerCase() === endpointId.toLowerCase()
-							? { ...device, trusted: true }
-							: device
-					)
-				)
-		} catch (error) {
-			// The message can still be opened; only the trust change failed.
-			console.error('Failed to trust device:', error)
-			toastManager.add({
-				title: t('common:settings.devices.trustFailed'),
-				type: 'error',
-			})
-		}
-		await accept()
-	}
+	const { accept, decline, trustAndAccept } = usePairedInviteActions()
 
 	const changeFolder = async () => {
 		if (!browseSaveFolder) {
@@ -114,7 +42,8 @@ export function PairedInviteDialog() {
 		await browseSaveFolder()
 	}
 
-	if (!IS_PAIRING_CAPABLE) return null
+	// The Receive page shows the request inline as a card.
+	if (!IS_PAIRING_CAPABLE || location.pathname === '/receive') return null
 
 	const canPickSaveLocation = IS_WEB ? supportsWebSaveLocationPicker() : true
 	const savePathDisplay = formatReceiveSavePath(savePath)
