@@ -6,7 +6,7 @@ const BAR: Record<Tone, string> = {
 	success: 'bg-success',
 	danger: 'bg-danger',
 	warning: 'bg-warning',
-	neutral: 'bg-ink-tertiary',
+	neutral: 'bg-foreground-tertiary',
 }
 
 /** Thin transfer progress bar (0–100). */

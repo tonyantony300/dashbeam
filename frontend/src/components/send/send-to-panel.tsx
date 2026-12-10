@@ -50,12 +50,12 @@ export function SendToPanel({
 		>
 			{IS_PAIRING_CAPABLE ? (
 				<>
-					<h2 className="text-heading text-ink">
+					<h2 className="text-heading text-foreground">
 						{t('common:sendPage.sendTo')}
 					</h2>
 					<div className="-mx-2 -mt-2 flex flex-col gap-0.5">
 						{rows.length === 0 ? (
-							<p className="px-3 py-2 text-desc text-ink-tertiary">
+							<p className="px-3 py-2 text-desc text-foreground-tertiary">
 								{t('common:sendPage.noDevices')}
 							</p>
 						) : (
@@ -98,7 +98,10 @@ export function SendToPanel({
 										desc={targetStatusLabel(row, t)}
 										trail={
 											isSelected ? (
-												<Icon icon={CircleCheckFill} className="text-ink" />
+												<Icon
+													icon={CircleCheckFill}
+													className="text-foreground"
+												/>
 											) : null
 										}
 									/>
@@ -108,7 +111,7 @@ export function SendToPanel({
 					</div>
 					<Link
 						to="/settings/devices"
-						className="flex h-9 items-center justify-center gap-2 rounded-sm text-label text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
+						className="flex h-9 items-center justify-center gap-2 rounded-sm text-label text-foreground-secondary transition-colors hover:bg-surface hover:text-foreground"
 					>
 						<Icon icon={Plus} size="sm" />
 						{t('common:sendPage.pairDevice')}
@@ -121,10 +124,10 @@ export function SendToPanel({
 						<Icon icon={QrCode} />
 					</Tile>
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="text-label text-ink">
+						<span className="text-label text-foreground">
 							{t('common:sendPage.shareLink')}
 						</span>
-						<span className="text-desc text-ink-secondary">
+						<span className="text-desc text-foreground-secondary">
 							{t('common:sendPage.shareLinkDesc')}
 						</span>
 					</div>

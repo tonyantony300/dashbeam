@@ -6,7 +6,7 @@ import { Icon, Spinner } from './icon'
 export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'danger'
 
 const TONE: Record<Tone, string> = {
-	neutral: 'bg-surface text-ink-secondary',
+	neutral: 'bg-surface text-foreground-secondary',
 	success: 'bg-success-soft text-success',
 	info: 'bg-info-soft text-info',
 	warning: 'bg-warning-soft text-warning',

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Icon, Spinner } from './icon'
 
 const TONE = {
-	neutral: 'text-ink-secondary',
+	neutral: 'text-foreground-secondary',
 	success: 'text-success',
 	info: 'text-info',
 	warning: 'text-warning',
@@ -36,7 +36,7 @@ export function StatusLine({
 	const glyph =
 		icon ??
 		(checking ? (
-			<Spinner size="sm" className="text-ink-tertiary" />
+			<Spinner size="sm" className="text-foreground-tertiary" />
 		) : tone === 'success' ? (
 			<Icon icon={CircleCheckFill} size="sm" />
 		) : tone === 'danger' || tone === 'warning' ? (

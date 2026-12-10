@@ -232,7 +232,7 @@ export function SendPage({
 
 	const mobileTargets = IS_PAIRING_CAPABLE ? (
 		<div className="flex flex-col gap-2 lg:hidden">
-			<span className="text-overline text-ink-tertiary uppercase">
+			<span className="text-overline text-foreground-tertiary uppercase">
 				{t('common:sendPage.sendTo')}
 			</span>
 			<div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
@@ -264,7 +264,7 @@ export function SendPage({
 		items.length > 0 && !live ? (
 			<Card>
 				<div className="flex min-h-8 items-center justify-between">
-					<h2 className="text-heading text-ink">
+					<h2 className="text-heading text-foreground">
 						{t('common:sendPage.toSend')}
 					</h2>
 					<Button tone="ghost" size="sm" onClick={clearSelectedPath}>
@@ -306,7 +306,7 @@ export function SendPage({
 				</div>
 				{mobileTargets}
 				<div className="flex items-center gap-3 border-line border-t pt-3">
-					<span className="min-w-0 flex-1 truncate text-desc font-medium text-ink-secondary tabular-nums">
+					<span className="min-w-0 flex-1 truncate text-desc font-medium text-foreground-secondary tabular-nums">
 						{stats}
 					</span>
 					<Button
@@ -443,10 +443,10 @@ export function SendPage({
 	const empty =
 		items.length === 0 && !live && records.length === 0 ? (
 			<div className="flex flex-1 flex-col items-center justify-center gap-1 py-10 text-center">
-				<span className="text-label text-ink">
+				<span className="text-label text-foreground">
 					{t('common:sendPage.emptyTitle')}
 				</span>
-				<span className="text-desc text-ink-secondary">
+				<span className="text-desc text-foreground-secondary">
 					{t('common:sendPage.emptyDesc')}
 				</span>
 			</div>

@@ -38,17 +38,17 @@ function RailItem({
 						aria-label={label}
 						aria-current={active ? 'page' : undefined}
 						className={cn(
-							'relative flex size-10 items-center justify-center rounded-md outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink-tertiary/40',
+							'relative flex size-10 items-center justify-center rounded-md outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-foreground-tertiary/40',
 							active
-								? 'bg-raised text-ink shadow-pill'
-								: 'text-ink-secondary hover:bg-surface hover:text-ink'
+								? 'bg-raised text-foreground shadow-pill'
+								: 'text-foreground-secondary hover:bg-surface hover:text-foreground'
 						)}
 					/>
 				}
 			>
 				<Icon icon={item.icon} />
 				{count ? (
-					<span className="absolute top-[3px] right-[3px] h-4 min-w-4 rounded-full bg-info px-1 text-center font-semibold text-[10px] text-on-ink leading-4 tabular-nums ring-2 ring-sidebar">
+					<span className="absolute top-[3px] right-[3px] h-4 min-w-4 rounded-full bg-info px-1 text-center font-semibold text-[10px] text-primary-foreground leading-4 tabular-nums ring-2 ring-sidebar">
 						{count}
 					</span>
 				) : null}
@@ -79,7 +79,7 @@ function ThisDeviceTile() {
 					<Link
 						to="/settings/devices"
 						aria-label={`${thisDevice?.display_name ?? t('common:shell.thisDevice')} · ${status}`}
-						className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink-tertiary/40"
+						className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-foreground-tertiary/40"
 					/>
 				}
 			>
@@ -92,10 +92,10 @@ function ThisDeviceTile() {
 			</TooltipTrigger>
 			<TooltipPopup side="right">
 				<span className="flex flex-col gap-0.5 px-1 py-0.5">
-					<span className="font-medium text-ink">
+					<span className="font-medium text-foreground">
 						{thisDevice?.display_name ?? t('common:shell.thisDevice')}
 					</span>
-					<span className="text-ink-secondary">{status}</span>
+					<span className="text-foreground-secondary">{status}</span>
 				</span>
 			</TooltipPopup>
 		</Tooltip>
@@ -115,7 +115,7 @@ export function AppRail({ className }: { className?: string }) {
 				className
 			)}
 		>
-			<span className="flex size-[30px] items-center justify-center rounded-sm bg-ink text-on-ink">
+			<span className="flex size-[30px] items-center justify-center rounded-sm bg-foreground text-primary-foreground">
 				<Icon icon={ThunderboltFill} size="sm" />
 			</span>
 			<div className="flex flex-col items-center gap-1">

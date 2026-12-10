@@ -34,7 +34,7 @@ export function MobileTabBar({ className }: { className?: string }) {
 						aria-current={active ? 'page' : undefined}
 						className={cn(
 							'flex min-w-16 flex-col items-center gap-1 text-caption outline-none',
-							active ? 'text-ink' : 'text-ink-tertiary'
+							active ? 'text-foreground' : 'text-foreground-tertiary'
 						)}
 					>
 						<span
@@ -45,7 +45,7 @@ export function MobileTabBar({ className }: { className?: string }) {
 						>
 							<Icon icon={item.icon} />
 							{count ? (
-								<span className="absolute -top-1 right-2.5 h-4 min-w-4 rounded-full bg-info px-1 text-center font-semibold text-[10px] text-on-ink leading-4 tabular-nums ring-2 ring-sidebar">
+								<span className="absolute -top-1 right-2.5 h-4 min-w-4 rounded-full bg-info px-1 text-center font-semibold text-[10px] text-primary-foreground leading-4 tabular-nums ring-2 ring-sidebar">
 									{count}
 								</span>
 							) : null}

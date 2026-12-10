@@ -36,8 +36,8 @@ export function Segmented<T extends string>({
 						className={cn(
 							'h-full flex-1 cursor-pointer rounded-xs px-3 text-desc font-medium transition-colors duration-150 disabled:cursor-default disabled:opacity-50',
 							selected
-								? 'bg-raised text-ink shadow-pill'
-								: 'text-ink-secondary hover:text-ink'
+								? 'bg-raised text-foreground shadow-pill'
+								: 'text-foreground-secondary hover:text-foreground'
 						)}
 					>
 						{option.label}

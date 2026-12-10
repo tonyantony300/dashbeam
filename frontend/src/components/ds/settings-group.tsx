@@ -21,9 +21,11 @@ export function SettingsGroup({
 			{title || actions ? (
 				<div className="flex items-end justify-between gap-4">
 					<div className="flex min-w-0 flex-col gap-0.5">
-						{title ? <h2 className="text-heading text-ink">{title}</h2> : null}
+						{title ? (
+							<h2 className="text-heading text-foreground">{title}</h2>
+						) : null}
 						{desc ? (
-							<p className="text-desc text-ink-secondary">{desc}</p>
+							<p className="text-desc text-foreground-secondary">{desc}</p>
 						) : null}
 					</div>
 					{actions ? (
@@ -61,9 +63,9 @@ export function SettingsRow({
 			<div className="flex min-h-9 items-center gap-3">
 				{lead ? <span className="inline-flex shrink-0">{lead}</span> : null}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<div className="text-label text-ink">{title}</div>
+					<div className="text-label text-foreground">{title}</div>
 					{desc ? (
-						<div className="text-desc text-ink-secondary">{desc}</div>
+						<div className="text-desc text-foreground-secondary">{desc}</div>
 					) : null}
 				</div>
 				{control ? (

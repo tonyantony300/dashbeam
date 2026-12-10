@@ -57,16 +57,16 @@ export function AddTray({
 		<div
 			{...dragProps}
 			className={cn(
-				'flex items-center gap-2.5 rounded-lg border-[1.5px] border-line-strong border-dashed p-2 transition-colors duration-150 hover:border-ink-tertiary sm:py-2.5 sm:pr-2.5 sm:pl-4',
+				'flex items-center gap-2.5 rounded-lg border-[1.5px] border-line-strong border-dashed p-2 transition-colors duration-150 hover:border-foreground-tertiary sm:py-2.5 sm:pr-2.5 sm:pl-4',
 				isDragActive && 'border-info bg-info-soft/40',
 				disabled && 'pointer-events-none opacity-60'
 			)}
 		>
 			<Icon
 				icon={ArrowUpFromSquare}
-				className="hidden text-ink-secondary sm:block"
+				className="hidden text-foreground-secondary sm:block"
 			/>
-			<span className="hidden flex-1 text-desc text-ink-secondary sm:block">
+			<span className="hidden flex-1 text-desc text-foreground-secondary sm:block">
 				{isDragActive
 					? t('common:sendPage.dropNow')
 					: t('common:sendPage.dropHint')}

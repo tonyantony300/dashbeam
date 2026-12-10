@@ -23,9 +23,9 @@ export function SectionHeader({
 			)}
 		>
 			<div className="flex min-w-0 items-baseline gap-2">
-				<Tag className="text-heading text-ink">{title}</Tag>
+				<Tag className="text-heading text-foreground">{title}</Tag>
 				{meta ? (
-					<span className="whitespace-nowrap text-caption text-ink-tertiary tabular-nums">
+					<span className="whitespace-nowrap text-caption text-foreground-tertiary tabular-nums">
 						{meta}
 					</span>
 				) : null}

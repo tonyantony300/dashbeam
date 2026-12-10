@@ -56,14 +56,14 @@ export function ListRow({
 			>
 				<div
 					className={cn(
-						'truncate text-label text-ink',
+						'truncate text-label text-foreground',
 						state === 'selected' && 'font-semibold'
 					)}
 				>
 					{title}
 				</div>
 				{desc ? (
-					<div className="truncate text-desc text-ink-secondary tabular-nums">
+					<div className="truncate text-desc text-foreground-secondary tabular-nums">
 						{desc}
 					</div>
 				) : null}

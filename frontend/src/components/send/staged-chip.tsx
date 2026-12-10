@@ -19,8 +19,8 @@ export function StagedChip({
 	disabled?: boolean
 }) {
 	return (
-		<span className="inline-flex h-[30px] max-w-[220px] items-center gap-1.5 rounded-sm bg-surface pr-1 pl-2 text-desc font-medium text-ink">
-			<span className="inline-flex text-ink-secondary">{lead}</span>
+		<span className="inline-flex h-[30px] max-w-[220px] items-center gap-1.5 rounded-sm bg-surface pr-1 pl-2 text-desc font-medium text-foreground">
+			<span className="inline-flex text-foreground-secondary">{lead}</span>
 			{onClick ? (
 				<button
 					type="button"
@@ -40,7 +40,7 @@ export function StagedChip({
 					title={removeLabel}
 					disabled={disabled}
 					onClick={onRemove}
-					className="inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-xs text-ink-tertiary hover:bg-line hover:text-ink disabled:pointer-events-none"
+					className="inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-xs text-foreground-tertiary hover:bg-line hover:text-foreground disabled:pointer-events-none"
 				>
 					<Icon icon={Xmark} size="xs" />
 				</button>

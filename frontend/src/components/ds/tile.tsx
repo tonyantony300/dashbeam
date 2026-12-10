@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import type { Tone } from './badge'
 
 const TONE: Record<Tone, string> = {
-	neutral: 'bg-surface text-ink',
+	neutral: 'bg-surface text-foreground',
 	success: 'bg-success-soft text-success',
 	info: 'bg-info-soft text-info',
 	warning: 'bg-warning-soft text-warning',

@@ -15,7 +15,7 @@ export function PageTitle({
 }) {
 	return (
 		<header className={cn('flex h-9 items-center gap-3 sm:h-10', className)}>
-			<h1 className="text-title text-ink">{title}</h1>
+			<h1 className="text-title text-foreground">{title}</h1>
 			{badge}
 			{actions ? (
 				<div className="ms-auto flex items-center gap-2">{actions}</div>

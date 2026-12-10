@@ -18,10 +18,10 @@ Related files:
 
 1. **Say less.** One line of copy per element. Icons plus short labels; detail goes in a tooltip
    or a badge. Empty states are an icon, a 3–5 word title and one action.
-2. **Ink on white, colour means state.** The brand is neutral. Colour only carries status, and it
+2. **Neutral foreground on light ground, colour means state.** The brand is neutral. Colour only carries status, and it
    is always paired with a word: success = online / sent / saved / trusted / on; info = in
    progress / incoming; warning = relayed / needs attention; danger = failed / stop. The primary
-   action is ink, never a hue.
+   action is foreground, never a hue.
 3. **Hierarchy by role.** Six text roles (below). Never two roles at one size and weight.
 4. **Plain status.** No tinted, soft-background alert banners: they read as "AI-made". Use a plain
    inline status line (icon + one short sentence in the status colour) or a Badge. Loading and
@@ -43,10 +43,10 @@ Values per theme. Dark mode is the `.dark` class on `<html>` (the canvas uses
 | `--color-sidebar` | `#F7F7F6` | `#1A1A1A` | Rail, section nav, right side panel, mobile tab bar |
 | `--color-surface` | `#F2F2F1` | `#242424` | Tiles, chips, secondary buttons, hover, selected row |
 | `--color-raised` | `#FFFFFF` | `#1E1E1E` | Cards, active nav pill, popovers |
-| `--color-ink` | `#161616` | `#F2F2F2` | Primary text, primary button |
-| `--color-ink-secondary` | `#555555` | `#A3A3A3` | Descriptions, ghost buttons, nav items |
-| `--color-ink-tertiary` | `#737373` | `#8A8A8A` | Captions, overlines, meta, idle icons |
-| `--color-on-ink` | `#FFFFFF` | `#141414` | Text on an ink fill |
+| `--color-foreground` | `#161616` | `#F2F2F2` | Primary text, primary button |
+| `--color-foreground-secondary` | `#555555` | `#A3A3A3` | Descriptions, ghost buttons, nav items |
+| `--color-foreground-tertiary` | `#737373` | `#8A8A8A` | Captions, overlines, meta, idle icons |
+| `--color-primary-foreground` | `#FFFFFF` | `#141414` | Text on a foreground fill |
 | `--color-line` | `#E9E9E7` | `#2A2A2A` | Borders, dividers |
 | `--color-line-strong` | `#D6D6D3` | `#3A3A3A` | Dashed drop tray, file icon outline, offline dot |
 | `--color-success` / `-soft` | `#15803D` / `#EAF7EE` | `#4ADE80` / `#13301D` | Sent, saved, trusted, on |
@@ -68,12 +68,12 @@ Weight is never below 400 under 18px. Numbers that change (sizes, %, speeds, tim
 
 | Role | Size / weight | Line height | Colour | Use |
 |---|---|---|---|---|
-| title | 24 / 600, −0.02em | 1.2 | ink | Page title ("Send", "Paired devices") |
-| heading | 15 / 600 | 1.35 | ink | Section header, card title, side panel title |
-| label | 14 / 500 | 1.35 | ink | Row title, button text, nav item |
-| desc | 13 / 400 | 1.35 | ink-secondary | Row description, page subtitle |
-| caption | 12 / 500, tabular | 1.35 | ink-tertiary | Meta, counts, badge text |
-| overline | 11 / 600, uppercase, +0.05em | – | ink-tertiary | Nav group labels, "SEND TO" |
+| title | 24 / 600, −0.02em | 1.2 | foreground | Page title ("Send", "Paired devices") |
+| heading | 15 / 600 | 1.35 | foreground | Section header, card title, side panel title |
+| label | 14 / 500 | 1.35 | foreground | Row title, button text, nav item |
+| desc | 13 / 400 | 1.35 | foreground-secondary | Row description, page subtitle |
+| caption | 12 / 500, tabular | 1.35 | foreground-tertiary | Meta, counts, badge text |
+| overline | 11 / 600, uppercase, +0.05em | – | foreground-tertiary | Nav group labels, "SEND TO" |
 
 ### Spacing, radius, elevation
 
@@ -91,7 +91,7 @@ Weight is never below 400 under 18px. Numbers that change (sizes, %, speeds, tim
 **Gravity UI only** (`@gravity-ui/icons`), drawn in `currentColor`. Sizes: 12 (`xs`, in badges),
 16 (`sm`, in buttons), 18 (`md`, nav / rows / tiles, the default), 22 (`lg`). Outline glyphs
 everywhere; the filled `CircleCheckFill` / `CircleExclamationFill` / `CircleXmarkFill` appear
-only inside status badges. Active navigation is shown by the container (raised pill + ink), not by
+only inside status badges. Active navigation is shown by the container (raised pill + foreground), not by
 a filled glyph. Computers = `Display`, phones and tablets = `Smartphone`. No Phosphor icons in
 redesigned screens. No emoji or Unicode symbols as icons.
 
@@ -133,28 +133,28 @@ Each canvas component maps to one React component. The exact CSS lives in
 
 | Component | Code | Spec |
 |---|---|---|
-| **Button** | `components/ui/button.tsx` | 36px, radius sm, 14/500, padding 0 14, gap 8. Tones: primary (ink fill, on-ink text, hover opacity .88), secondary (surface fill, ink), ghost (transparent, ink-secondary, hover surface), danger (danger-soft fill, danger text). Size sm: 30px, 13px text, radius xs. Icon slot 16px. One primary per view. The send button label is always just "Send". |
-| **IconButton** | `components/ds/icon-button.tsx` | 32px square, radius sm. Ghost (ink-tertiary, hover surface + ink) for row actions; secondary (surface) for toolbars. |
-| **SplitButton** | `components/ds/split-button.tsx` | Ink primary joined to a caret that opens a small menu (each option: label + one-line desc). Mobile Receive only: Accept + [Accept once, Trust & accept]. |
-| **Badge** | `components/ds/badge.tsx` | 22px pill, 12/500 tabular, padding 0 8, gap 5. Tones neutral (surface / ink-secondary), success, info, warning, danger (soft fill + strong text). Optional leading 6px dot or 12px icon. In-progress badges lead with a spinner, done badges with `CircleCheckFill`, Failed with `CircleExclamationFill`. |
-| **Tile** | `components/ds/tile.tsx` | 36px (lg 48px) square, radius md (lg 14), surface fill, ink icon 18px. Status tone tints fill + icon. Optional presence dot 10px bottom-right with a 2px ground ring: online = presence, offline = line-strong. |
-| **FileType** | `components/reui/file-type.tsx` | reUI File Type look: 28×34 page with folded corner, extension on an ink tag. No per-type colours. Folders use Tile + `Folder`. |
+| **Button** | `components/ui/button.tsx` | 36px, radius sm, 14/500, padding 0 14, gap 8. Tones: primary (foreground fill, primary-foreground text, hover opacity .88), secondary (surface fill, foreground), ghost (transparent, foreground-secondary, hover surface), danger (danger-soft fill, danger text). Size sm: 30px, 13px text, radius xs. Icon slot 16px. One primary per view. The send button label is always just "Send". |
+| **IconButton** | `components/ds/icon-button.tsx` | 32px square, radius sm. Ghost (foreground-tertiary, hover surface + foreground) for row actions; secondary (surface) for toolbars. |
+| **SplitButton** | `components/ds/split-button.tsx` | Foreground primary joined to a caret that opens a small menu (each option: label + one-line desc). Mobile Receive only: Accept + [Accept once, Trust & accept]. |
+| **Badge** | `components/ds/badge.tsx` | 22px pill, 12/500 tabular, padding 0 8, gap 5. Tones neutral (surface / foreground-secondary), success, info, warning, danger (soft fill + strong text). Optional leading 6px dot or 12px icon. In-progress badges lead with a spinner, done badges with `CircleCheckFill`, Failed with `CircleExclamationFill`. |
+| **Tile** | `components/ds/tile.tsx` | 36px (lg 48px) square, radius md (lg 14), surface fill, foreground icon 18px. Status tone tints fill + icon. Optional presence dot 10px bottom-right with a 2px ground ring: online = presence, offline = line-strong. |
+| **FileType** | `components/reui/file-type.tsx` | reUI File Type look: 28×34 page with folded corner, extension on a foreground tag. No per-type colours. Folders use Tile + `Folder`. |
 | **ListRow** | `components/ds/list-row.tsx` | The one row pattern. min-height 56, padding 8 12, gap 12, radius md. Lead (Tile / FileType) · title (label) over desc (desc, truncates) · optional `below` (Progress, 6px top) · trailing (badge, actions). `trail="status"` reserves 88px so badges line up. States: selected (surface fill, title 600, lead tile turns raised), dim (lead + text at 50%, offline). Hover = surface. |
 | **Progress** | `components/ds/progress.tsx` | 4px track, surface background, radius full. Tones info (running), success (done), danger (failed), warning (paused), neutral (queued). |
 | **SectionHeader** | `components/ds/section-header.tsx` | min-height 32. Heading (15/600) + inline caption (count, "Today") + trailing ghost actions ("All history", "Clear"). |
-| **StagedChip** | `components/sender/staged-chip.tsx` | 30px, radius sm, surface, 13/500, max-width 220 truncating. Lead icon (ink-secondary), remove `Xmark` (ink-tertiary). Message chip reads "Message: <first words>". |
-| **TargetChip** | `components/sender/target-chip.tsx` | Mobile recipient picker inside the To-send card: device icon, name, presence dot; selected = ink outline + check. Scrolls horizontally with a fade on the right edge. |
+| **StagedChip** | `components/sender/staged-chip.tsx` | 30px, radius sm, surface, 13/500, max-width 220 truncating. Lead icon (foreground-secondary), remove `Xmark` (foreground-tertiary). Message chip reads "Message: <first words>". |
+| **TargetChip** | `components/sender/target-chip.tsx` | Mobile recipient picker inside the To-send card: device icon, name, presence dot; selected = foreground outline + check. Scrolls horizontally with a fade on the right edge. |
 | **IncomingCard** | `components/receiver/IncomingCard.tsx` | Request or message on Receive: radius xl card, 1px info border while waiting (`tone=info`), line border once handled. Head: Tile with presence · title (device) + desc ("wants to send 3 files · 48 MB") · badge (Not trusted = warning, New = info dot). Body: file chips or MessageBody. Footer right-aligned actions: Decline (danger), Trust & accept (secondary, shield icon), Accept (primary, check). |
 | **MessageBody** | `components/receiver/message-body.tsx` | Received text on a surface block, radius lg, padding 12 14, keeps line breaks, links underlined in info. Clamp to 3 lines in a feed. |
-| **Input** / **TextField** | `components/ui/input.tsx` | 40px, radius md, 1px line border, leading icon ink-tertiary, trailing inline action (e.g. secondary sm "Receive"). Focus = ink edge + soft ring; error = danger edge. Mono for codes. |
+| **Input** / **TextField** | `components/ui/input.tsx` | 40px, radius md, 1px line border, leading icon foreground-tertiary, trailing inline action (e.g. secondary sm "Receive"). Focus = foreground edge + soft ring; error = danger edge. Mono for codes. |
 | **Segmented** | `components/ds/segmented.tsx` | 2–3 options on a surface track, the selected one a raised pill. Visibility (Everyone / Paired / Off), theme. |
 | **Switch** | `components/ui/switch.tsx` | On = success fill. |
 | **Select** / **MenuItem** / **Popover** | `components/ui/select.tsx`, `menu.tsx`, `popover.tsx` | Raised surface, line border, soft shadow. MenuItem: icon · label · hint · check when selected; danger tone for destructive. |
 | **SettingsGroup** | `components/settings/settings-group.tsx` | Heading (15/600) + one-line desc + optional actions on the right, above a radius-lg bordered card of ListRows split by full-width dividers. |
-| **NavItem** | `components/layouts/section-nav.tsx` | 36px, radius md, 18px icon + label 14/500 ink-secondary. Active = raised pill + ink + ring shadow. Optional info count. |
-| **Rail** / **RailItem** | `components/layouts/app-rail.tsx` | 60px column on sidebar fill, right border. Top: 30px ink app mark (radius sm, `ThunderboltFill` on-ink). Nav: 40px icon-only items, radius md, ink-secondary; active = raised square + ink + ring shadow; hover = surface. Count bubble 16px info, 10/600, top-right, 2px sidebar ring. Foot: Settings item, then this device's tile with presence dot. Label is the tooltip and aria-label. |
+| **NavItem** | `components/layouts/section-nav.tsx` | 36px, radius md, 18px icon + label 14/500 foreground-secondary. Active = raised pill + foreground + ring shadow. Optional info count. |
+| **Rail** / **RailItem** | `components/layouts/app-rail.tsx` | 60px column on sidebar fill, right border. Top: 30px foreground app mark (radius sm, `ThunderboltFill` primary-foreground). Nav: 40px icon-only items, radius md, foreground-secondary; active = raised square + foreground + ring shadow; hover = surface. Count bubble 16px info, 10/600, top-right, 2px sidebar ring. Foot: Settings item, then this device's tile with presence dot. Label is the tooltip and aria-label. |
 | **SectionNav** | `components/layouts/section-nav.tsx` | 240px second column (Settings): title (heading), search Input, grouped NavItems under overline labels with dividers between groups, footer caption ("DashBeam 0.7.3 · Up to date"). |
-| **TabBar** | `components/layouts/mobile-tab-bar.tsx` | Mobile bottom nav replacing the rail: Send, Receive, History, Settings, icon over 12px label. Active = ink icon on a raised pill + ink label; others ink-tertiary. Receive count bubble. Sidebar fill, top line, safe-area padding. |
+| **TabBar** | `components/layouts/mobile-tab-bar.tsx` | Mobile bottom nav replacing the rail: Send, Receive, History, Settings, icon over 12px label. Active = foreground icon on a raised pill + foreground label; others foreground-tertiary. Receive count bubble. Sidebar fill, top line, safe-area padding. |
 | **ThisDevice** | in the rail foot | Device tile + presence; tooltip shows name and "Online", "Connecting…" or "Offline" (+ "LAN only"). |
 | **Rate** | `components/ds/rate.tsx` | Arrow icon in semantic colour (down = info, up = success) + tabular value + unit. |
 | **Dialog** | `components/ui/dialog.tsx` | Center: 480px raised card on scrim. Sheet (mobile): full-width bottom sheet with a grab handle. Title + one-line desc + close; foot has a caption and actions (one primary). |
@@ -248,7 +248,7 @@ Frames: `CEAKNy1AHG` light, `lfjdLy8yaU` dark.
 
 ## 8. Do / don't
 
-- Do use tokens through Tailwind classes (`bg-ground`, `text-ink-secondary`, `border-line`,
+- Do use tokens through Tailwind classes (`bg-ground`, `text-foreground-secondary`, `border-line`,
   `text-label`). Don't write hex values or arbitrary colours in components.
 - Do pair every status colour with a word. Don't use colour alone or for decoration.
 - Do show loading with a shimmer and progress with Progress. Don't add tinted alert banners.

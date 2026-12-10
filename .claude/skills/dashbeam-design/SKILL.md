@@ -11,12 +11,12 @@ UI; this skill is the checklist.
 ## Must
 
 - **Tokens through Tailwind, never hex.** Colours: `bg-ground`, `bg-sidebar`, `bg-surface`,
-  `bg-raised`, `text-ink`, `text-ink-secondary`, `text-ink-tertiary`, `text-on-ink`,
+  `bg-raised`, `text-foreground`, `text-foreground-secondary`, `text-foreground-tertiary`, `text-primary-foreground`,
   `border-line`, `border-line-strong`, and status `text-success|info|warning|danger` with
   `bg-*-soft`. Presence dot: `bg-presence`. Dark mode comes from the `.dark` class: never add
   `dark:` colour overrides for design tokens.
 - **Type by role**: `text-title` (24/600), `text-heading` (15/600), `text-label` (14/500),
-  `text-desc` (13/400, ink-secondary), `text-caption` (12/500, ink-tertiary, `tabular-nums`),
+  `text-desc` (13/400, foreground-secondary), `text-caption` (12/500, foreground-tertiary, `tabular-nums`),
   `text-overline` (11/600 uppercase). One role per element; no ad-hoc sizes.
 - **Radius**: buttons/chips/inputs `rounded-sm` (8), rows/tiles `rounded-md` (10), inner cards
   `rounded-lg` (14), main cards `rounded-xl` (18). Spacing on the 4px grid.
@@ -31,7 +31,7 @@ UI; this skill is the checklist.
 - **Status**: colour only for state and always with a word. Badges: spinner for in progress,
   `CircleCheckFill` for done, `CircleExclamationFill` for failed. Loading/checking = shimmer.
   Speeds = up/down arrow icon in semantic colour (down info, up success).
-- **One primary (ink) button per view**; destructive actions use the danger tone. The send button
+- **One primary (foreground) button per view**; destructive actions use the danger tone. The send button
   is always labelled "Send".
 - **Copy**: one short line per element, sentence case, meta joined with " · ", all strings via
   i18n keys in `frontend/src/locales/en/`.
@@ -44,8 +44,8 @@ UI; this skill is the checklist.
   line: small icon + one sentence in the status colour.
 - Cutting a designed element because the backend lacks it. Build the UI, wire what exists, and
   say what is not wired yet.
-- Filled glyphs for active nav (active = raised pill + ink).
-- Per-file-type colours (FileType tags are ink).
+- Filled glyphs for active nav (active = raised pill + foreground).
+- Per-file-type colours (FileType tags are foreground).
 
 ## Review checklist
 
