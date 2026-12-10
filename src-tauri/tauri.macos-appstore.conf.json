@@ -1,0 +1,16 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"identifier": "net.dashbeam.app",
+	"bundle": {
+		"createUpdaterArtifacts": false,
+		"macOS": {
+			"signingIdentity": "Apple Distribution: Tony Antony (9H7RVQAP36)",
+			"hardenedRuntime": false,
+			"entitlements": "./macos/AppStore.entitlements",
+			"infoPlist": "./macos/AppStore-Info.plist",
+			"files": {
+				"embedded.provisionprofile": "./macos/embedded.provisionprofile"
+			}
+		}
+	}
+}

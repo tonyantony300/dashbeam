@@ -14,11 +14,17 @@ pub fn is_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some()
 }
 
+/// True for the Mac App Store build: macOS sets this for every App Sandbox
+/// process. The sandbox cannot write the LaunchAgent the plugin uses.
+pub fn is_mac_app_sandbox() -> bool {
+    cfg!(target_os = "macos") && std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some()
+}
+
 /// `Ok(None)` = the platform cannot be asked. Under Flatpak the plugin inspects
 /// a sandboxed path the host never reads, and the portal has no read-only query
 /// — asking would pop a consent dialog on every Settings visit.
 pub fn is_enabled(app: &AppHandle) -> Result<Option<bool>, String> {
-    if is_flatpak() {
+    if is_flatpak() || is_mac_app_sandbox() {
         return Ok(None);
     }
     app.autolaunch()
@@ -36,6 +42,9 @@ pub async fn set(app: &AppHandle, enabled: bool) -> Result<bool, String> {
     }
     if is_flatpak() {
         return Err("Autostart is unavailable in this Flatpak build".to_string());
+    }
+    if is_mac_app_sandbox() {
+        return Err("Autostart is unavailable in the Mac App Store build".to_string());
     }
     let manager = app.autolaunch();
     let result = if enabled {

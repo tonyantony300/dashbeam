@@ -37,6 +37,9 @@ export default defineConfig(({ mode }) => {
 			'import.meta.env.VITE_IS_FLATPAK': JSON.stringify(
 				process.env.VITE_IS_FLATPAK ?? ''
 			),
+			'import.meta.env.VITE_IS_MAC_APP_STORE': JSON.stringify(
+				process.env.VITE_IS_MAC_APP_STORE ?? ''
+			),
 			'import.meta.env.VITE_ANDROID_UPDATE_CHECK': JSON.stringify(
 				process.env.VITE_ANDROID_UPDATE_CHECK ?? ''
 			),
