@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 
-import { AppFooter } from '../AppFooter'
+import { AppRail } from './app-rail'
+import { MobileTabBar } from './mobile-tab-bar'
 import { TitleBar } from '../TitleBar'
 import { useTranslation } from '@/i18n'
 import { AppUpdater } from '../common/AppUpdater'
@@ -25,6 +26,7 @@ import {
 	IS_UPDATER_AVAILABLE,
 	IS_WEB,
 } from '@/lib/platform'
+import { cn } from '@/lib/utils'
 
 export function RootLayout() {
 	const { t } = useTranslation('common')
@@ -56,8 +58,14 @@ export function RootLayout() {
 				{IS_MACOS && (
 					<div className="absolute w-full h-10 z-10" data-tauri-drag-region />
 				)}
-				<Outlet />
-				<AppFooter />
+				{/* Rail on wide windows, bottom tab bar under 640px (DESIGN.md §5). */}
+				<div className="flex min-h-0 flex-1">
+					<AppRail className={cn('hidden sm:flex', IS_MACOS && 'pt-11')} />
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+						<Outlet />
+					</div>
+				</div>
+				<MobileTabBar className="sm:hidden" />
 			</main>
 		</ReceiverProvider>
 	)

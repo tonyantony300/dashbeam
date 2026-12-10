@@ -17,10 +17,66 @@
 }
 
 @theme inline {
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
+	--font-sans:
+		"Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+		sans-serif;
+	--font-mono: "Geist Mono Variable", ui-monospace, monospace;
+	--color-ground: var(--ds-ground);
+	--color-surface: var(--ds-surface);
+	--color-raised: var(--ds-raised);
+	--color-ink: var(--ds-ink);
+	--color-ink-secondary: var(--ds-ink-secondary);
+	--color-ink-tertiary: var(--ds-ink-tertiary);
+	--color-on-ink: var(--ds-on-ink);
+	--color-line: var(--ds-line);
+	--color-line-strong: var(--ds-line-strong);
+	--color-success-soft: var(--ds-success-soft);
+	--color-info-soft: var(--ds-info-soft);
+	--color-warning-soft: var(--ds-warning-soft);
+	--color-danger: var(--ds-danger);
+	--color-danger-soft: var(--ds-danger-soft);
+	--color-presence: var(--ds-presence);
+	--color-scrim: var(--ds-scrim);
+	--shadow-card: var(--ds-shadow-card);
+	--shadow-pill: var(--ds-shadow-pill);
+	--shadow-pop: var(--ds-shadow-pop);
+	--text-title: 24px;
+	--text-title--line-height: 1.2;
+	--text-title--letter-spacing: -0.02em;
+	--text-title--font-weight: 600;
+	--text-heading: 15px;
+	--text-heading--line-height: 1.35;
+	--text-heading--font-weight: 600;
+	--text-label: 14px;
+	--text-label--line-height: 1.35;
+	--text-label--font-weight: 500;
+	--text-desc: 13px;
+	--text-desc--line-height: 1.35;
+	--text-desc--font-weight: 400;
+	--text-caption: 12px;
+	--text-caption--line-height: 1.35;
+	--text-caption--font-weight: 500;
+	--text-overline: 11px;
+	--text-overline--line-height: 1.2;
+	--text-overline--letter-spacing: 0.05em;
+	--text-overline--font-weight: 600;
+	--animate-shimmer: ds-shimmer 1.6s linear infinite;
+	@keyframes ds-shimmer {
+		from {
+			background-position: 150% 0;
+		}
+		to {
+			background-position: -50% 0;
+		}
+	}
+}
+
+@theme inline {
+	--radius-xs: 6px;
+	--radius-sm: 8px;
+	--radius-md: 10px;
+	--radius-lg: 14px;
+	--radius-xl: 18px;
 
 	--text-xs: calc(var(--font-size-base) * 0.75);
 	--text-sm: calc(var(--font-size-base) * 0.875);
@@ -223,9 +279,8 @@
 		margin: 0;
 		padding: 0;
 		font-family:
-			-apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
-			"Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-			sans-serif;
+			"Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
+			system-ui, sans-serif;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
 		background: var(--background);
@@ -517,6 +572,104 @@ textarea {
 	--success-foreground: var(--color-emerald-400);
 	--warning: var(--color-amber-500);
 	--warning-foreground: var(--color-amber-400);
+}
+
+/*
+  DashBeam design tokens (DESIGN.md §2, Doop canvas Y7rvzKe9dC).
+  Raw values live in --ds-*; Tailwind exposes them as bg-ground, text-ink,
+  border-line, text-label… (see @theme below). The shadcn/coss variables are
+  mapped onto them so existing ui/ primitives follow the same palette.
+  ---break---
+*/
+
+:root {
+	--ds-ground: #ffffff;
+	--ds-sidebar: #f7f7f6;
+	--ds-surface: #f2f2f1;
+	--ds-raised: #ffffff;
+	--ds-ink: #161616;
+	--ds-ink-secondary: #555555;
+	--ds-ink-tertiary: #737373;
+	--ds-on-ink: #ffffff;
+	--ds-line: #e9e9e7;
+	--ds-line-strong: #d6d6d3;
+	--ds-success: #15803d;
+	--ds-success-soft: #eaf7ee;
+	--ds-info: #1d5fd6;
+	--ds-info-soft: #ebf2ff;
+	--ds-warning: #b45309;
+	--ds-warning-soft: #fdf4e3;
+	--ds-danger: #d92d20;
+	--ds-danger-soft: #fdeceb;
+	--ds-presence: #22a55b;
+	--ds-scrim: rgba(0, 0, 0, 0.32);
+	--ds-qr-ground: #ffffff;
+	--ds-qr-ink: #161616;
+	--ds-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+	--ds-shadow-pill: 0 0 0 1px var(--ds-line), 0 1px 2px rgba(0, 0, 0, 0.05);
+	--ds-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--ds-line);
+}
+
+.dark {
+	--ds-ground: #141414;
+	--ds-sidebar: #1a1a1a;
+	--ds-surface: #242424;
+	--ds-raised: #1e1e1e;
+	--ds-ink: #f2f2f2;
+	--ds-ink-secondary: #a3a3a3;
+	--ds-ink-tertiary: #8a8a8a;
+	--ds-on-ink: #141414;
+	--ds-line: #2a2a2a;
+	--ds-line-strong: #3a3a3a;
+	--ds-success: #4ade80;
+	--ds-success-soft: #13301d;
+	--ds-info: #7aa7ff;
+	--ds-info-soft: #15233f;
+	--ds-warning: #fbbf24;
+	--ds-warning-soft: #33260d;
+	--ds-danger: #f87171;
+	--ds-danger-soft: #3a1715;
+	--ds-presence: #4ade80;
+	--ds-scrim: rgba(0, 0, 0, 0.56);
+	--ds-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
+	--ds-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--ds-line);
+}
+
+:root,
+.dark {
+	--background: var(--ds-ground);
+	--foreground: var(--ds-ink);
+	--card: var(--ds-raised);
+	--card-foreground: var(--ds-ink);
+	--popover: var(--ds-raised);
+	--popover-foreground: var(--ds-ink);
+	--primary: var(--ds-ink);
+	--primary-foreground: var(--ds-on-ink);
+	--secondary: var(--ds-surface);
+	--secondary-foreground: var(--ds-ink);
+	--muted: var(--ds-surface);
+	--muted-foreground: var(--ds-ink-secondary);
+	--accent: var(--ds-surface);
+	--accent-foreground: var(--ds-ink);
+	--destructive: var(--ds-danger);
+	--destructive-foreground: var(--ds-danger);
+	--border: var(--ds-line);
+	--input: var(--ds-line-strong);
+	--ring: var(--ds-ink-tertiary);
+	--sidebar: var(--ds-sidebar);
+	--sidebar-foreground: var(--ds-ink);
+	--sidebar-primary: var(--ds-ink);
+	--sidebar-primary-foreground: var(--ds-on-ink);
+	--sidebar-accent: var(--ds-surface);
+	--sidebar-accent-foreground: var(--ds-ink);
+	--sidebar-border: var(--ds-line);
+	--sidebar-ring: var(--ds-ink-tertiary);
+	--info: var(--ds-info);
+	--info-foreground: var(--ds-info);
+	--success: var(--ds-success);
+	--success-foreground: var(--ds-success);
+	--warning: var(--ds-warning);
+	--warning-foreground: var(--ds-warning);
 }
 
 /*
@@ -1167,4 +1320,22 @@ textarea {
 	body {
 		@apply bg-background text-foreground;
 	}
+}
+
+/* Shimmer text for checking / loading states (DESIGN.md §1.4). */
+@utility shimmer-text {
+	background:
+		linear-gradient(
+			90deg,
+			var(--ds-ink-tertiary) 0%,
+			var(--ds-ink-tertiary) 40%,
+			var(--ds-ink) 50%,
+			var(--ds-ink-tertiary) 60%,
+			var(--ds-ink-tertiary) 100%
+		)
+		0 0 / 250% 100%;
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	animation: var(--animate-shimmer);
 }
