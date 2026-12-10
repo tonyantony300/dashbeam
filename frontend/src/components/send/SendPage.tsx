@@ -235,7 +235,7 @@ export function SendPage({
 			<span className="text-overline text-foreground-tertiary uppercase">
 				{t('common:sendPage.sendTo')}
 			</span>
-			<div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+			<div className="-mx-4 -mt-0.5 flex gap-2 overflow-x-auto px-4 pt-0.5 pb-1 [scrollbar-width:none]">
 				{/* No device picked = the share link, so it reads as a choice too. */}
 				<TargetChip
 					icon={QrCode}
