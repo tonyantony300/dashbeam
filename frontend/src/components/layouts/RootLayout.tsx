@@ -61,7 +61,13 @@ export function RootLayout() {
 				{/* Rail on wide windows, bottom tab bar under 640px (DESIGN.md §5). */}
 				<div className="flex min-h-0 flex-1">
 					<AppRail className={cn('hidden sm:flex', IS_MACOS && 'pt-11')} />
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+					{/* On narrow macOS windows the drag strip sits over the page header, so push the page below it. */}
+					<div
+						className={cn(
+							'flex min-h-0 min-w-0 flex-1 flex-col',
+							IS_MACOS && 'max-sm:pt-10'
+						)}
+					>
 						<Outlet />
 					</div>
 				</div>
