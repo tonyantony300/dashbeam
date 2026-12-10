@@ -160,3 +160,6 @@ result-*
 
 # flatpak-builder-lint scratch dir (created when linting the manifest locally)
 .flatpak-builder/
+
+# Mac App Store profile, written by CI (macos-app-store.yml)
+src-tauri/macos/embedded.provisionprofile
