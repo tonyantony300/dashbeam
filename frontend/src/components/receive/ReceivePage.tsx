@@ -196,10 +196,10 @@ export function ReceivePage({ visible }: { visible: boolean }) {
 					<Icon icon={ArrowDownToLine} size="lg" />
 				</Tile>
 				<div className="flex flex-col gap-1">
-					<span className="text-label text-ink">
+					<span className="text-label text-foreground">
 						{t('common:receivePage.emptyTitle')}
 					</span>
-					<span className="text-desc text-ink-secondary">
+					<span className="text-desc text-foreground-secondary">
 						{visibility.value === 'off'
 							? t('common:receivePage.emptyHidden')
 							: t('common:receivePage.emptyDesc')}
@@ -246,7 +246,7 @@ export function ReceivePage({ visible }: { visible: boolean }) {
 			</main>
 
 			<aside className="hidden w-[320px] shrink-0 flex-col gap-5 overflow-y-auto border-line border-s bg-sidebar px-5 py-6 lg:flex">
-				<h2 className="text-heading text-ink">
+				<h2 className="text-heading text-foreground">
 					{t('common:receivePage.thisDevice')}
 				</h2>
 				{IS_NEARBY_CAPABLE ? (
@@ -273,10 +273,10 @@ export function ReceivePage({ visible }: { visible: boolean }) {
 							<Icon icon={Folder} />
 						</Tile>
 						<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<span className="truncate text-label text-ink">
+							<span className="truncate text-label text-foreground">
 								{folderName(savePath) || t('common:receivePage.downloads')}
 							</span>
-							<span className="truncate text-desc text-ink-secondary">
+							<span className="truncate text-desc text-foreground-secondary">
 								{(savePath && formatReceiveSavePath(savePath)) ||
 									t('common:receiver.noFolderSelected')}
 							</span>
@@ -390,10 +390,18 @@ function VisibilityMenu({
 	)
 }
 
-function PanelField({ label, children }: { label: string; children: ReactNode }) {
+function PanelField({
+	label,
+	children,
+}: {
+	label: string
+	children: ReactNode
+}) {
 	return (
 		<div className="flex flex-col gap-2">
-			<span className="text-desc font-medium text-ink-secondary">{label}</span>
+			<span className="text-desc font-medium text-foreground-secondary">
+				{label}
+			</span>
 			{children}
 		</div>
 	)
@@ -413,20 +421,20 @@ function LinkField({
 	const { t } = useTranslation()
 	return (
 		<form
-			className="flex h-10 items-center gap-2 rounded-md border border-line bg-raised ps-3 pe-1 focus-within:border-ink focus-within:ring-2 focus-within:ring-ink-tertiary/20"
+			className="flex h-10 items-center gap-2 rounded-md border border-line bg-raised ps-3 pe-1 focus-within:border-foreground focus-within:ring-2 focus-within:ring-foreground-tertiary/20"
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (value.trim()) onReceive()
 			}}
 		>
-			<Icon icon={LinkIcon} size="sm" className="text-ink-tertiary" />
+			<Icon icon={LinkIcon} size="sm" className="text-foreground-tertiary" />
 			<input
 				value={value}
 				disabled={disabled}
 				onChange={(event) => onChange(event.target.value)}
 				placeholder={t('common:receivePage.pastePlaceholder')}
 				aria-label={t('common:receivePage.pastePlaceholder')}
-				className="min-w-0 flex-1 bg-transparent text-label font-normal text-ink outline-none placeholder:text-ink-tertiary"
+				className="min-w-0 flex-1 bg-transparent text-label font-normal text-foreground outline-none placeholder:text-foreground-tertiary"
 				spellCheck={false}
 				autoCapitalize="off"
 				autoCorrect="off"
@@ -489,13 +497,17 @@ function IncomingCard({
 			<div className="flex items-start gap-3">
 				{lead}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="truncate text-label text-ink">{title}</span>
-					<span className="truncate text-desc text-ink-secondary">{desc}</span>
+					<span className="truncate text-label text-foreground">{title}</span>
+					<span className="truncate text-desc text-foreground-secondary">
+						{desc}
+					</span>
 				</div>
 				{badge}
 			</div>
 			{body}
-			<div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+			<div className="flex flex-wrap items-center justify-end gap-2">
+				{actions}
+			</div>
 		</article>
 	)
 }
@@ -603,7 +615,7 @@ function AcceptSplitButton({
 						<Button
 							size="sm"
 							aria-label={t('common:receivePage.moreAcceptOptions')}
-							className="rounded-s-none border-s border-s-on-ink/20 px-2"
+							className="rounded-s-none border-s border-s-primary-foreground/20 px-2"
 						/>
 					}
 				>
@@ -613,10 +625,10 @@ function AcceptSplitButton({
 					<MenuItem onClick={onAccept}>
 						<Icon icon={Check} size="sm" />
 						<span className="flex flex-col">
-							<span className="text-label text-ink">
+							<span className="text-label text-foreground">
 								{t('common:receivePage.acceptOnce')}
 							</span>
-							<span className="text-caption text-ink-tertiary">
+							<span className="text-caption text-foreground-tertiary">
 								{t('common:receivePage.acceptOnceDesc')}
 							</span>
 						</span>
@@ -624,10 +636,10 @@ function AcceptSplitButton({
 					<MenuItem onClick={onTrustAndAccept}>
 						<Icon icon={ShieldCheck} size="sm" />
 						<span className="flex flex-col">
-							<span className="text-label text-ink">
+							<span className="text-label text-foreground">
 								{t('common:receivePage.trustAndAccept')}
 							</span>
-							<span className="text-caption text-ink-tertiary">
+							<span className="text-caption text-foreground-tertiary">
 								{t('common:receivePage.trustAndAcceptDesc')}
 							</span>
 						</span>
@@ -669,7 +681,9 @@ function MessageCard({
 		<IncomingCard
 			tone="info"
 			lead={
-				<Tile presence={device ? (device.online ? 'online' : 'offline') : 'none'}>
+				<Tile
+					presence={device ? (device.online ? 'online' : 'offline') : 'none'}
+				>
 					<Icon icon={deviceGlyph(device?.device_type)} />
 				</Tile>
 			}
@@ -700,7 +714,9 @@ function MessageCard({
 						onClick={() => void copy()}
 						icon={<Icon icon={copied ? Check : Copy} size="sm" />}
 					>
-						{copied ? t('common:receiver.message.copied') : t('common:receivePage.copy')}
+						{copied
+							? t('common:receiver.message.copied')
+							: t('common:receivePage.copy')}
 					</Button>
 				</>
 			}
@@ -715,7 +731,7 @@ function MessageText({ text, clamp }: { text: string; clamp?: boolean }) {
 		<div
 			dir="auto"
 			className={cn(
-				'wrap-anywhere select-text whitespace-pre-wrap rounded-lg bg-surface px-3.5 py-3 text-label font-normal text-ink leading-normal',
+				'wrap-anywhere select-text whitespace-pre-wrap rounded-lg bg-surface px-3.5 py-3 text-label font-normal text-foreground leading-normal',
 				clamp ? 'line-clamp-3' : 'max-h-60 overflow-y-auto'
 			)}
 		>
@@ -755,7 +771,8 @@ function ReceivedRow({
 			: summary.kind === 'named'
 				? summary.name
 				: t('common:sendPage.itemCount', {
-						count: summary.kind === 'counted' ? summary.count : record.itemCount,
+						count:
+							summary.kind === 'counted' ? summary.count : record.itemCount,
 					})
 	const peer = resolvePeerLabel(record, devices)
 	const done = record.status === 'completed'
@@ -776,9 +793,15 @@ function ReceivedRow({
 			const path = await transferOpenTarget(record.id)
 			if (path) await revealItemInDir(path)
 			else
-				toastManager.add({ title: t('common:history.row.openFailed'), type: 'error' })
+				toastManager.add({
+					title: t('common:history.row.openFailed'),
+					type: 'error',
+				})
 		} catch {
-			toastManager.add({ title: t('common:history.row.openFailed'), type: 'error' })
+			toastManager.add({
+				title: t('common:history.row.openFailed'),
+				type: 'error',
+			})
 		}
 	}
 	return (
@@ -812,7 +835,10 @@ function ReceivedRow({
 						<Badge>{t('common:sendPage.stopped')}</Badge>
 					)}
 					{done && summary.kind !== 'message' ? (
-						<IconButton label={t('common:receivePage.showInFolder')} onClick={() => void open()}>
+						<IconButton
+							label={t('common:receivePage.showInFolder')}
+							onClick={() => void open()}
+						>
 							<Icon icon={FolderOpen} size="sm" />
 						</IconButton>
 					) : null}
@@ -836,10 +862,10 @@ function TrustedCard({ devices }: { devices: PairedDevice[] }) {
 				<Icon icon={ShieldCheck} />
 			</Tile>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="truncate text-label text-ink">
+				<span className="truncate text-label text-foreground">
 					{t('common:receivePage.autoAcceptTrusted')}
 				</span>
-				<span className="truncate text-desc text-ink-secondary">
+				<span className="truncate text-desc text-foreground-secondary">
 					{trusted.length
 						? trusted.map((d) => d.display_name).join(', ')
 						: t('common:receivePage.noTrusted')}
@@ -847,7 +873,7 @@ function TrustedCard({ devices }: { devices: PairedDevice[] }) {
 			</div>
 			<Link
 				to="/settings/devices"
-				className="shrink-0 rounded-xs px-2 py-1 text-desc font-medium text-ink-secondary hover:bg-surface hover:text-ink"
+				className="shrink-0 rounded-xs px-2 py-1 text-desc font-medium text-foreground-secondary hover:bg-surface hover:text-foreground"
 			>
 				{t('common:receivePage.manage')}
 			</Link>

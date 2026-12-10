@@ -196,38 +196,38 @@ export async function saveMessageText(
 	text: string,
 	t: (key: string) => string
 ): Promise<void> {
-		const fileName = textItemFileName(text)
-		try {
-			if (IS_WEB) {
-				const url = URL.createObjectURL(
-					new Blob([text], { type: 'text/plain;charset=utf-8' })
-				)
-				const link = document.createElement('a')
-				link.href = url
-				link.download = fileName
-				link.click()
-				URL.revokeObjectURL(url)
-				return
-			}
-			// iOS has no save-as picker; Documents is what the Files app shows.
-			const destPath = IS_IOS
-				? await joinPath(await downloadDir(), fileName)
-				: await saveDialog({
-						defaultPath: fileName,
-						filters: [{ name: 'Text', extensions: ['txt'] }],
-					})
-			if (!destPath) return
-			await invoke('save_text_file', { destPath, contents: text })
-			toastManager.add({
-				title: t('common:receiver.message.saved'),
-				type: 'success',
-			})
-		} catch (error) {
-			console.error('Failed to save message:', error)
-			toastManager.add({
-				title: t('common:receiver.message.saveFailed'),
-				description: String(error),
-				type: 'error',
-			})
+	const fileName = textItemFileName(text)
+	try {
+		if (IS_WEB) {
+			const url = URL.createObjectURL(
+				new Blob([text], { type: 'text/plain;charset=utf-8' })
+			)
+			const link = document.createElement('a')
+			link.href = url
+			link.download = fileName
+			link.click()
+			URL.revokeObjectURL(url)
+			return
 		}
+		// iOS has no save-as picker; Documents is what the Files app shows.
+		const destPath = IS_IOS
+			? await joinPath(await downloadDir(), fileName)
+			: await saveDialog({
+					defaultPath: fileName,
+					filters: [{ name: 'Text', extensions: ['txt'] }],
+				})
+		if (!destPath) return
+		await invoke('save_text_file', { destPath, contents: text })
+		toastManager.add({
+			title: t('common:receiver.message.saved'),
+			type: 'success',
+		})
+	} catch (error) {
+		console.error('Failed to save message:', error)
+		toastManager.add({
+			title: t('common:receiver.message.saveFailed'),
+			description: String(error),
+			type: 'error',
+		})
 	}
+}
