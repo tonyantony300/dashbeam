@@ -20,7 +20,7 @@ export function Segmented<T extends string>({
 		<fieldset
 			aria-label={label}
 			className={cn(
-				'm-0 inline-flex h-9 min-w-0 items-center border-0 gap-0.5 rounded-sm bg-surface p-0.5',
+				'm-0 inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-surface p-[3px]',
 				width === 'full' && 'flex w-full'
 			)}
 		>
@@ -34,7 +34,7 @@ export function Segmented<T extends string>({
 						disabled={disabled}
 						onClick={() => onChange(option.value)}
 						className={cn(
-							'h-full flex-1 cursor-pointer rounded-xs px-3 text-desc font-medium transition-colors duration-150 disabled:cursor-default disabled:opacity-50',
+							'inline-flex h-7 flex-1 cursor-pointer items-center justify-center rounded-[7px] px-3 text-desc font-medium transition-colors duration-150 disabled:cursor-default disabled:opacity-50',
 							selected
 								? 'bg-raised text-foreground shadow-pill'
 								: 'text-foreground-secondary hover:text-foreground'
