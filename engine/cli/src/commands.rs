@@ -420,21 +420,6 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     if swept > 0 {
         tracing::info!(swept, "removed blob stores left by a previous run");
     }
-    let pruner = tokio::spawn(async move {
-        let mut tick = tokio::time::interval(agent::tempstore::PRUNE_EVERY);
-        loop {
-            tick.tick().await;
-            let dir = tmp.clone();
-            let pruned = tokio::task::spawn_blocking(move || {
-                agent::tempstore::prune_stale(&dir, agent::tempstore::STALE_AFTER)
-            })
-            .await
-            .unwrap_or(0);
-            if pruned > 0 {
-                tracing::info!(pruned, "removed stale partial downloads");
-            }
-        }
-    });
     let mut config = AgentConfig::load(dir)?;
     if let Some(name) = args.name {
         config.name = Some(name);
@@ -460,6 +445,23 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
         approver,
     })
     .await?;
+    let staged = svc.staged_stores().clone();
+    let pruner = tokio::spawn(async move {
+        let mut tick = tokio::time::interval(agent::tempstore::PRUNE_EVERY);
+        loop {
+            tick.tick().await;
+            let (dir, staged) = (tmp.clone(), staged.clone());
+            let pruned = tokio::task::spawn_blocking(move || {
+                use agent::tempstore::{prune_stale, prune_stale_staged, STALE_AFTER};
+                prune_stale(&dir, STALE_AFTER) + prune_stale_staged(&staged, STALE_AFTER)
+            })
+            .await
+            .unwrap_or(0);
+            if pruned > 0 {
+                tracing::info!(pruned, "removed stale partial downloads");
+            }
+        }
+    });
     let server = match ipc::Server::bind(svc.clone(), started_by) {
         Ok(s) => s,
         Err(e) => {

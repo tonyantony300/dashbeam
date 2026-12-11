@@ -153,5 +153,4 @@ mod tests {
         assert_eq!(second.source, SecretSource::IdentityFile);
         assert!(secrets_equal(&first.secret, &second.secret));
     }
-
 }

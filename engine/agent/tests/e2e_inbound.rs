@@ -171,7 +171,11 @@ async fn invite(sender: &Sender, agent: &AgentService, ticket: &str, size: u64) 
     let to = agent.identity().endpoint_id;
     let end = tokio::time::Instant::now() + DEADLINE;
     loop {
-        if let Ok(true) = sender.node.invite_paired_device(&to, ticket, 1, size, None).await {
+        if let Ok(true) = sender
+            .node
+            .invite_paired_device(&to, ticket, 1, size, None)
+            .await
+        {
             return;
         }
         assert!(tokio::time::Instant::now() < end, "invite never delivered");
@@ -231,6 +235,14 @@ async fn trusted_invite_is_received_under_sender_folder() {
     let peer = rec.peer.unwrap();
     assert_eq!(peer.endpoint_id.as_deref(), Some(sender.id().as_str()));
     assert!(agent.list_incoming().is_empty());
+    // The receive staged inside the sender folder and left nothing behind.
+    assert!(agent.staged_stores().list().is_empty());
+    let leftovers: Vec<_> = std::fs::read_dir(receive_dir(&agent).join("Sender Box"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|n| n != "hello.txt")
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
 
     drop(shared);
     agent.shutdown().await.unwrap();

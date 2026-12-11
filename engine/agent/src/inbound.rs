@@ -8,6 +8,7 @@ use engine::{EventEmitter, PairedDeviceInfo, ReceiveOptions};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 use tokio::sync::{oneshot, watch, Notify};
@@ -729,9 +730,24 @@ impl AgentService {
         progress: Arc<ReceiveProgress>,
         cancel_rx: oneshot::Receiver<()>,
     ) -> Result<PathBuf> {
+        // Recorded before anything is written, so the startup sweep and the
+        // prune can find a store left inside the receive folder.
+        let store = iroh_blobs::ticket::BlobTicket::from_str(&ticket)
+            .ok()
+            .map(|t| engine::storage::recv_store_dir(&t.hash().to_hex().to_string(), &output_dir));
+        if let Some(store) = &store {
+            let temp = engine::storage::temp_dir();
+            if let Err(e) = self.staged_stores().remember(store, &temp) {
+                tracing::warn!("could not record staged receive store: {e:#}");
+            }
+        }
         let options = self.receive_options(Some(output_dir))?;
-        let result = engine::download(ticket, options, Some(progress), cancel_rx).await?;
-        Ok(result.file_path)
+        let result = engine::download(ticket, options, Some(progress), cancel_rx).await;
+        // A failed download keeps its store to resume from; the prune drops it later.
+        if let Some(store) = store.filter(|s| result.is_ok() && !s.exists()) {
+            let _ = self.staged_stores().forget(&store);
+        }
+        Ok(result?.file_path)
     }
 }
 

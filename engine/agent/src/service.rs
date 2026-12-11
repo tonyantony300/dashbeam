@@ -46,6 +46,8 @@ pub struct AgentService {
     node: Arc<NodeService>,
     registry: Registry,
     messages: Messages,
+    /// Partial receives staged inside a receive folder, for the sweep and prune.
+    staged: Arc<engine::StagedStores>,
     pub(crate) inbound: Inbound,
     pub(crate) outbound: Outbound,
     /// Cancel slots for every cancellable transfer, inbound and outbound.
@@ -64,7 +66,7 @@ pub fn default_agent_name() -> String {
     format!("{} Agent", engine::default_display_name())
 }
 
-/// Keychain-free, env-free identity pinned to the agent device type.
+/// File-only identity (never `IROH_SECRET`) pinned to the agent device type.
 pub fn agent_identity_options() -> IdentityOptions {
     IdentityOptions {
         honor_env_secret: false,
@@ -121,6 +123,13 @@ impl AgentService {
             return Err(e);
         }
 
+        // Nothing is receiving yet, so every remembered store is a leftover.
+        let staged = Arc::new(engine::StagedStores::new(&opts.data_dir));
+        let swept = staged.sweep();
+        if swept > 0 {
+            tracing::info!(swept, "removed partial downloads left by a previous run");
+        }
+
         let (stop_tx, stop_rx) = watch::channel(false);
         let svc = Arc::new(Self {
             data_dir: opts.data_dir,
@@ -130,6 +139,7 @@ impl AgentService {
             node,
             registry: Registry::new(REGISTRY_CAP),
             messages: Messages::new(MESSAGE_CAP),
+            staged,
             inbound: Inbound::new(),
             outbound: Outbound::default(),
             cancels: Cancels::default(),
@@ -184,6 +194,11 @@ impl AgentService {
 
     pub fn messages(&self) -> &Messages {
         &self.messages
+    }
+
+    /// Partial receives staged in receive folders (see [`crate::tempstore`]).
+    pub fn staged_stores(&self) -> &Arc<engine::StagedStores> {
+        &self.staged
     }
 
     pub fn allow_agent_pairing(&self) -> bool {
