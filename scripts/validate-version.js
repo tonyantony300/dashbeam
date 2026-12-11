@@ -16,6 +16,8 @@ const androidConfigPath = path.join(
 	'../src-tauri/tauri.android.conf.json'
 )
 const cargoTomlPath = path.join(__dirname, '../src-tauri/Cargo.toml')
+const cliCargoTomlPath = path.join(__dirname, '../engine/cli/Cargo.toml')
+const engineLockPath = path.join(__dirname, '../engine/Cargo.lock')
 const readmePath = path.join(__dirname, '../README.md')
 
 const rootPackageJson = JSON.parse(fs.readFileSync(rootPackageJsonPath, 'utf8'))
@@ -35,6 +37,16 @@ const versions = {
 	'src-tauri/Cargo.toml': (() => {
 		const cargoToml = fs.readFileSync(cargoTomlPath, 'utf8')
 		const match = cargoToml.match(/^version = "([\d.]+)"/m)
+		return match ? match[1] : null
+	})(),
+	'engine/cli/Cargo.toml': (() => {
+		const cargoToml = fs.readFileSync(cliCargoTomlPath, 'utf8')
+		const match = cargoToml.match(/^version = "([\d.]+)"/m)
+		return match ? match[1] : null
+	})(),
+	'engine/Cargo.lock (dashbeam-cli)': (() => {
+		const lock = fs.readFileSync(engineLockPath, 'utf8')
+		const match = lock.match(/name = "dashbeam-cli"\nversion = "([\d.]+)"/)
 		return match ? match[1] : null
 	})(),
 	'README.md badge': (() => {

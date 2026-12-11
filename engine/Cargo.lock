@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "dashbeam-cli"
-version = "0.1.0"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "clap",
