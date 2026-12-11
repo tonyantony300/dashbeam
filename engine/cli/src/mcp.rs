@@ -362,14 +362,14 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Pending invites from paired devices that are not trusted, with file_count, total_size, file_names (filled in shortly after arrival; may be empty) and expires_at. Each waits for accept_incoming or decline_incoming until it times out. Files from trusted devices arrive without an invite. When the node runs with --dangerously-allow-agent-pairing this also lists invites from unpaired nearby devices; accepting one of those pairs that device."
+        description = "Pending invites from paired devices that are not trusted, with file_count, total_size, file_names (filled in shortly after arrival; may be empty) and expires_at. An invite with text_preview is a text message: accepting it delivers the text to wait_for_message instead of a file. Each waits for accept_incoming or decline_incoming until it times out. Files and messages from trusted devices arrive without an invite. When the node runs with --dangerously-allow-agent-pairing this also lists invites from unpaired nearby devices; accepting one of those pairs that device."
     )]
     async fn list_incoming(&self) -> CallToolResult {
         respond(self.call(Request::ListIncoming).await)
     }
 
     #[tool(
-        description = "Accepts a pending invite; the files download into the node's receive folder (never opened or executed). Returns the transfer record."
+        description = "Accepts a pending invite; the files download into the node's receive folder (never opened or executed), or a text message arrives in wait_for_message. Returns the transfer record."
     )]
     async fn accept_incoming(&self, Parameters(p): Parameters<InviteParams>) -> CallToolResult {
         respond(
@@ -381,7 +381,7 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Sends a text message to one of your paired devices, typically another agent's DashBeam node. Returns the message record once it is handed to the device; fails if the device is offline. There is no read receipt: ask for a reply and use wait_for_message."
+        description = "Sends a text message (up to 64 KiB) to one of your paired devices: another agent's DashBeam node, or the DashBeam app, which shows it as a message. Trusted devices receive it automatically; others must accept it first. Returns the message record immediately; its transfer_id tracks delivery, so use wait_for_transfer for the outcome. There is no read receipt: ask for a reply and use wait_for_message."
     )]
     async fn send_message(&self, Parameters(p): Parameters<SendMessageParams>) -> CallToolResult {
         respond(

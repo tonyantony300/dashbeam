@@ -374,9 +374,8 @@ impl ControlProtocol {
                 ControlMessage::WhoAreYou
                 | ControlMessage::Identity { .. }
                 | ControlMessage::PairRequest { .. }
-                | ControlMessage::Text { .. }
                 | ControlMessage::RelayHint { .. } => {
-                    // Discovery / pair-request / text / relay-hint messages; ignore on pairing-host sessions
+                    // Discovery / pair-request / relay-hint messages; ignore on pairing-host sessions
                 }
             }
 
@@ -627,18 +626,6 @@ impl ControlProtocol {
                     kind.as_deref(),
                     text_preview.as_deref(),
                 );
-            }
-            // Only reachable from paired peers: `Text` is not in
-            // `unpaired_message_allowed`.
-            ControlMessage::Text { sender_name, body } => {
-                if peer_is_paired && body.len() <= protocol::MAX_TEXT_BYTES {
-                    crate::pairing_util::emit_paired_text_received(
-                        &self.ctx.app_handle,
-                        &remote.to_string(),
-                        &sender_name,
-                        &body,
-                    );
-                }
             }
             ControlMessage::PairRequest {
                 sender_name,
@@ -1306,49 +1293,6 @@ impl NodeService {
             relay_url,
         };
         ticket.encode()
-    }
-
-    /// Sends a `Text` to a paired device. `Ok(false)` when it can't be reached.
-    /// "Delivered" means written to the peer's control stream; there is no ack,
-    /// so an older peer that can't parse it drops it silently.
-    pub async fn send_text_to_paired(
-        &self,
-        remote_endpoint_id: &str,
-        body: &str,
-    ) -> anyhow::Result<bool> {
-        let remote = EndpointId::from_str(remote_endpoint_id)?;
-        anyhow::ensure!(!body.trim().is_empty(), "message is empty");
-        anyhow::ensure!(
-            body.len() <= protocol::MAX_TEXT_BYTES,
-            "message is {} bytes; the limit is {}",
-            body.len(),
-            protocol::MAX_TEXT_BYTES
-        );
-        if !self.access.read().await.allowed.contains(&remote) {
-            anyhow::bail!("unknown paired device");
-        }
-        debug!(
-            target: "dashbeam::_events::pairing::text_sent",
-            remote = %remote.fmt_short(),
-            bytes = body.len(),
-        );
-        let Some(conn) = self.control_conn(remote_endpoint_id, true).await? else {
-            return Ok(false);
-        };
-        let (mut send, _recv) = conn.open_bi().await.context("open bi stream for text")?;
-        let msg = ControlMessage::Text {
-            sender_name: self.identity.display_name(),
-            body: body.to_string(),
-        };
-        write_message(&mut send, &msg)
-            .await
-            .context("write Text message")?;
-        // A freshly dialed `conn` closes on last-handle drop; hold it briefly.
-        drop(send);
-        tokio::spawn(async move {
-            let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
-        });
-        Ok(true)
     }
 
     /// `message_preview` marks the share as one short text message; the

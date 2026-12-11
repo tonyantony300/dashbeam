@@ -25,6 +25,19 @@ pub(crate) struct InvitePayload {
     pub total_size: u64,
     pub sender_name: String,
     pub remote_endpoint_id: String,
+    /// `"text"` when the sender marked the share as a text message.
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub text_preview: Option<String>,
+}
+
+impl InvitePayload {
+    /// The start of the message when this invite is a text message.
+    fn message_preview(&self) -> Option<String> {
+        (self.kind.as_deref() == Some(engine::KIND_TEXT))
+            .then(|| self.text_preview.clone().unwrap_or_default())
+    }
 }
 
 /// `nearby-pair-request-received` payload.
@@ -55,6 +68,10 @@ pub struct PendingInvite {
     pub expires_at_ms: u64,
     #[serde(default)]
     pub expires_at: Option<String>,
+    /// Set when the invite is a text message: its start, as the sender sent
+    /// it. Accepting it delivers the text to the messages, not to a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_preview: Option<String>,
 }
 
 /// An `accept_incoming` / `decline_incoming` call, handed to the sender's driver.
@@ -290,11 +307,13 @@ impl AgentService {
             Vec::new(),
         );
         self.spawn_fill_record_names(rec.id.clone(), invite.blob_ticket.clone());
+        let as_message = invite.message_preview().map(|_| invite.sender_name.clone());
         self.receive(
             rec.id,
             invite.blob_ticket,
             &invite.remote_endpoint_id,
             &name,
+            as_message,
         )
         .await;
     }
@@ -378,7 +397,7 @@ impl AgentService {
     /// File names from a ticket's metadata, or `None` if the sender doesn't
     /// answer in time (plain sendme tickets carry no metadata).
     async fn fetch_file_names(&self, ticket: &str) -> Option<Vec<String>> {
-        let options = self.receive_options(None).ok()?;
+        let options = self.receive_options(None, false).ok()?;
         let meta = tokio::time::timeout(
             NAMES_FETCH_TIMEOUT,
             engine::fetch_metadata(ticket.to_string(), options),
@@ -531,7 +550,11 @@ impl AgentService {
         let svc = self.clone();
         let rec_id = rec.id.clone();
         let sender = id.clone();
-        tokio::spawn(async move { svc.receive(rec_id, ticket, &sender, &name).await });
+        let as_message = info.text_preview.as_ref().map(|_| info.sender_name.clone());
+        tokio::spawn(async move {
+            svc.receive(rec_id, ticket, &sender, &name, as_message)
+                .await
+        });
         if !nearby {
             if let Err(e) = self.node().respond_paired_invite(&id, true).await {
                 tracing::debug!(sender = %id, "could not notify sender of accept: {e:#}");
@@ -647,18 +670,35 @@ impl AgentService {
     }
 
     /// Downloads into `receive_dir/<sanitized sender>/` and makes the single
-    /// terminal update on `rec_id`.
-    async fn receive(&self, rec_id: String, ticket: String, endpoint_id: &str, name: &str) {
+    /// terminal update on `rec_id`. `as_message` (the sender's claimed name)
+    /// marks a text message.
+    async fn receive(
+        &self,
+        rec_id: String,
+        ticket: String,
+        endpoint_id: &str,
+        name: &str,
+        as_message: Option<String>,
+    ) {
         let output_dir = self
             .config()
             .receive_dir(self.data_dir())
             .join(sender_folder(name, endpoint_id));
-        self.receive_into(rec_id, ticket, output_dir).await;
+        self.receive_into(rec_id, ticket, output_dir, as_message)
+            .await;
     }
 
     /// Runs the download for `rec_id` into `output_dir` and makes the single
-    /// terminal update. Shared by paired invites and ticket receives.
-    pub(crate) async fn receive_into(&self, rec_id: String, ticket: String, output_dir: PathBuf) {
+    /// terminal update. Shared by paired invites and ticket receives. With
+    /// `as_message` (the sender's claimed name), valid message text goes to
+    /// the messages instead of a file; anything else is saved as a file.
+    pub(crate) async fn receive_into(
+        &self,
+        rec_id: String,
+        ticket: String,
+        output_dir: PathBuf,
+        as_message: Option<String>,
+    ) {
         // `cancel_transfer` already finalized it.
         let Some(mut cancel_rx) = self.cancels.start(&rec_id) else {
             return;
@@ -680,12 +720,38 @@ impl AgentService {
             rec_id.clone(),
         ));
         let result = self
-            .download(ticket, output_dir, progress.clone(), cancel_rx)
+            .download(
+                ticket,
+                output_dir,
+                as_message.is_some(),
+                progress.clone(),
+                cancel_rx,
+            )
             .await;
         let cancelled = !self.cancels.finish(&rec_id);
         match result {
-            Ok(out_dir) => {
-                let saved = progress.saved_paths(&out_dir);
+            Ok(engine::ReceiveResult {
+                text: Some(text), ..
+            }) => {
+                let peer = self
+                    .registry()
+                    .get(&rec_id)
+                    .and_then(|r| r.peer)
+                    .unwrap_or_default();
+                self.messages().push(
+                    Direction::Inbound,
+                    peer,
+                    as_message,
+                    text,
+                    Some(rec_id.clone()),
+                );
+                self.registry().update(&rec_id, |r| {
+                    r.status = TransferStatus::Received;
+                    r.bytes_done = r.total_bytes;
+                });
+            }
+            Ok(result) => {
+                let saved = progress.saved_paths(&result.file_path);
                 self.registry().update(&rec_id, |r| {
                     r.status = TransferStatus::Received;
                     r.bytes_done = r.total_bytes;
@@ -708,7 +774,11 @@ impl AgentService {
     }
 
     /// Relay/discovery from config for downloads and metadata probes.
-    pub(crate) fn receive_options(&self, output_dir: Option<PathBuf>) -> Result<ReceiveOptions> {
+    pub(crate) fn receive_options(
+        &self,
+        output_dir: Option<PathBuf>,
+        as_message: bool,
+    ) -> Result<ReceiveOptions> {
         let relay_mode = engine::build_relay_mode(self.config().relay.clone())
             .map_err(|e| anyhow!("invalid relay config: {e}"))?;
         let discovery_mode = engine::build_discovery_mode(self.config().discovery.clone())
@@ -719,7 +789,7 @@ impl AgentService {
             discovery_mode,
             magic_ipv4_addr: None,
             magic_ipv6_addr: None,
-            as_message: false,
+            as_message,
         })
     }
 
@@ -727,9 +797,10 @@ impl AgentService {
         &self,
         ticket: String,
         output_dir: PathBuf,
+        as_message: bool,
         progress: Arc<ReceiveProgress>,
         cancel_rx: oneshot::Receiver<()>,
-    ) -> Result<PathBuf> {
+    ) -> Result<engine::ReceiveResult> {
         // Recorded before anything is written, so the startup sweep and the
         // prune can find a store left inside the receive folder.
         let store = iroh_blobs::ticket::BlobTicket::from_str(&ticket)
@@ -741,13 +812,13 @@ impl AgentService {
                 tracing::warn!("could not record staged receive store: {e:#}");
             }
         }
-        let options = self.receive_options(Some(output_dir))?;
+        let options = self.receive_options(Some(output_dir), as_message)?;
         let result = engine::download(ticket, options, Some(progress), cancel_rx).await;
         // A failed download keeps its store to resume from; the prune drops it later.
         if let Some(store) = store.filter(|s| result.is_ok() && !s.exists()) {
             let _ = self.staged_stores().forget(&store);
         }
-        Ok(result?.file_path)
+        result
     }
 }
 
@@ -826,6 +897,7 @@ fn pending_info(invite: &InvitePayload, timeout_secs: u64) -> PendingInvite {
         file_names: Vec::new(),
         expires_at_ms,
         expires_at: crate::registry::rfc3339_utc(expires_at_ms),
+        text_preview: invite.message_preview(),
     }
 }
 

@@ -191,7 +191,7 @@ impl AgentService {
     /// is rejected (as an error) before anything is downloaded.
     pub async fn receive_ticket(self: &Arc<Self>, ticket: &str) -> Result<TransferRecord> {
         if let Some(max) = self.config().max_ticket_receive_bytes {
-            let options = self.receive_options(None)?;
+            let options = self.receive_options(None, false)?;
             let meta = engine::fetch_metadata(ticket.to_string(), options)
                 .await
                 .context("could not read the ticket's payload size")?;
@@ -228,7 +228,7 @@ impl AgentService {
         self.spawn_fill_record_names(rec.id.clone(), ticket.to_string());
         let svc = self.clone();
         let (id, ticket) = (rec.id.clone(), ticket.to_string());
-        tokio::spawn(async move { svc.receive_into(id, ticket, out_dir).await });
+        tokio::spawn(async move { svc.receive_into(id, ticket, out_dir, None).await });
         Ok(rec)
     }
 }

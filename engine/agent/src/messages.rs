@@ -1,4 +1,6 @@
 //! Text messages exchanged with paired devices, kept in memory like transfers.
+//! Each one travels as a transfer marked as a message (the app's format), so
+//! a message carries the `transfer_id` of the transfer that delivered it.
 //!
 //! Inbound messages carry a `read` flag: [`Messages::wait_unread`] hands each
 //! one out once, whichever client (MCP session or CLI) asks first.
@@ -21,6 +23,10 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_name: Option<String>,
     pub text: String,
+    /// The transfer that carries it: outbound, its delivery state; inbound,
+    /// the download it arrived by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_id: Option<String>,
     pub at_ms: u64,
     /// Inbound only: handed out by a wait already. Outbound is always true.
     pub read: bool,
@@ -70,6 +76,7 @@ impl Messages {
         peer: Peer,
         sender_name: Option<String>,
         text: String,
+        transfer_id: Option<String>,
     ) -> Message {
         let mut st = self.lock();
         let seq = st.next_seq;
@@ -81,6 +88,7 @@ impl Messages {
             peer,
             sender_name,
             text,
+            transfer_id,
             at_ms: engine::unix_now_ms(),
             read: direction == Direction::Outbound,
         };
@@ -151,8 +159,14 @@ mod tests {
     #[test]
     fn outbound_is_read_inbound_is_not() {
         let m = Messages::new(10);
-        let out = m.push(Direction::Outbound, peer("a"), None, "hi".into());
-        let inb = m.push(Direction::Inbound, peer("a"), Some("A".into()), "yo".into());
+        let out = m.push(Direction::Outbound, peer("a"), None, "hi".into(), None);
+        let inb = m.push(
+            Direction::Inbound,
+            peer("a"),
+            Some("A".into()),
+            "yo".into(),
+            None,
+        );
         assert!(out.read);
         assert!(!inb.read);
         assert_eq!((out.seq, inb.seq), (1, 2));
@@ -162,8 +176,8 @@ mod tests {
     #[tokio::test]
     async fn wait_returns_each_unread_once() {
         let m = Messages::new(10);
-        m.push(Direction::Inbound, peer("a"), None, "one".into());
-        m.push(Direction::Inbound, peer("a"), None, "two".into());
+        m.push(Direction::Inbound, peer("a"), None, "one".into(), None);
+        m.push(Direction::Inbound, peer("a"), None, "two".into(), None);
         let got = m.wait_unread(Duration::from_millis(10)).await;
         assert_eq!(
             got.iter().map(|g| g.text.as_str()).collect::<Vec<_>>(),
@@ -180,8 +194,8 @@ mod tests {
         let m2 = m.clone();
         let waiter = tokio::spawn(async move { m2.wait_unread(Duration::from_secs(5)).await });
         tokio::time::sleep(Duration::from_millis(50)).await;
-        m.push(Direction::Outbound, peer("a"), None, "mine".into());
-        m.push(Direction::Inbound, peer("a"), None, "theirs".into());
+        m.push(Direction::Outbound, peer("a"), None, "mine".into(), None);
+        m.push(Direction::Inbound, peer("a"), None, "theirs".into(), None);
         let got = waiter.await.unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].text, "theirs");
@@ -190,9 +204,9 @@ mod tests {
     #[test]
     fn cap_evicts_read_before_unread() {
         let m = Messages::new(2);
-        m.push(Direction::Inbound, peer("a"), None, "unread-1".into());
-        m.push(Direction::Outbound, peer("a"), None, "sent".into());
-        m.push(Direction::Inbound, peer("a"), None, "unread-2".into());
+        m.push(Direction::Inbound, peer("a"), None, "unread-1".into(), None);
+        m.push(Direction::Outbound, peer("a"), None, "sent".into(), None);
+        m.push(Direction::Inbound, peer("a"), None, "unread-2".into(), None);
         let texts: Vec<_> = m.list(None).into_iter().map(|x| x.text).collect();
         assert_eq!(texts, ["unread-1", "unread-2"]);
     }
@@ -200,8 +214,8 @@ mod tests {
     #[test]
     fn list_filters_by_seq() {
         let m = Messages::new(10);
-        m.push(Direction::Inbound, peer("a"), None, "1".into());
-        m.push(Direction::Inbound, peer("a"), None, "2".into());
+        m.push(Direction::Inbound, peer("a"), None, "1".into(), None);
+        m.push(Direction::Inbound, peer("a"), None, "2".into(), None);
         assert_eq!(m.list(Some(1)).len(), 1);
     }
 }

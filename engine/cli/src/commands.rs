@@ -163,6 +163,9 @@ pub enum MsgAction {
         /// The message; several words are joined with spaces.
         #[arg(required = true, num_args = 1..)]
         text: Vec<String>,
+        /// Wait until it is delivered (or declined).
+        #[arg(long)]
+        wait: bool,
     },
     /// Wait for unread messages and print them (each is handed out once).
     Wait {
@@ -730,16 +733,22 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
                     println!("no pending invites");
                 }
                 for p in &pending {
+                    let what = match &p.text_preview {
+                        Some(_) => "message".to_string(),
+                        None => format!("{} file(s), {}", p.file_count, format_bytes(p.total_size)),
+                    };
                     println!(
-                        "{}  {} ({})  {} file(s), {}",
+                        "{}  {} ({})  {what}",
                         p.invite_id,
                         safe(&p.sender_name),
                         crate::prompt::short_fingerprint(&p.endpoint_id),
-                        p.file_count,
-                        format_bytes(p.total_size)
                     );
-                    if !p.file_names.is_empty() {
-                        println!("    {}", safe(&p.file_names.join(", ")));
+                    match &p.text_preview {
+                        Some(text) => println!("    {}", display_safe_multiline(text)),
+                        None if !p.file_names.is_empty() => {
+                            println!("    {}", safe(&p.file_names.join(", ")))
+                        }
+                        None => {}
                     }
                 }
             })
@@ -760,14 +769,24 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
 async fn msg(dir: &Path, action: MsgAction, json: bool) -> Result<i32> {
     let mut c = node(dir).await?;
     match action {
-        MsgAction::Send { device, text } => {
+        MsgAction::Send { device, text, wait } => {
             let m: Message = c
                 .call(Request::SendMessage {
                     device,
                     text: text.join(" "),
                 })
                 .await?;
-            emit(json, &m, || println!("sent to {}", safe(&peer_label(&m))))
+            let Some(id) = m.transfer_id.clone().filter(|_| wait) else {
+                return emit(json, &m, || {
+                    println!(
+                        "queued for {} (transfer {})",
+                        safe(&peer_label(&m)),
+                        m.transfer_id.as_deref().unwrap_or("-")
+                    )
+                });
+            };
+            let rec: TransferRecord = c.call(Request::GetTransfer { id }).await?;
+            finish_transfer(&mut c, rec, true, json, TransferStatus::Delivered).await
         }
         MsgAction::Wait { timeout } => {
             let list: Vec<Message> = c

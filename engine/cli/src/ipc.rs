@@ -157,7 +157,7 @@ pub enum Request {
     AgentPairNearby { device: String },
     /// Gated by `--dangerously-allow-agent-pairing`. -> `PairedDeviceInfo`
     AgentTrust { device: String, trusted: bool },
-    /// -> `Message`; fails when the device is unreachable.
+    /// -> `Message` once queued; its `transfer_id` tracks delivery.
     SendMessage { device: String, text: String },
     /// -> `[Message]`, both directions, oldest first. Doesn't mark anything read.
     ListMessages {

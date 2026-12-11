@@ -4,6 +4,7 @@
 
 use crate::devices::{resolve_device, ResolveError};
 use crate::inbound::parse_progress;
+use crate::messages::Message;
 use crate::metadata::{prepare_paths, Prepared};
 use crate::registry::{Direction, Peer, Registry, TransferKind, TransferRecord, TransferStatus};
 use crate::service::AgentService;
@@ -30,6 +31,18 @@ struct Job {
     endpoint_id: String,
     name: String,
     prepared: Prepared,
+    /// Set for a text message: its text, which the invite previews.
+    message: Option<String>,
+    /// The `.txt` staged for a text message, deleted once the send ends.
+    staged_text: Option<PathBuf>,
+}
+
+impl Job {
+    fn remove_staged_text(&self) {
+        if let Some(path) = &self.staged_text {
+            engine::text_item::remove_text_item(path);
+        }
+    }
 }
 
 /// One target device's worker.
@@ -96,20 +109,87 @@ impl AgentService {
         paths: Vec<PathBuf>,
         cwd: PathBuf,
     ) -> Result<TransferRecord> {
+        let device = self.active_device(device_query)?;
+        let prepared = tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd))
+            .await
+            .context("prepare paths")??;
+        self.enqueue_send(device, prepared, None, None)
+    }
+
+    /// Sends `text` as a text message: a one-file transfer marked as a
+    /// message, which the app shows as text. Returns at once, like
+    /// [`Self::send_to_device`]; the message's `transfer_id` tracks delivery.
+    pub async fn send_message(self: &Arc<Self>, device_query: &str, text: &str) -> Result<Message> {
+        if text.trim().is_empty() {
+            bail!("message is empty");
+        }
+        if text.len() > engine::MAX_MESSAGE_BYTES {
+            bail!(
+                "message is {} bytes; the limit is {} (send a file instead)",
+                text.len(),
+                engine::MAX_MESSAGE_BYTES
+            );
+        }
+        let device = self.active_device(device_query)?;
+        let owned = text.to_string();
+        let staged = tokio::task::spawn_blocking(move || {
+            let path = engine::text_item::create_text_item(&owned).context("stage message")?;
+            let dir = path.parent().map(PathBuf::from).unwrap_or_default();
+            match prepare_paths(std::slice::from_ref(&path), &dir) {
+                Ok(prepared) => Ok((path, prepared)),
+                Err(e) => {
+                    engine::text_item::remove_text_item(&path);
+                    Err(e)
+                }
+            }
+        })
+        .await
+        .context("stage message")?;
+        let (path, mut prepared) = staged?;
+        prepared.metadata.kind = Some(engine::KIND_TEXT.to_string());
+        prepared.metadata.text_preview = Some(engine::text_preview(text));
+        let peer = Peer {
+            name: Some(device.display_name.clone()),
+            endpoint_id: Some(device.endpoint_id.clone()),
+        };
+        let rec = self.enqueue_send(device, prepared, Some(text.to_string()), Some(path))?;
+        Ok(self.messages().push(
+            Direction::Outbound,
+            peer,
+            None,
+            text.to_string(),
+            Some(rec.id),
+        ))
+    }
+
+    /// The paired device `query` names, if its pairing is active.
+    fn active_device(&self, query: &str) -> Result<PairedDeviceInfo> {
         let devices = self.list_devices()?;
-        let device = resolve_device(&devices, device_query).map_err(|e| unresolved(e, &devices))?;
+        let device = resolve_device(&devices, query).map_err(|e| unresolved(e, &devices))?;
         if !device.pairing_status.is_active() {
             bail!(
-                "{} ({}) is no longer actively paired ({:?}); pair again before sending",
+                "{} ({}) is no longer actively paired ({:?}); pair again first",
                 device.display_name,
                 device.endpoint_id,
                 device.pairing_status
             );
         }
-        let prepared = tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd))
-            .await
-            .context("prepare paths")??;
+        Ok(device)
+    }
+
+    /// Records the send and hands it to the device's worker. Deletes
+    /// `staged_text` if the send can't be queued.
+    fn enqueue_send(
+        self: &Arc<Self>,
+        device: PairedDeviceInfo,
+        prepared: Prepared,
+        message: Option<String>,
+        staged_text: Option<PathBuf>,
+    ) -> Result<TransferRecord> {
         if *self.stop_signal().borrow() {
+            if let Some(path) = &staged_text {
+                engine::text_item::remove_text_item(path);
+            }
             bail!("agent is shutting down");
         }
 
@@ -162,8 +242,11 @@ impl AgentService {
             endpoint_id: device.endpoint_id,
             name: device.display_name,
             prepared,
+            message,
+            staged_text,
         };
-        if lane.jobs.send(job).is_err() {
+        if let Err(unsent) = lane.jobs.send(job) {
+            unsent.0.remove_staged_text();
             drop(lanes);
             self.cancels.finish(&rec.id);
             self.registry().update_live(&rec.id, |r| {
@@ -310,7 +393,7 @@ impl AgentService {
             &share.ticket,
             job.prepared.file_count,
             job.prepared.total_size,
-            None,
+            job.message.as_deref(),
         );
         let delivered = tokio::select! {
             biased;
@@ -446,9 +529,16 @@ async fn run_lane(
                 None => return,
             },
         };
-        let Some(strong) = svc.upgrade() else { return };
+        let Some(strong) = svc.upgrade() else {
+            job.remove_staged_text();
+            return;
+        };
+        let staged = job.staged_text.clone();
         let status = strong.run_send(&key, job).await;
         drop(strong);
+        if let Some(path) = staged {
+            engine::text_item::remove_text_item(&path);
+        }
         if status == Some(TransferStatus::Expired) {
             // No response channel is registered meanwhile, so answers are dropped.
             tokio::select! {

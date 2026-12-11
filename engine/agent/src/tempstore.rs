@@ -14,9 +14,11 @@ pub const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the pruner runs.
 pub const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 
+/// Blob stores, and text messages staged for sending.
 fn is_store(name: &str) -> bool {
     name.starts_with(engine::storage::SEND_DIR_PREFIX)
         || name.starts_with(engine::storage::RECV_DIR_PREFIX)
+        || name.starts_with(engine::storage::TEXT_DIR_PREFIX)
 }
 
 fn remove(path: &Path) -> bool {
@@ -140,8 +142,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         store(root.path(), ".dashbeam-recv-aa");
         store(root.path(), ".dashbeam-send-bb");
+        store(root.path(), ".dashbeam-text-cc");
         fs::create_dir(root.path().join("keep-me")).unwrap();
-        assert_eq!(sweep_all(root.path()), 2);
+        assert_eq!(sweep_all(root.path()), 3);
         let left: Vec<_> = fs::read_dir(root.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())

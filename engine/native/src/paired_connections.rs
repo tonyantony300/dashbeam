@@ -592,17 +592,6 @@ impl PairedConnectionManager {
                         return true;
                     }
                 }
-                // This connection is to a paired peer by construction.
-                ControlMessage::Text { sender_name, body } => {
-                    if body.len() <= protocol::MAX_TEXT_BYTES {
-                        crate::pairing_util::emit_paired_text_received(
-                            &self.app_handle,
-                            &remote_id,
-                            &sender_name,
-                            &body,
-                        );
-                    }
-                }
                 ControlMessage::RelayHint { relay_url } => {
                     store_relay_hint(&self.paired_store, &remote_id, &relay_url);
                 }

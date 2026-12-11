@@ -5,7 +5,7 @@
 ## Install
 
 ```bash
-cargo install --path engine/cli    # or: cargo build --release --manifest-path engine/Cargo.toml -p dashbeam-cli
+cargo install --locked --path engine/cli    # or: cargo build --release --manifest-path engine/Cargo.toml -p dashbeam-cli
 ```
 
 On Windows a running `dashbeam.exe` can't be replaced, so stop it before reinstalling: run `dashbeam stop`, close any MCP client that runs `dashbeam mcp` (or end the `dashbeam` processes), then `cargo install` again.
@@ -71,15 +71,15 @@ Received files go to `<receive_dir>/<sender name>/`, never overwrite existing fi
 
 ## Messages
 
-Short text messages between paired devices, for example two agents coordinating a handoff. Only paired devices can send or receive them; there is no read receipt.
+Short text messages between paired devices, for example two agents coordinating a handoff, or a note to your phone. They use the same format as the app's text messages, so the desktop and Android apps show them as messages and can send them to the agent. Only paired devices can send or receive them; there is no read receipt.
 
 ```bash
-dashbeam msg send "Build Box" "the build is up, grab it"
+dashbeam msg send "Build Box" "the build is up, grab it" [--wait]
 dashbeam msg wait [--timeout 60]              # unread messages, each handed out once; exit code 2 if none arrived
 dashbeam msg list                             # recent history, both directions
 ```
 
-Messages are kept in memory (last 500) and are up to 64 KiB each. An older peer that predates messaging drops them silently.
+A message travels like a small transfer: a device that trusts the sender receives it at once, and any other device must accept it first (it waits in `dashbeam inbox` with a preview). `msg send` returns as soon as the message is queued; the message's `transfer_id` tracks delivery, and `--wait` waits for it. Messages are kept in memory (last 500) and are up to 64 KiB each. A device on an app version from before text messages receives the message as a `.txt` file.
 
 Limits:
 
@@ -111,7 +111,7 @@ Generic client config:
 
 Tools (17): `get_identity`, `list_devices`, `list_nearby`, `send_to_device`, `share_ticket`, `receive_ticket`, `transfer_status`, `wait_for_transfer`, `cancel_transfer`, `list_transfers`, `wait_for_incoming`, `list_incoming`, `accept_incoming`, `decline_incoming`, `send_message`, `wait_for_message`, `list_messages`.
 
-Pending invites (`list_incoming`) carry `file_names` (filled in from the sender's metadata shortly after the invite arrives; empty for senders that publish none) and `expires_at`, when an unanswered invite is declined. Transfer results carry `transfer_id` (pass it to the other tools; `id` holds the same value) and, for tickets and invites, `expires_at` (RFC 3339 UTC; `expires_at_ms` is the same instant in unix milliseconds). `wait_*` calls default to 60 s and are capped at 120 s. Relative paths resolve against the MCP process's working directory.
+Pending invites (`list_incoming`) carry `file_names` (filled in from the sender's metadata shortly after the invite arrives; empty for senders that publish none) and `expires_at`, when an unanswered invite is declined. An invite with `text_preview` is a text message: accepting it delivers the text to `wait_for_message`, not a file. Transfer results carry `transfer_id` (pass it to the other tools; `id` holds the same value) and, for tickets and invites, `expires_at` (RFC 3339 UTC; `expires_at_ms` is the same instant in unix milliseconds). `wait_*` calls default to 60 s and are capped at 120 s. Relative paths resolve against the MCP process's working directory.
 
 `dashbeam up --dangerously-allow-agent-pairing` lets agents grow your network. With it:
 

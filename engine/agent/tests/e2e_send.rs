@@ -419,11 +419,14 @@ async fn cancel_stops_queued_and_running_sends() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn text_messages_round_trip() {
-    let p = paired(named("Alpha", 600), named("Bravo", 600), false).await;
+    // B trusts A, so A's message lands directly; A does not trust B, so B's
+    // reply waits in A's inbox until accepted.
+    let p = paired(named("Alpha", 600), named("Bravo", 600), true).await;
 
     let sent = p.a.send_message("Bravo", "run scenario 2").await.unwrap();
     assert_eq!(sent.direction, Direction::Outbound);
     assert_eq!(sent.peer.endpoint_id.as_deref(), Some(p.b_id().as_str()));
+    let sent_id = sent.transfer_id.clone().expect("transfer id");
 
     let got = p.b.messages().wait_unread(DEADLINE).await;
     assert_eq!(got.len(), 1, "{got:?}");
@@ -437,14 +440,28 @@ async fn text_messages_round_trip() {
         .wait_unread(Duration::from_millis(200))
         .await
         .is_empty());
+    // Delivered as a message, not saved as a file.
+    let received = wait_terminal(&p.b, got[0].transfer_id.as_deref().unwrap(), DEADLINE).await;
+    assert_eq!(received.status, TransferStatus::Received, "{received:?}");
+    assert!(received.saved_paths.is_empty(), "{received:?}");
+    let delivered = wait_terminal(&p.a, &sent_id, DEADLINE).await;
+    assert_eq!(delivered.status, TransferStatus::Delivered, "{delivered:?}");
 
     // Reply by endpoint id, the way an agent answers what it just read.
-    p.b.send_message(&p.a_id(), "done: declined").await.unwrap();
+    let reply = p.b.send_message(&p.a_id(), "done: declined").await.unwrap();
+    wait_for("A to hold the reply", || !p.a.list_incoming().is_empty()).await;
+    let pending = p.a.list_incoming();
+    assert_eq!(pending[0].text_preview.as_deref(), Some("done: declined"));
+    p.a.accept_incoming(&pending[0].invite_id).await.unwrap();
     let back = p.a.messages().wait_unread(DEADLINE).await;
     assert_eq!(back.len(), 1, "{back:?}");
     assert_eq!(back[0].text, "done: declined");
+    let replied = wait_terminal(&p.b, reply.transfer_id.as_deref().unwrap(), DEADLINE).await;
+    assert_eq!(replied.status, TransferStatus::Delivered, "{replied:?}");
 
     assert!(p.a.send_message("Nobody", "hi").await.is_err());
     assert!(p.a.send_message("Bravo", "   ").await.is_err());
+    let too_long = "x".repeat(64 * 1024 + 1);
+    assert!(p.a.send_message("Bravo", &too_long).await.is_err());
     p.shutdown().await;
 }
