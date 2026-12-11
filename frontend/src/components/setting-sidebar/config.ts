@@ -26,5 +26,11 @@ export const settingSidebarConfig: Record<string, INavItem[]> = {
 			to: 'appearance',
 			translationNs: 'settings.navItems.appearance',
 		},
+		{
+			label: 'Changelog',
+			icon: 'Scroll',
+			to: 'changelog',
+			translationNs: 'settings.navItems.changelog',
+		},
 	],
 }

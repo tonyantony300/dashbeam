@@ -231,7 +231,8 @@ which collides with an existing Traefik / Caddy / nginx on the same host. Option
   hole-punch assist by pointing `[tls]` at your proxy's cert for the relay hostname
   (`cert_mode = "Reloading"` with `manual_cert_path` / `manual_key_path`; `LetsEncrypt` is
   incompatible with `--dev`) and forwarding `7842/udp` straight to the relay. Without that,
-  you get relaying only. See the [iroh-relay config reference](https://github.com/n0-computer/iroh/blob/main/iroh-relay/src/main.rs).
+  you get relaying only. The proxy must also pass **WebSocket upgrades** on `/relay`;
+  clients cannot connect without them. See the [iroh-relay config reference](https://github.com/n0-computer/iroh/blob/main/iroh-relay/src/main.rs).
 
 ## Non-root and privileged ports
 
@@ -303,13 +304,15 @@ No upstream NixOS module exists yet; run the container declaratively with
 
 ## Verify
 
-After deployment, open DashBeam → Settings → Infra → **Test connection**. A successful test confirms the app can register with your relay.
+After deployment, open DashBeam → Settings → Infra → **Test connection**. A successful test confirms the app can register with your relay over HTTPS. It does **not** check `7842/udp`: if that port is blocked or not forwarded, the test still passes, but devices get no hole-punch assist from your relay and more transfers stay relayed instead of going direct.
 
 ## Troubleshooting
 
 - **ACME / TLS fails**: ensure port 80 is reachable from the internet and DNS points to this host. If something else owns 80/443, see [Running behind an existing reverse proxy](#running-behind-an-existing-reverse-proxy).
 - **Test connection times out**: check firewall rules for 443/tcp and 7842/udp.
 - **Auth fails**: confirm the effective token (config `access.shared_token` or `IROH_RELAY_ACCESS_TOKEN`) matches the token in the app. Remember the env var **overrides** the file.
+- **`Connection did not reach established state within timeout` in the relay log**: usually harmless. The relay logs this for any connection that does not become a relay session within 30 seconds, which includes health checks, plain HTTP requests and idle connections a reverse proxy keeps open. It only points to a fault if clients also fail to connect; then check that your proxy passes WebSocket upgrades.
+- **`Stream terminated` in the relay log**: a client disconnected. Every **Test connection** ends with one.
 - **Relay won't start with a token set**: an empty `IROH_RELAY_ACCESS_TOKEN` (or an empty string in `access.shared_token`) is rejected at startup. Leave the env var unset if you are not using shared-token auth.
 
 ## References

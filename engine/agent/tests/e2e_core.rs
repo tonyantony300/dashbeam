@@ -37,7 +37,6 @@ async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
         Discoverability::PairedOnly,
         None,
         IdentityOptions {
-            use_keychain: false,
             honor_env_secret: false,
             device_type: None,
             default_display_name: None,

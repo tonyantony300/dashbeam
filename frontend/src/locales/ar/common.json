@@ -6,7 +6,7 @@
 		"transferUnavailable": "نقل الملفات غير متاح في معاينة الويب. نزّل تطبيق سطح المكتب لإرسال واستقبال الملفات."
 	},
 	"webPromo": {
-		"buyMeACoffee": "Buy me a coffee",
+		"buyMeACoffee": "ادعمني بفنجان قهوة",
 		"community": "المجتمع",
 		"compare": "قارن مع أدوات P2P أخرى",
 		"download": "عرض خيارات التنزيل",
@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "إرسال",
-		"subtitle": "شارك الملفات أو المجلدات عبر اتصالات مشفرة من نظير إلى نظير.",
+		"subtitle": "شارك الملفات أو المجلدات أو النصوص عبر اتصالات مشفرة من نظير إلى نظير.",
 		"stoppingTransmission": "إيقاف الإرسال...",
 		"startSharing": "بدء المشاركة",
 		"startingShare": "بدء المشاركة...",
@@ -58,11 +58,53 @@
 		"multipleFilesSelected": "{{name}} ... و {{count}} أخرى",
 		"browseFile": "تصفح الملف",
 		"browseFolder": "تصفح المجلد",
+		"browseText": "نص",
 		"addMoreFiles": "إضافة المزيد من الملفات",
 		"addMoreFolders": "إضافة المزيد من المجلدات",
 		"multipleItemsSelected": "{{firstName}} و {{count}} أخرى",
 		"removeFromSelection": "إزالة من التحديد",
+		"itemCount": "العناصر: {{count}}",
+		"calculatingSize": "جارٍ حساب الحجم…",
+		"sizeUnavailable": "الحجم غير متاح",
+		"reviewFiles": "مراجعة الملفات",
+		"searchFiles": "البحث في الملفات",
+		"noMatches": "لا توجد ملفات تطابق بحثك.",
+		"sortLabel": "ترتيب حسب",
+		"sortAdded": "ترتيب الإضافة",
+		"sortName": "الاسم",
+		"sortSize": "الأكبر أولاً",
+		"removedItem": "تمت إزالة {{name}}",
+		"removeItem": "إزالة {{name}}",
+		"removeAll": "إزالة الكل",
+		"text": {
+			"title": "اكتب رسالة",
+			"editTitle": "تعديل الرسالة",
+			"placeholder": "اكتب نصًا أو الصقه…",
+			"add": "إضافة",
+			"save": "حفظ",
+			"edit": "تعديل",
+			"itemLabel": "رسالة",
+			"shortcutHint": "{{shortcut}} للإضافة",
+			"longTextAsFile": "هذا النص طويل، لذا سيُستلَم كملف .txt بدلًا من رسالة.",
+			"addFailed": "تعذّرت إضافة هذا النص. يُرجى المحاولة مرة أخرى."
+		},
+		"addMore": "إضافة المزيد",
+		"categories": {
+			"folders": "المجلدات",
+			"photos": "الصور",
+			"videos": "الفيديوهات",
+			"audio": "الصوتيات",
+			"documents": "المستندات",
+			"archives": "الأرشيفات",
+			"other": "أخرى"
+		},
 		"copyToClipboard": "نسخ إلى الحافظة",
+		"shareReceiveLink": "مشاركة رابط الاستقبال",
+		"copyReceiveLink": "نسخ رابط الاستقبال",
+		"showReceiveQr": "إظهار رمز QR للاستقبال",
+		"receiveQrTitle": "رمز QR للاستقبال",
+		"scanToReceive": "امسح الرمز للاستقبال",
+		"shareMessageIntro": "نقل خاص عبر DashBeam",
 		"description": "الوصف (اختياري)",
 		"broadcastMode": {
 			"index": "بث",
@@ -77,6 +119,7 @@
 		},
 		"addFile": "إضافة ملف",
 		"addFolder": "إضافة مجلد",
+		"addText": "إضافة نص",
 		"clearSelection": "مسح التحديد",
 		"exitSharing": "إنهاء المشاركة",
 		"pairDevice": "اقتران الجهاز",
@@ -88,12 +131,15 @@
 			"inviteFailed": "تعذّر الوصول إلى الجهاز",
 			"inviteSent": "تم إرسال الدعوة",
 			"inviteSentDesc": "يمكنهم قبولها لبدء التنزيل.",
+			"inviteDeclined": "رفض {{name}} دعوتك",
+			"inviteDeclinedDesc": "يمكنك الإرسال مرة أخرى عندما يكون الطرف الآخر مستعدًا.",
 			"inviteSentTo": "تم إرسال الدعوة إلى {{name}}",
 			"pair": "اقتران",
 			"send": "إرسال",
 			"sending": "جارٍ الإرسال…",
 			"sent": "تم الإرسال",
 			"statusOffline": "غير متصل",
+			"statusConnecting": "جارٍ الاتصال...",
 			"statusOnline": "متصل",
 			"statusRePairRequired": "إعادة الاقتران مطلوبة",
 			"statusUnpaired": "غير مقترن",
@@ -102,19 +148,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
+				"emptyHint": "قم باقتران الأجهزة من الإعدادات، أو أرسل إلى جهاز قريب أدناه.",
 				"emptyTitle": "لا توجد أجهزة مقترنة بعد",
-				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
+				"hint": "اختر جهازًا مقترنًا أو قريبًا - يبدأ النقل عندما يقبل الطرف الآخر.",
 				"manageInSettings": "اقترن الأجهزة في الإعدادات",
 				"nodeUnavailable": "إرسال الأجهزة غير متاح حالياً. لا يزال بإمكانك استخدام النقل لمرة واحدة من التبويب الآخر.",
 				"searchNoResults": "لا توجد أجهزة مقترنة تطابق بحثك.",
 				"searchPlaceholder": "البحث في الأجهزة المقترنة",
-				"title": "Send to a device",
-				"pairedSection": "Paired",
-				"nearbySection": "Nearby - Pair & Send",
-				"nearbyEmpty": "No devices nearby."
+				"title": "إرسال إلى جهاز",
+				"pairedSection": "الأجهزة المقترنة",
+				"nearbySection": "الأجهزة القريبة - اقتران وإرسال",
+				"nearbyEmpty": "لا توجد أجهزة قريبة."
 			},
-			"devicesButton": "Send to a device",
+			"devicesButton": "إرسال إلى جهاز",
 			"link": {
 				"hint": "يمكن لأي شخص لديه هذا الرابط استقبال ملفاتك.",
 				"transferInProgress": "النقل قيد التقدم - افتح النقل لمرة واحدة لعرض التفاصيل.",
@@ -152,11 +198,25 @@
 		"acceptInvite": "قبول",
 		"browserDownloadsFallback": "مجلد تنزيلات المتصفح",
 		"browserDownloadsHint": "لا يمكن لهذا المتصفح اختيار مجلد الحفظ. سيتم تنزيل الملفات إلى موقع التنزيلات الافتراضي.",
+		"appDownloadsDefault": "تنزيلات التطبيق (افتراضي)",
+		"appDownloadsHint": "تُحفظ الملفات داخل التطبيق ما لم تختر مجلدًا. اختر مجلدًا لتحفظها في مكان يسهل الوصول إليه.",
+		"downloadFallbackTitle": "يُستخدم مجلد تنزيلات التطبيق",
+		"downloadFallbackDescription": "حُفظت الملفات في مجلد تنزيلات التطبيق: {{path}}",
+		"downloadFallbackSafDescription": "تعذّرت الكتابة في المجلد المحدد. حُفظت الملفات في مجلد تنزيلات التطبيق: {{path}}",
 		"declineInvite": "رفض",
 		"openReceiveTabHint": "افتح تبويب الاستقبال مرة واحدة، ثم حاول مرة أخرى.",
 		"pairedInvite": {
 			"changeFolder": "تغيير المجلد",
 			"saveTo": "حفظ في"
+		},
+		"receiveFromNearbyTitle": "ملف وارد من جهاز قريب",
+		"receiveFromNearbyDescription": "يريد {{sender}} (غير موثَّق) إرسال {{count}} ملف/ملفات ({{size}}) إليك.",
+		"receiveFromNearbyDescriptionNoSize": "يريد {{sender}} (غير موثَّق) إرسال {{count}} ملف/ملفات إليك.",
+		"nearbyInvite": {
+			"unverifiedSender": "غير موثَّق - لم يُقترن بهذا الجهاز بعد",
+			"fingerprintLabel": "رمز التحقق",
+			"fingerprintHint": "تأكد من أن هذا الرمز يطابق ما يظهر على شاشة {{sender}} قبل القبول.",
+			"fingerprintUnavailable": "تعذّر حساب رمز تحقق لهذا الجهاز، لذا لا يمكن تأكيده بأمان. ارفض واطلب من المرسل المحاولة مرة أخرى."
 		},
 		"receiveBusyDescription": "انتظر حتى ينتهي التنزيل الحالي قبل قبول ملف آخر.",
 		"receiveBusyTitle": "التنزيل قيد التقدم بالفعل",
@@ -165,15 +225,37 @@
 		"receiveFromPairedTitle": "ملف وارد من جهاز مقترن",
 		"saveLocation": "موقع الحفظ:",
 		"nearbyPairRequest": {
-			"title": "Pairing request",
-			"description": "{{sender}} wants to pair with this device.",
-			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+			"title": "طلب اقتران",
+			"description": "يريد {{sender}} الاقتران بهذا الجهاز.",
+			"descriptionWithType": "يريد {{sender}} ({{deviceType}}) الاقتران بهذا الجهاز."
+		},
+		"message": {
+			"label": "رسالة",
+			"titleUnknown": "رسالة جديدة",
+			"sentYou": "أرسل إليك رسالة",
+			"fromPairedTitle": "رسالة واردة من جهاز مقترن",
+			"fromNearbyTitle": "رسالة واردة من جهاز قريب",
+			"wantsToSend": "{{sender}} يريد إرسال رسالة إليك.",
+			"wantsToSendNearby": "{{sender}} (غير موثَّق) يريد إرسال رسالة إليك.",
+			"open": "فتح",
+			"openMessage": "فتح الرسالة",
+			"pairAndOpen": "اقتران وفتح",
+			"trustAndOpen": "وثوق وفتح",
+			"trustHint": "هذا الجهاز مقترن لكنه غير موثوق. ثِق به لتستلم رسائله وملفاته دون سؤالك.",
+			"ignore": "تجاهل",
+			"copy": "نسخ",
+			"copied": "تم النسخ",
+			"save": "حفظ كملف .txt",
+			"saved": "تم حفظ الرسالة",
+			"saveFailed": "تعذّر حفظ الرسالة",
+			"close": "إغلاق",
+			"next": "التالي ({{count}} أخرى)"
 		}
 	},
 	"transfer": {
 		"progress": "تقدم النقل",
 		"speed": "السرعة",
-		"eta": "ETA",
+		"eta": "الوقت المتبقي",
 		"timeRemaining": "الوقت المتبقي",
 		"calculating": "جارٍ الحساب...",
 		"complete": "اكتمل النقل!",
@@ -183,6 +265,8 @@
 		"open": "فتح",
 		"wasStopped": "تم إيقاف النقل قبل اكتماله.",
 		"successMessage": "تم إكمال عملية النقل بنجاح.",
+		"messageDelivered": "تم تسليم الرسالة!",
+		"messageDeliveredDesc": "تم استلام رسالتك على الجهاز الآخر.",
 		"file": "ملف",
 		"files": "ملفات",
 		"folder": "مجلد",
@@ -210,17 +294,23 @@
 		"receiveFailed": "فشل الاستقبال",
 		"receiveFailedDesc": "فشل استقبال الملف",
 		"openFolderFailed": "فشل فتح المجلد",
-		"openFolderFailedDesc": "فشل فتح مجلد التنزيل"
+		"openFolderFailedDesc": "فشل فتح مجلد التنزيل",
+		"openFolderUnavailableDesc": "حُفظت الملفات في المجلد الخاص بالتطبيق، ولا يمكن فتحه في مدير الملفات. اختر مجلد تنزيل قبل الاستقبال لتتمكن من فتحه من هنا."
 	},
 	"settings": {
 		"title": "الإعدادات",
 		"navItems": {
 			"appearance": "المظهر واللغة",
+			"changelog": "سجل التغييرات",
 			"general": "عام",
 			"network": "الشبكة",
 			"notification": "الإشعارات",
 			"devices": "الأجهزة",
 			"infra": "البنية التحتية"
+		},
+		"changelog": {
+			"current": "الحالي",
+			"empty": "لا توجد ملاحظات إصدار لهذه النسخة."
 		},
 		"theme": {
 			"description": "اختر المظهر المفضل لديك",
@@ -246,6 +336,11 @@
 					"label": "تصغير إلى منطقة الإعلام",
 					"description": "عند الإغلاق، تصغير التطبيق بدلًا من الخروج"
 				},
+				"trayOpen": "فتح",
+				"trayQuit": "خروج",
+				"trayNoDevices": "لا توجد أجهزة مقترنة",
+				"trayDevicesOnline": "الأجهزة المتصلة: {{online}} من {{total}}",
+				"trayDeviceOnline": "{{name}} - متصل",
 				"showProgressOnIcon": {
 					"label": "إظهار تقدم النقل على الأيقونة",
 					"description": "شريط تقدم فوق أيقونة التطبيق"
@@ -254,9 +349,14 @@
 					"label": "التشغيل عند بدء النظام",
 					"description": "تشغيل التطبيق تلقائيًا عند بدء النظام"
 				},
+				"runOnSystemStartupFailed": "تعذّر تغيير إعداد التشغيل عند بدء النظام",
 				"contextMenu": {
 					"label": "قائمة سياق مستكشف الملفات",
-					"description": "إضافة «إرسال باستخدام DashBeam» إلى قائمة النقر بزر الماوس الأيمن في مستكشف Windows"
+					"description": "إضافة «إرسال باستخدام DashBeam» إلى قائمة النقر بزر الماوس الأيمن في مستكشف Windows",
+					"linux": {
+						"label": "قائمة النقر بزر الماوس الأيمن في Files",
+						"description": "إضافة «Send with DashBeam» إلى قائمة Scripts عند النقر بزر الماوس الأيمن في GNOME Files (Nautilus)"
+					}
 				}
 			},
 			"broadcast": {
@@ -265,6 +365,31 @@
 					"label": "إظهار مفتاح البث أثناء المشاركة",
 					"description": "عرض مفتاح بث على شاشة المشاركة حتى يتمكن عدة مستقبلين من تنزيل نفس الملفات في وقت واحد."
 				}
+			},
+			"relayStatus": {
+				"title": "الترحيل",
+				"showToggle": {
+					"label": "إظهار حالة الترحيل في التذييل",
+					"description": "عرض مؤشر للترحيل في التذييل يوضح الترحيل المتصل به وعنوانه."
+				}
+			},
+			"notifications": {
+				"title": "الإشعارات",
+				"label": "إظهار إشعارات النظام",
+				"description": "تلقَّ إشعارات بطلبات الاقتران والملفات الواردة والتنزيلات المكتملة عندما لا يكون DashBeam أمامك"
+			},
+			"debugMode": {
+				"label": "سجل التصحيح",
+				"description": "تسجيل بيانات تشخيصية مفصلة عن عمليات النقل والاتصالات والترحيل والاقتران لتتمكن من إرفاقها ببلاغ عن خطأ. معطّل افتراضيًا، ويتوقف تلقائيًا بعد 7 أيام.",
+				"restartTitle": "إعادة التشغيل مطلوبة",
+				"restartDescription": "أعد تشغيل DashBeam لتطبيق هذا التغيير.",
+				"pendingOn": "يبدأ سجل التصحيح بعد إعادة تشغيل DashBeam.",
+				"pendingOff": "يتوقف سجل التصحيح بعد إعادة تشغيل DashBeam.",
+				"save": "حفظ بيانات التشخيص…",
+				"savedTitle": "حُفظت بيانات التشخيص",
+				"savedDescription": "أرفق هذا الملف ببلاغ الخطأ. راجعه أولًا، لأنه يتضمن عناوين IP ومعرّفات الأجهزة واسم جهازك وأسماء الملفات التي شاركتها.",
+				"clear": "مسح السجلات",
+				"clearedTitle": "تم مسح السجلات"
 			}
 		},
 		"network": {
@@ -356,6 +481,9 @@
 			"hostExpiresIn": "ينتهي خلال {{seconds}} ث.",
 			"hostHint": "امسح أو انسخ هذا الرمز على الجهاز الذي تريد اقترانه. يمكنك إغلاق هذا الحوار - يبقى الاقتران مفتوحاً حتى انتهاء صلاحيته.",
 			"hostStillOpen": "في انتظار انضمام جهاز - الاقتران مفتوح لمدة {{seconds}} ث.",
+			"hostOpenedToast": "الاقتران مفتوح لمدة {{seconds}} ث",
+			"hostClosedToast": "أُغلقت نافذة الاقتران",
+			"copyOpensPairingHint": "انسخ الرمز لفتح الاقتران لمدة 3 دقائق. الصقه على الجهاز الآخر.",
 			"joinHint": "الصق رمز الاقتران من جهازك الآخر.",
 			"nameSaveFailed": "تعذّر حفظ اسم الجهاز",
 			"nameSaved": "تم حفظ اسم الجهاز",
@@ -370,8 +498,18 @@
 			"pairingCode": "رمز الاقتران",
 			"relayChangePairedHint": "تبقى الأجهزة المقترنة في القائمة. قد لا يعمل الإرسال المقترن حتى يتمكن كلا الجهازين من الوصول إلى بعضهما على إعداد الشبكة الجديد.",
 			"removeDevice": "إزالة الجهاز",
+			"removingDevice": "جارٍ إزالة الجهاز…",
+			"removeConfirmTitle": "إزالة {{name}}؟",
+			"removeConfirmBody": "سيُلغى اقتران هذا الجهاز. ستحتاج إلى الاقتران مرة أخرى برمز جديد قبل أن تتمكن من إرسال الملفات بينهما.",
+			"removeConfirmAction": "إزالة الجهاز",
 			"removeFailed": "تعذّرت إزالة الجهاز",
 			"rename": "إعادة التسمية",
+			"trust": "وثوق",
+			"trustAria": "الوثوق بـ {{name}}",
+			"trustFailed": "تعذّر تغيير حالة الوثوق",
+			"trustConfirmTitle": "الوثوق بـ {{name}}؟",
+			"trustConfirmBody": "الوثوق بهذا الجهاز يسمح له بوضع أي ملف على هذا النظام دون سؤالك أولًا - بما في ذلك ملفات قد يتبيّن أنها ضارة. لا تثق إلا بجهاز تملكه أو تتحكم فيه.",
+			"trustConfirmAction": "الوثوق بالجهاز",
 			"renameDevice": "إعادة تسمية الجهاز المقترن",
 			"renameDeviceHint": "يغيّر هذا الاسم على هذا الجهاز فقط - ولا يعيد تسمية الطرف الآخر.",
 			"renameThisDevice": "إعادة تسمية هذا الجهاز",
@@ -381,6 +519,7 @@
 			"searchPlaceholder": "البحث في الأجهزة المقترنة",
 			"showQrCode": "إظهار رمز الاقتران",
 			"statusOffline": "غير متصل",
+			"statusConnecting": "جارٍ الاتصال...",
 			"statusOnline": "متصل",
 			"statusRePairRequired": "إعادة الاقتران مطلوبة",
 			"statusUnpaired": "غير مقترن",
@@ -389,10 +528,25 @@
 			"title": "الأجهزة المقترنة",
 			"unpairedHint": "أزال هذا الجهاز الاقتران. أزله من قائمتك.",
 			"nearby": {
-				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
-				"pair": "Pair",
-				"pairing": "Pairing…",
-				"pairDeclined": "{{name}} declined the pairing request"
+				"heading": "الأجهزة القريبة",
+				"hint": "أجهزة على شبكتك المحلية لم تُقترن بعد. اقترن بها من هنا، أو ابدأ مشاركة واستخدم «إرسال إلى جهاز» لإرسال الملفات.",
+				"empty": "لم يُعثر على أجهزة قريبة.",
+				"unverified": "غير موثَّق",
+				"pair": "اقتران",
+				"pairing": "جارٍ الاقتران…",
+				"pairDeclined": "رفض {{name}} طلب الاقتران",
+				"inviteFailed": "تعذّر الوصول إلى هذا الجهاز",
+				"unavailableTitle": "ميزة الأجهزة القريبة غير متاحة",
+				"discoverabilityPairedOnlyHint": "يمكن للأجهزة القريبة أن ترى وجود هذا الجهاز، لكن دون اسمه.",
+				"discoverabilityOffHint": "لن يظهر هذا الجهاز على الشبكة المحلية. لا يزال بإمكانك العثور على الأجهزة الأخرى والإرسال إليها.",
+				"discoverabilityTitle": "إمكانية اكتشاف جهازك",
+				"discoverabilityDescription": "تحكم في كيفية عثور الأجهزة الأخرى على شبكتك المحلية على هذا الجهاز.",
+				"discoverabilityEveryone": "الجميع",
+				"discoverabilityEveryoneDesc": "جهازك واسمه مرئيان لكل الأجهزة القريبة على الشبكة المحلية.",
+				"discoverabilityPairedOnly": "الأجهزة المقترنة فقط",
+				"discoverabilityPairedOnlyDesc": "يمكن للأجهزة القريبة أن ترى وجود هذا الجهاز، لكن دون اسمه.",
+				"discoverabilityOff": "إيقاف",
+				"discoverabilityOffDesc": "لن يظهر هذا الجهاز على الشبكة المحلية. لا يزال بإمكانك العثور على الأجهزة الأخرى والإرسال إليها."
 			}
 		}
 	},
@@ -408,7 +562,31 @@
 		"checkFailed": "فشل التحقق",
 		"checkFailedDesc": "تعذر التحقق من التحديثات",
 		"installFailed": "فشل التثبيت",
-		"installFailedDesc": "تعذر تثبيت التحديث"
+		"installFailedDesc": "تعذر تثبيت التحديث",
+		"portableTitle": "نسخة محمولة",
+		"portableDescription": "أنت تستخدم نسخة ZIP المحمولة. التحديث التلقائي غير متاح - نزّل أحدث نسخة محمولة من GitHub Releases عندما تريد الترقية.",
+		"downloadingTitle": "جارٍ تنزيل الإصدار {{version}}",
+		"installingTitle": "جارٍ تثبيت التحديث…",
+		"readyTitle": "الإصدار {{version}} جاهز",
+		"restartNow": "إعادة التشغيل الآن",
+		"restarting": "جارٍ إعادة التشغيل…",
+		"restartAnyway": "إعادة التشغيل على أي حال",
+		"restartBusyDescription": "توجد عملية نقل جارية. إعادة التشغيل الآن ستلغيها.",
+		"restartFailed": "فشلت إعادة التشغيل",
+		"restartFailedDesc": "تعذّرت إعادة التشغيل. أغلق DashBeam وأعد فتحه لإكمال التحديث.",
+		"cancel": "إلغاء",
+		"dismiss": "تجاهل",
+		"download": "تنزيل",
+		"sideloadHint": "يُثبَّت بتنزيل ملف APK الجديد من صفحة الإصدار.",
+		"restartToUpdate": "أعد التشغيل للتحديث",
+		"updateFailedReason": "فشل التحديث: {{reason}}",
+		"downloadManually": "التنزيل يدويًا",
+		"whatsNew": "الجديد",
+		"whatsNewTitle": "الجديد في {{version}}",
+		"whatsNewUnavailable": "تعذّر تحميل ملاحظات الإصدار. يمكنك قراءتها على GitHub.",
+		"viewOnGithub": "عرض على GitHub",
+		"close": "إغلاق",
+		"lastChecked": "آخر تحقق: {{time}}"
 	},
 	"android": {
 		"preparingFile": "جارٍ تحضير الملف..."
@@ -440,5 +618,107 @@
 			"disabledNote": "الترحيل متوقف. اتصالات مباشرة فقط، لذا قد تفشل عمليات النقل عبر الجدران النارية الصارمة أو NAT."
 		}
 	},
-	"comingSoon": "قريبًا"
+	"pairing": {
+		"verification": {
+			"title": "أكّد هويتك",
+			"description": "في انتظار قبول {{name}}.",
+			"unavailable": "تعذّر حساب رمز تحقق لهذا الجهاز. لن يتمكن {{name}} من التأكد من هويتك.",
+			"close": "إغلاق"
+		}
+	},
+	"comingSoon": "قريبًا",
+	"supportPrompt": {
+		"title": "هل يعجبك DashBeam؟",
+		"transferStats": "نقلت هذه العملية {{size}} بسرعة {{speed}}.",
+		"transferSize": "نقلت هذه العملية {{size}}.",
+		"body": "DashBeam مجاني ومفتوح المصدر. إذا وفّر عليك الوقت، فكّر في دعمه.",
+		"githubSponsors": "ادعم عبر GitHub",
+		"kofi": "ادعم عبر Ko-fi",
+		"buyMeACoffee": "اشترِ لي قهوة",
+		"survey": "ساعد في تشكيل DashBeam Pro: شارك في استطلاع لمدة دقيقة",
+		"maybeLater": "ربما لاحقًا",
+		"dontAskAgain": "لا تسألني مجددًا"
+	},
+	"notifications": {
+		"pairRequestTitle": "يريد {{sender}} الاقتران",
+		"pairRequestBody": "افتح DashBeam للقبول أو الرفض",
+		"inviteTitle": "يرسل إليك {{sender}} ملفات",
+		"nearbyInviteTitle": "{{sender}} القريب منك يريد إرسال ملفات إليك",
+		"messageTitle": "{{sender}} أرسل إليك رسالة",
+		"nearbyMessageTitle": "{{sender}} القريب منك يريد إرسال رسالة إليك",
+		"messageBody": "افتح DashBeam لقراءتها",
+		"autoAcceptTitle": "جارٍ الاستقبال من {{sender}}",
+		"autoAcceptBody": "الملفات: {{count}} · {{size}} · قُبلت تلقائيًا",
+		"autoAcceptBodyNoSize": "الملفات: {{count}} · قُبلت تلقائيًا",
+		"inviteBody": "الملفات: {{count}} · {{size}}",
+		"inviteBodyNoSize": "الملفات: {{count}}",
+		"declinedTitle": "رفض {{sender}}",
+		"declinedBody": "لم يُقبل طلبك",
+		"pairedTitle": "تم اقتران الجهاز",
+		"pairedBody": "أصبح {{name}} مقترنًا الآن"
+	},
+	"history": {
+		"title": "السجل",
+		"clearAll": "مسح الكل",
+		"clearAllConfirmTitle": "مسح السجل بالكامل؟",
+		"clearAllConfirmBody": "يزيل هذا كل عمليات النقل من هذه القائمة ويحرّر أي تنزيلات جزئية متبقية. لا يحذف الملفات التي استقبلتها بالفعل.",
+		"clearAllDone": "تم مسح السجل",
+		"clearAllFailed": "تعذّر مسح السجل",
+		"removeFailed": "تعذّرت إزالة عملية النقل هذه",
+		"filters": {
+			"all": "الكل",
+			"completed": "المكتملة",
+			"failed": "الفاشلة",
+			"cancelled": "الملغاة",
+			"interrupted": "المتوقفة",
+			"count": "المعروض: {{count}}"
+		},
+		"status": {
+			"inProgress": "قيد التنفيذ",
+			"completed": "مكتملة",
+			"failed": "فاشلة",
+			"cancelled": "ملغاة",
+			"interrupted": "متوقفة"
+		},
+		"empty": {
+			"title": "لا شيء هنا بعد",
+			"filtered": "لا توجد عمليات نقل تطابق هذا المرشح.",
+			"description": "ستظهر هنا الملفات التي ترسلها وتستقبلها."
+		},
+		"row": {
+			"items": "العناصر: {{count}}",
+			"devices": "الأجهزة: {{count}}",
+			"directionSent": "مُرسَلة",
+			"directionReceived": "مُستقبَلة",
+			"unknownItem": "عنصر غير معروف",
+			"message": "رسالة",
+			"unknownDevice": "جهاز غير معروف",
+			"duration": "المدة المستغرقة",
+			"speed": "السرعة",
+			"savedTo": "حُفظت في",
+			"error": "الخطأ",
+			"toggleDetails": "إظهار التفاصيل",
+			"conflicts": "أُعيدت تسمية بعض الملفات ({{count}}) لتجنب الكتابة فوق ملفات موجودة.",
+			"remove": "إزالة من السجل",
+			"removeConfirmTitle": "إزالة عملية النقل هذه؟",
+			"removeConfirmBody": "يزيل هذا الإدخال من سجلك. تبقى الملفات التي استقبلتها بالفعل على هذا الجهاز.",
+			"removeConfirmBodyResumable": "يزيل هذا الإدخال من سجلك ويحرّر {{size}} من البيانات الجزئية المتبقية، فلا يمكن استئناف عملية النقل هذه بعد ذلك. تبقى الملفات التي استقبلتها بالفعل على هذا الجهاز.",
+			"open": "فتح",
+			"openFailed": "تعذّر فتح عملية النقل هذه",
+			"missingTitle": "الملفات لم تعد موجودة",
+			"missingBody": "لم يتبقَّ شيء من عملية النقل هذه في {{path}}. نُقلت الملفات أو حُذفت بعد انتهاء النقل.",
+			"unknownDestination": "وجهتها"
+		},
+		"temp": {
+			"cleared": "تم تحرير المساحة",
+			"clearFailed": "تعذّر تحرير هذه المساحة",
+			"clearSized": "تحرير {{size}}"
+		},
+		"settings": {
+			"title": "سجل عمليات النقل",
+			"description": "احتفظ بسجل لما ترسله وتستقبله على هذا الجهاز.",
+			"toggle": "تسجيل عمليات النقل",
+			"toggleHint": "إيقاف هذا الخيار يمنع إضافة إدخالات جديدة. يبقى كل ما سُجِّل حتى تمسحه."
+		}
+	}
 }

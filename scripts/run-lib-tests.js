@@ -34,9 +34,16 @@ function run(command, args) {
 rmSync(outputDir, { recursive: true, force: true })
 run(process.execPath, [tscBin, '-p', 'tsconfig.lib-test.json'])
 
+// Release-script tests are plain JS and run from source.
+const scriptTests = readdirSync('scripts')
+	.filter((name) => name.endsWith('.test.js'))
+	.sort()
+	.map((name) => join('scripts', name))
+
 const testFiles = testDirs
 	.filter((testDir) => existsSync(testDir))
 	.flatMap((testDir) => collectTestFiles(testDir))
+	.concat(scriptTests)
 if (testFiles.length === 0) {
 	console.error(`No lib tests found in ${testDirs.join(', ')}`)
 	process.exit(1)

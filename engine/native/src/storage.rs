@@ -1,9 +1,8 @@
 //! Native filesystem blob store creation.
 
-use crate::types::AutoCleanupDir;
 use anyhow::Context;
 use data_encoding::HEXLOWER;
-use iroh_blobs::store::fs::FsStore;
+use iroh_blobs::store::fs::{options::Options, FsStore};
 use rand::RngExt;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +16,8 @@ pub static TEMP_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub const SEND_DIR_PREFIX: &str = ".dashbeam-send-";
 /// Directory name prefix of every partial-receive blob store.
 pub const RECV_DIR_PREFIX: &str = ".dashbeam-recv-";
+/// Prefix of a directory holding one staged text item (see `text_item`).
+pub const TEXT_DIR_PREFIX: &str = ".dashbeam-text-";
 /// Prefixes older builds used. Never created any more; the shell still sweeps
 /// them at launch so an upgrade leaves nothing behind in the temp dir.
 pub const LEGACY_DIR_PREFIXES: [&str; 2] = [".sendme-send-", ".sendme-recv-"];
@@ -27,56 +28,215 @@ pub fn new_send_blobs_dir() -> PathBuf {
 }
 
 pub async fn create_send_store(dir: &Path) -> anyhow::Result<FsStore> {
-    tokio::fs::create_dir_all(dir)
-        .await
-        .with_context(|| format!("failed to create send store dir {}", dir.display()))?;
-    FsStore::load(dir)
+    let mut options = Options::new(dir);
+    // Shared files are referenced where they are (`ImportMode::TryReference`).
+    // By default a file up to 16 KiB is instead copied into the store's
+    // database, which rewrites several times its size on disk and keeps it in
+    // memory: for many small files, the share would mostly write.
+    options.inline.max_data_inlined = 0;
+    // The store is temporary and deleted with the share, so durability buys
+    // nothing: commit the import's entries on the time limit alone instead of
+    // every 1000 files, which rewrote the database dozens of times.
+    options.batch.max_write_batch = usize::MAX;
+    open_store(dir, options)
         .await
         .with_context(|| format!("failed to load send store at {}", dir.display()))
 }
 
-/// How long opening a partial-receive store may take before it's set aside.
-const RECV_STORE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+/// Whether partial receives are staged inside the destination folder, so the
+/// bytes never touch the system temp drive and the export is a rename. Android
+/// receives into app-private staging and exports that whole tree afterwards, so
+/// a store placed there would be exported along with the files.
+pub fn stages_in_destination() -> bool {
+    !cfg!(target_os = "android")
+}
 
-pub async fn create_recv_store(hash_hex: &str) -> anyhow::Result<(FsStore, PathBuf)> {
-    let dir_name = format!("{RECV_DIR_PREFIX}{hash_hex}");
-    let path = temp_dir().join(dir_name);
-    match tokio::time::timeout(RECV_STORE_LOAD_TIMEOUT, FsStore::load(&path)).await {
-        Ok(store) => {
-            let store = store
-                .with_context(|| format!("failed to load recv store at {}", path.display()))?;
-            Ok((store, path))
-        }
-        // A store left by a process that died mid-download can hang `load`
-        // forever, wedging every later download of the same content. Move it
-        // aside (the prefix keeps it in the launch sweep) and start fresh.
-        Err(_) => {
-            let suffix = HEXLOWER.encode(&rand::rng().random::<[u8; 4]>());
-            let aside = temp_dir().join(format!("{RECV_DIR_PREFIX}{hash_hex}-unreadable-{suffix}"));
-            std::fs::rename(&path, &aside).with_context(|| {
-                format!(
-                    "partial download store {} did not open; remove it and retry",
-                    path.display()
-                )
-            })?;
-            tracing::warn!(
-                store = %path.display(),
-                moved_to = %aside.display(),
-                "partial download store did not open in time; starting fresh"
-            );
-            let store = tokio::time::timeout(RECV_STORE_LOAD_TIMEOUT, FsStore::load(&path))
-                .await
-                .context("recv store load timed out")?
-                .with_context(|| format!("failed to load recv store at {}", path.display()))?;
-            Ok((store, path))
-        }
+/// The partial-receive store for `hash_hex` under the temp dir: the only
+/// location on Android, the fallback everywhere else.
+pub fn temp_recv_store_dir(hash_hex: &str) -> PathBuf {
+    temp_dir().join(format!("{RECV_DIR_PREFIX}{hash_hex}"))
+}
+
+/// Where a receive of `hash_hex` bound for `output_dir` is staged.
+pub fn recv_store_dir(hash_hex: &str, output_dir: &Path) -> PathBuf {
+    if stages_in_destination() {
+        output_dir.join(format!("{RECV_DIR_PREFIX}{hash_hex}"))
+    } else {
+        temp_recv_store_dir(hash_hex)
     }
 }
 
-pub fn recv_cleanup_guard(path: PathBuf) -> AutoCleanupDir {
-    AutoCleanupDir::new(path)
+/// Prepares the directory a receive stages its files in and returns it.
+/// Prefers the destination folder and falls back to the temp dir when the
+/// destination cannot be written to.
+pub async fn create_recv_store(hash_hex: &str, output_dir: &Path) -> anyhow::Result<PathBuf> {
+    let fallback = temp_recv_store_dir(hash_hex);
+    let staged = recv_store_dir(hash_hex, output_dir);
+    if staged != fallback {
+        match prepare_staging(&staged).await {
+            Ok(()) => {
+                hide_dir(&staged);
+                return Ok(staged);
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "cannot stage receive in {}, using the temp dir: {e:#}",
+                    staged.display()
+                );
+                // Unusable, and nothing will resume from it: a leftover here
+                // would be orphaned once the temp-dir receive succeeds.
+                let _ = tokio::fs::remove_dir_all(&staged).await;
+            }
+        }
+    }
+    prepare_staging(&fallback)
+        .await
+        .with_context(|| format!("failed to prepare recv store at {}", fallback.display()))?;
+    Ok(fallback)
 }
+
+/// Builds before staged files kept a partial receive in an iroh-blobs store
+/// (`blobs.db` beside `data/`) under the same name. Nothing reads that layout
+/// any more, so such a leftover is deleted rather than resumed from: its
+/// files are fetched again, and none of it lingers once the receive succeeds.
+const LEGACY_STORE_DB: &str = "blobs.db";
+
+async fn prepare_staging(dir: &Path) -> anyhow::Result<()> {
+    if tokio::fs::try_exists(dir.join(LEGACY_STORE_DB))
+        .await
+        .unwrap_or(false)
+    {
+        tracing::info!(
+            "clearing a blob store left by an older build at {}",
+            dir.display()
+        );
+        tokio::fs::remove_dir_all(dir)
+            .await
+            .with_context(|| format!("cannot clear the old store at {}", dir.display()))?;
+    }
+    probe_dir(dir, false).await
+}
+
+/// How long a store may take to open before it is treated as failed.
+const STORE_OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Opens a blob store in `dir`, never hanging.
+///
+/// What the store needs (a writable directory and file locking) is probed with
+/// plain file operations first, so an unusable folder fails fast with a clear
+/// reason. The open itself is bounded as a backstop: iroh-blobs before 0.104
+/// deadlocked instead of returning an error when its setup failed.
+async fn open_store(dir: &Path, options: Options) -> anyhow::Result<FsStore> {
+    probe_dir(dir, true).await?;
+    let load = FsStore::load_with_opts(dir.join("blobs.db"), options);
+    match tokio::time::timeout(STORE_OPEN_TIMEOUT, load).await {
+        Ok(store) => Ok(store?),
+        Err(_) => anyhow::bail!("timed out opening the blob store"),
+    }
+}
+
+/// Creates `dir` and checks that files can be created in it and, when
+/// `needs_lock` (a blob store's database), locked.
+async fn probe_dir(dir: &Path, needs_lock: bool) -> anyhow::Result<()> {
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || probe_dir_blocking(&dir, needs_lock))
+        .await
+        .context("store probe panicked")?
+}
+
+fn probe_dir_blocking(dir: &Path, needs_lock: bool) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir).context("cannot create the store dir")?;
+    let probe = dir.join(".probe");
+    let result = (|| {
+        let file = std::fs::File::create(&probe).context("store dir is not writable")?;
+        // std has no `try_lock` on Android (always `Unsupported`), and redb
+        // opens unlocked there anyway; the store only ever lives in app cache.
+        #[cfg(not(target_os = "android"))]
+        if needs_lock {
+            file.try_lock()
+                .map_err(|e| anyhow::anyhow!("file locking unavailable: {e}"))?;
+            file.unlock().context("file locking unavailable")?;
+        }
+        #[cfg(target_os = "android")]
+        let _ = needs_lock;
+        drop(file);
+        anyhow::Ok(())
+    })();
+    let _ = std::fs::remove_file(&probe);
+    result
+}
+
+/// Dot-prefixed names are not hidden on Windows; set the attribute so the
+/// staging folder stays out of the user's way in Explorer.
+#[cfg(windows)]
+fn hide_dir(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN};
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call.
+    if unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) } == 0 {
+        tracing::debug!("could not hide {}", path.display());
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_dir(_path: &Path) {}
 
 pub fn temp_dir() -> PathBuf {
     TEMP_DIR.get().cloned().unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn a_store_left_by_an_older_build_is_cleared_before_staging() {
+        let output = tempfile::TempDir::new().expect("tempdir");
+        let hash = random_hash();
+        let legacy = recv_store_dir(&hash, output.path());
+        std::fs::create_dir_all(legacy.join("data")).expect("mkdir");
+        std::fs::write(legacy.join(LEGACY_STORE_DB), b"db").expect("write");
+
+        let staging = create_recv_store(&hash, output.path())
+            .await
+            .expect("staging");
+
+        assert_eq!(staging, legacy);
+        assert!(std::fs::read_dir(&staging).expect("read").next().is_none());
+    }
+
+    fn random_hash() -> String {
+        HEXLOWER.encode(&rand::rng().random::<[u8; 32]>())
+    }
+
+    /// Regression: this used to hang forever inside iroh-blobs.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn opening_a_store_where_a_file_sits_fails_instead_of_hanging() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let blocked = dir.path().join("store");
+        std::fs::write(&blocked, b"not a directory").expect("write");
+
+        let open = open_store(&blocked, Options::new(&blocked));
+        let opened = tokio::time::timeout(std::time::Duration::from_secs(10), open)
+            .await
+            .expect("open_store must return, not hang");
+
+        assert!(opened.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_store_opens_in_a_usable_directory() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let store_dir = dir.path().join("store");
+
+        let store = open_store(&store_dir, Options::new(&store_dir))
+            .await
+            .expect("open");
+
+        assert!(!store_dir.join(".probe").exists(), "the probe cleans up");
+        store.shutdown().await.expect("shutdown");
+    }
 }

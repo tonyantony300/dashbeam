@@ -22,33 +22,14 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "value=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish x64 MSI to WinGet
+      # One submission per version: separate steps would open competing PRs for the
+      # same version. The existing manifest lists x64 MSI + NSIS, so keep both.
+      # Tauri NSIS uses arm64 (not aarch64) for Windows ARM setup.exe names.
+      - name: Publish to WinGet
         uses: vedantmgoyal2009/winget-releaser@4ffc7888bffd451b357355dc214d43bb9f23917e
         with:
           identifier: TonyAntony.DashBeam
-          installers-regex: '^DashBeam_.*_x64_.*\.msi$'
-          version: ${{ steps.version.outputs.value }}
-          release-tag: ${{ steps.version.outputs.tag }}
-          token: ${{ secrets.WINGET_TOKEN }}
-          installer-type: wix
-          root-locale: en-US
-          locale: en-US
-          publisher: Tony Antony
-          package-name: DashBeam
-          short-description: Fast, private file sharing over networks.
-          license: AGPL-3.0
-          copyright: Copyright (c) 2026 Tony Antony
-          urls: |
-            Homepage: https://github.com/tonyantony300/dashbeam
-            License: https://github.com/tonyantony300/dashbeam/blob/main/LICENSE
-
-      # ARM64 Windows builds ship NSIS only (WiX MSI is not produced for aarch64 cross-builds).
-      - name: Publish ARM64 NSIS to WinGet
-        uses: vedantmgoyal2009/winget-releaser@4ffc7888bffd451b357355dc214d43bb9f23917e
-        with:
-          identifier: TonyAntony.DashBeam
-          # Tauri NSIS uses arm64 (not aarch64) for Windows ARM setup.exe names.
-          installers-regex: '^DashBeam_.*_arm64-setup\.exe$'
+          installers-regex: '^DashBeam_.*_(x64_en-US\.msi|x64-setup\.exe|arm64-setup\.exe)$'
           version: ${{ steps.version.outputs.value }}
           release-tag: ${{ steps.version.outputs.tag }}
           token: ${{ secrets.WINGET_TOKEN }}

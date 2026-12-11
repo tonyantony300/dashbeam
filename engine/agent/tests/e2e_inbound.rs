@@ -69,7 +69,6 @@ async fn spawn_sender(name: &str, discoverability: Discoverability) -> Sender {
         discoverability,
         Some(events.clone()),
         IdentityOptions {
-            use_keychain: false,
             honor_env_secret: false,
             device_type: None,
             default_display_name: None,
@@ -160,6 +159,8 @@ async fn share(dir: &Path, name: &str, contents: &[u8]) -> SendResult {
         thumbnail: None,
         mime_type: None,
         items: None,
+        kind: None,
+        text_preview: None,
     };
     engine::start_share_items(vec![path], SendOptions::default(), &None, Some(metadata))
         .await
@@ -170,7 +171,7 @@ async fn invite(sender: &Sender, agent: &AgentService, ticket: &str, size: u64) 
     let to = agent.identity().endpoint_id;
     let end = tokio::time::Instant::now() + DEADLINE;
     loop {
-        if let Ok(true) = sender.node.invite_paired_device(&to, ticket, 1, size).await {
+        if let Ok(true) = sender.node.invite_paired_device(&to, ticket, 1, size, None).await {
             return;
         }
         assert!(tokio::time::Instant::now() < end, "invite never delivered");
@@ -381,7 +382,7 @@ async fn nearby_invite_declined_without_approval() {
     let shared = share(src.path(), "hi.txt", b"hi").await;
     let delivered = sender
         .node
-        .invite_nearby_device(&agent_id, &shared.ticket, 1, 2)
+        .invite_nearby_device(&agent_id, &shared.ticket, 1, 2, None)
         .await
         .expect("nearby invite");
     assert!(delivered);
@@ -451,7 +452,7 @@ async fn preapproved_nearby_invite_is_received() {
     let shared = share(src.path(), "hi.txt", b"hi there").await;
     let delivered = sender
         .node
-        .invite_nearby_device(&agent_id, &shared.ticket, 1, 8)
+        .invite_nearby_device(&agent_id, &shared.ticket, 1, 8, None)
         .await
         .expect("nearby invite");
     assert!(delivered);
@@ -486,7 +487,7 @@ async fn flag_holds_nearby_invite_for_accept_incoming() {
     let shared = share(src.path(), "hi.txt", b"hello").await;
     let delivered = sender
         .node
-        .invite_nearby_device(&agent_id, &shared.ticket, 1, 5)
+        .invite_nearby_device(&agent_id, &shared.ticket, 1, 5, None)
         .await
         .expect("nearby invite");
     assert!(delivered);

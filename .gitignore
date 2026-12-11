@@ -131,6 +131,8 @@ src-tauri/gen/*
 !CONTRIBUTING.md
 !SECURITY.md
 !CODE_OF_CONDUCT.md
+# Release notes, one per version; compiled into the app
+!changelog/*.md
 
 # Project docs (kept local; not published)
 # Use docs/* (not docs/) so docs/readme/ can be re-included
@@ -158,3 +160,6 @@ result-*
 
 # flatpak-builder-lint scratch dir (created when linting the manifest locally)
 .flatpak-builder/
+
+# Mac App Store profile, written by CI (macos-app-store.yml)
+src-tauri/macos/embedded.provisionprofile

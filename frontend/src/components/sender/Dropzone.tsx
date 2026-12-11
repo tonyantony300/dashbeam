@@ -1,31 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { invoke } from '@/lib/platform-api'
-import {
-	ChevronDown,
-	ChevronRight,
-	FilePlus,
-	FolderPlus,
-	Plus,
-	Upload,
-	X,
-} from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Upload } from 'lucide-react'
+import { useState } from 'react'
+import { getPathBaseName } from '@/lib/selection-summary'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { DropzoneProps } from '../../types/sender'
-import { getPreviewFileIcon } from '../../lib/fileIcons'
-import { Button } from '../ui/button'
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../ui/menu'
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from '../ui/tooltip'
-
-const getPathBaseName = (path: string) => {
-	const normalized = path.replace(/\\/g, '/')
-	return normalized.split('/').pop() ?? path
-}
+import { SelectionSummary } from './SelectionSummary'
 
 export function Dropzone({
 	isDragActive,
@@ -37,107 +16,44 @@ export function Dropzone({
 	onToggleFullPath,
 	onAddFiles,
 	onAddFolders,
-	onRemoveSelectedPath,
+	onAddText,
+	onEditText,
+	onRemoveSelectedPaths,
 	onClearSelection,
+	onRestoreSelectedPaths,
 	onEmptyClick,
 	dropzoneDragProps,
 }: DropzoneProps) {
 	const { t } = useTranslation()
 	const hasSelection = selectedPaths.length > 0
-	const [mimeTypesByPath, setMimeTypesByPath] = useState<
-		Record<string, string>
-	>({})
-	const previewScrollerRef = useRef<HTMLDivElement | null>(null)
-	const previewScrollerCleanupRef = useRef<(() => void) | null>(null)
-	const [_canScrollLeft, setCanScrollLeft] = useState(false)
-	const [_canScrollRight, setCanScrollRight] = useState(false)
-
-	useEffect(() => {
-		if (!selectedPaths.length) {
-			setMimeTypesByPath({})
-			return
-		}
-
-		let mounted = true
-		void (async () => {
-			try {
-				const mimeTypes = await invoke<(string | null)[]>(
-					'get_paths_mime_types',
-					{
-						paths: selectedPaths,
-					}
-				)
-				if (!mounted) return
-
-				const nextMap: Record<string, string> = {}
-				for (const [index, path] of selectedPaths.entries()) {
-					const mimeType = mimeTypes[index]
-					if (mimeType) nextMap[path] = mimeType
-				}
-				setMimeTypesByPath(nextMap)
-			} catch (error) {
-				console.error('Failed to resolve mime types for selected paths:', error)
+	// The selection as it was before the last removal.
+	const [removal, setRemoval] = useState<{
+		paths: string[]
+		message: string
+	} | null>(null)
+	const undo = removal
+		? {
+				message: removal.message,
+				onUndo: () => {
+					setRemoval(null)
+					onRestoreSelectedPaths(removal.paths)
+				},
 			}
-		})()
+		: null
 
-		return () => {
-			mounted = false
-		}
-	}, [selectedPaths])
-
-	const updateScrollHints = () => {
-		const container = previewScrollerRef.current
-		if (!container) {
-			setCanScrollLeft(false)
-			setCanScrollRight(false)
-			return
-		}
-
-		const { scrollLeft, scrollWidth, clientWidth } = container
-		const maxScrollLeft = scrollWidth - clientWidth
-		setCanScrollLeft(scrollLeft > 4)
-		setCanScrollRight(maxScrollLeft - scrollLeft > 4)
+	/** `name` is what the undo message calls the removed files. */
+	const removeWithUndo = (paths: string[], name: string) => {
+		setRemoval({
+			paths: selectedPaths,
+			message: t('common:sender.removedItem', { name }),
+		})
+		onRemoveSelectedPaths(paths)
 	}
 
-	const attachPreviewScroller = (node: HTMLDivElement | null) => {
-		previewScrollerCleanupRef.current?.()
-		previewScrollerCleanupRef.current = null
-		previewScrollerRef.current = node
-
-		if (!node) {
-			updateScrollHints()
-			return
-		}
-
-		updateScrollHints()
-		node.addEventListener('scroll', updateScrollHints, { passive: true })
-
-		previewScrollerCleanupRef.current = () => {
-			node.removeEventListener('scroll', updateScrollHints)
-		}
+	const clearSelection = () => {
+		setRemoval(null)
+		onClearSelection()
 	}
-
-	useEffect(() => {
-		const handleResize = () => {
-			const container = previewScrollerRef.current
-			if (!container) {
-				setCanScrollLeft(false)
-				setCanScrollRight(false)
-				return
-			}
-
-			const { scrollLeft, scrollWidth, clientWidth } = container
-			const maxScrollLeft = scrollWidth - clientWidth
-			setCanScrollLeft(scrollLeft > 4)
-			setCanScrollRight(maxScrollLeft - scrollLeft > 4)
-		}
-
-		window.addEventListener('resize', handleResize)
-		return () => {
-			previewScrollerCleanupRef.current?.()
-			window.removeEventListener('resize', handleResize)
-		}
-	}, [])
 
 	const getDropzoneStyles = () => {
 		const baseStyles: React.CSSProperties = {}
@@ -231,231 +147,82 @@ export function Dropzone({
 		return t('common:sender.orBrowse')
 	}
 
-	const renderPathIcon = (path: string) => {
-		const fileName = getPathBaseName(path)
-		const mimeType = mimeTypesByPath[path]
-		return (
-			<div className="origin-center scale-[1.85]">
-				{getPreviewFileIcon(mimeType, fileName)}
-			</div>
-		)
-	}
-
-	const handlePreviewWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-		const container = event.currentTarget
-		if (
-			Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
-			container.scrollWidth <= container.clientWidth
-		) {
-			return
-		}
-
-		container.scrollLeft += event.deltaY
-		event.preventDefault()
-	}
-
 	return (
-		<TooltipProvider>
-			<motion.div
-				layout
-				transition={{ duration: 0.3, ease: 'easeInOut' }}
-				style={getDropzoneStyles()}
-				className="relative border-2 border-dashed rounded-lg text-center cursor-pointer transition-all duration-200 bg-accent text-accent-foreground h-fit min-h-64 border-border overflow-hidden"
-				role={!hasSelection ? 'button' : undefined}
-				tabIndex={!hasSelection && !isLoading ? 0 : undefined}
-				aria-label={!hasSelection ? t('common:sender.orBrowse') : undefined}
-				onClick={() => {
-					if (hasSelection || isLoading || !onEmptyClick) return
+		<motion.div
+			layout
+			transition={{ duration: 0.3, ease: 'easeInOut' }}
+			style={getDropzoneStyles()}
+			className={`relative border-2 border-dashed rounded-lg text-center transition-all duration-200 bg-accent text-accent-foreground h-fit min-h-64 shrink-0 border-border overflow-hidden ${hasSelection ? '' : 'cursor-pointer'}`}
+			role={!hasSelection ? 'button' : undefined}
+			tabIndex={!hasSelection && !isLoading ? 0 : undefined}
+			aria-label={!hasSelection ? t('common:sender.orBrowse') : undefined}
+			onClick={() => {
+				if (hasSelection || isLoading || !onEmptyClick) return
+				void onEmptyClick()
+			}}
+			onKeyDown={(event) => {
+				if (hasSelection || isLoading || !onEmptyClick) return
+				if (event.key === 'Enter' || event.key === ' ') {
+					event.preventDefault()
 					void onEmptyClick()
-				}}
-				onKeyDown={(event) => {
-					if (hasSelection || isLoading || !onEmptyClick) return
-					if (event.key === 'Enter' || event.key === ' ') {
-						event.preventDefault()
-						void onEmptyClick()
-					}
-				}}
-				{...dropzoneDragProps}
+				}
+			}}
+			{...dropzoneDragProps}
+		>
+			<motion.div
+				key={selectedPath ? 'selected' : 'empty'}
+				initial={{ opacity: 0, filter: 'blur(4px)' }}
+				animate={{ opacity: 1, filter: 'blur(0px)' }}
+				exit={{ opacity: 0, filter: 'blur(4px)' }}
+				transition={{ duration: 0.25 }}
+				className={`h-full w-full sm:p-5 ${hasSelection ? 'p-2' : 'p-4'}`}
 			>
-				{hasSelection && !isLoading ? (
-					<>
-						<div
-							className="absolute top-3 left-3 z-30"
-							onClick={(e) => e.stopPropagation()}
-							onKeyDown={(e) => e.stopPropagation()}
-						>
-							<Menu>
-								<MenuTrigger
-									render={
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											className="text-muted-foreground/70 hover:text-muted-foreground"
-											aria-label={t('common:sender.addMore')}
-											title={t('common:sender.addMore')}
-										/>
-									}
-								>
-									<Plus className="size-4" strokeWidth={1.75} />
-								</MenuTrigger>
-								<MenuPopup align="start" side="bottom" sideOffset={6}>
-									<MenuItem
-										onClick={() => {
-											void onAddFiles()
-										}}
-									>
-										<FilePlus />
-										{t('common:sender.addFile')}
-									</MenuItem>
-									<MenuItem
-										onClick={() => {
-											void onAddFolders()
-										}}
-									>
-										<FolderPlus />
-										{t('common:sender.addFolder')}
-									</MenuItem>
-								</MenuPopup>
-							</Menu>
-						</div>
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-sm"
-										onClick={(e) => {
-											e.stopPropagation()
-											onClearSelection()
-										}}
-										className="absolute top-3 right-3 z-30 text-muted-foreground"
-										aria-label={t('common:sender.clearSelection')}
-									>
-										<X />
-									</Button>
-								}
+				{!hasSelection && (
+					<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
+						<div className="flex justify-center items-center h-16">
+							<Upload
+								className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
+								data-active={isDragActive ? 'true' : 'false'}
 							/>
-							<TooltipContent>
-								<p>{t('common:sender.clearSelection')}</p>
-							</TooltipContent>
-						</Tooltip>
-					</>
-				) : null}
-				<motion.div
-					key={selectedPath ? 'selected' : 'empty'}
-					initial={{ opacity: 0, filter: 'blur(4px)' }}
-					animate={{ opacity: 1, filter: 'blur(0px)' }}
-					exit={{ opacity: 0, filter: 'blur(4px)' }}
-					transition={{ duration: 0.25 }}
-					className="h-full w-full p-4 sm:p-6"
-				>
-					{!hasSelection && (
-						<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
-							<div className="flex justify-center items-center h-16">
-								<Upload
-									className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
-									data-active={isDragActive ? 'true' : 'false'}
-								/>
-							</div>
+						</div>
 
-							<div>
-								<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
-									{getStatusText()}
-								</p>
-								<div className="text-sm truncate text-muted-foreground">
-									{getSubText()}
-								</div>
+						<div>
+							<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
+								{getStatusText()}
+							</p>
+							<div className="text-sm truncate text-muted-foreground">
+								{getSubText()}
 							</div>
 						</div>
+					</div>
+				)}
+
+				<AnimatePresence initial={false}>
+					{hasSelection && (
+						<motion.div
+							key="selection-summary"
+							initial={{ opacity: 0, y: 10 }}
+							animate={{ opacity: 1, y: 0 }}
+							exit={{ opacity: 0, y: 6 }}
+							transition={{ duration: 0.2 }}
+							className="flex min-h-52 w-full max-sm:min-h-59"
+						>
+							<SelectionSummary
+								paths={selectedPaths}
+								disabled={isLoading}
+								onAddFiles={onAddFiles}
+								onAddFolders={onAddFolders}
+								onAddText={onAddText}
+								onEditText={onEditText}
+								onRemove={removeWithUndo}
+								onClear={clearSelection}
+								undo={undo}
+								onDismissUndo={() => setRemoval(null)}
+							/>
+						</motion.div>
 					)}
-
-					<AnimatePresence initial={false}>
-						{hasSelection && (
-							<motion.div
-								key="selected-files-preview"
-								initial={{ opacity: 0, y: 10 }}
-								animate={{ opacity: 1, y: 0 }}
-								exit={{ opacity: 0, y: 6 }}
-								transition={{ duration: 0.2 }}
-								className="flex h-full w-full flex-col items-center justify-center gap-4 pt-4"
-							>
-								<div
-									ref={attachPreviewScroller}
-									className="w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
-									onWheel={handlePreviewWheel}
-								>
-									<motion.div
-										layout
-										className="inline-flex min-w-full justify-center gap-3 px-1"
-									>
-										<AnimatePresence initial={false}>
-											{selectedPaths.map((path) => {
-												const fileName = getPathBaseName(path)
-												return (
-													<motion.div
-														key={path}
-														layout
-														initial={{
-															opacity: 0,
-															scale: 0.94,
-														}}
-														animate={{
-															opacity: 1,
-															scale: 1,
-														}}
-														exit={{
-															opacity: 0,
-															scale: 0.94,
-														}}
-														transition={{
-															duration: 0.16,
-														}}
-														className="group relative w-44 shrink-0"
-													>
-														<div className="p-1">
-															<div className="relative flex h-36 w-full items-center justify-center overflow-hidden">
-																{renderPathIcon(path)}
-																<Tooltip>
-																	<TooltipTrigger
-																		render={
-																			<button
-																				type="button"
-																				onClick={(e) => {
-																					e.stopPropagation()
-																					onRemoveSelectedPath(path)
-																				}}
-																				className="absolute right-2 top-2 z-10 rounded-full border bg-background p-1 text-muted-foreground opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
-																				aria-label={`Remove ${fileName}`}
-																			>
-																				<X className="h-3.5 w-3.5" />
-																			</button>
-																		}
-																	></TooltipTrigger>
-																	<TooltipContent>
-																		<p>
-																			{t('common:sender.removeFromSelection')}
-																		</p>
-																	</TooltipContent>
-																</Tooltip>
-															</div>
-														</div>
-
-														<p className="mt-1 truncate text-sm text-muted-foreground">
-															{fileName}
-														</p>
-													</motion.div>
-												)
-											})}
-										</AnimatePresence>
-									</motion.div>
-								</div>
-							</motion.div>
-						)}
-					</AnimatePresence>
-				</motion.div>
+				</AnimatePresence>
 			</motion.div>
-		</TooltipProvider>
+		</motion.div>
 	)
 }

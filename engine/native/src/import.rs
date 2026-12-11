@@ -165,7 +165,14 @@ fn collect_path_files(path: &Path, root_name: &str) -> anyhow::Result<Vec<(Strin
 
     if path.is_dir() {
         let mut out = Vec::new();
-        for (index, entry) in WalkDir::new(path).into_iter().enumerate() {
+        // Skip in-progress or leftover receive stores staged in this folder; they
+        // are blob-store internals, not the user's files.
+        let walk = WalkDir::new(path).into_iter().filter_entry(|e| {
+            e.depth() == 0
+                || !e.file_type().is_dir()
+                || crate::history::partial_store_hash(e.path()).is_none()
+        });
+        for (index, entry) in walk.enumerate() {
             let entry = match entry {
                 Ok(v) => v,
                 Err(_e) => {
@@ -200,6 +207,33 @@ mod tests {
     fn canonicalized_path_rejects_backslash() {
         let path = Path::new("system-systemd\\x2dcryptsetup.slice");
         assert!(canonicalized_path_to_string(path, true).is_err());
+    }
+
+    #[test]
+    fn folder_walk_skips_staged_receive_stores() {
+        let td = tempfile::TempDir::new().unwrap();
+        let dir = td.path().join("Downloads");
+        let store = dir.join(format!(".dashbeam-recv-{}", "a".repeat(64)));
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(store.join("blobs.db"), "x").unwrap();
+        std::fs::write(dir.join("photo.jpg"), "y").unwrap();
+        // A look-alike the user made is still theirs.
+        std::fs::create_dir_all(dir.join(".dashbeam-recv-mine")).unwrap();
+        std::fs::write(dir.join(".dashbeam-recv-mine/keep.txt"), "z").unwrap();
+
+        let mut names: Vec<String> = collect_path_files(&dir, "Downloads")
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                "Downloads/.dashbeam-recv-mine/keep.txt",
+                "Downloads/photo.jpg"
+            ]
+        );
     }
 
     #[test]

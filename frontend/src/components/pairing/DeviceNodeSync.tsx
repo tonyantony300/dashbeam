@@ -3,6 +3,7 @@ import { listen } from '@/lib/platform-api'
 import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { getRelayConfigArg } from '@/lib/relay'
 import { getDiscoveryConfigArg } from '@/lib/discovery'
+import { whenHydrated } from '@/lib/persist-hydration'
 import {
 	isKnownPairedEndpoint,
 	reconfigureNodeRelay,
@@ -18,7 +19,7 @@ import { usePairedInviteStore } from '@/store/paired-invite-store'
 import {
 	usePairingDataStore,
 	preloadPairingData,
-	pairingDataHydrated,
+	pairedDevicesForInvite,
 } from '@/store/pairing-data-store'
 import { ensureNodeCapabilityLifecycle } from '@/store/node-capability-store'
 import { useNodeCapability } from '@/hooks/useNodeCapability'
@@ -58,21 +59,27 @@ export function DeviceNodeSync() {
 	useEffect(() => {
 		if (!IS_PAIRING_CAPABLE || !isNodeReady || didSyncRelay.current) return
 		didSyncRelay.current = true
-		void reconfigureNodeRelay(
-			getRelayConfigArg(),
-			getDiscoveryConfigArg()
-		).catch((error) => {
-			// Allow a later retry if the first sync failed (e.g. node still settling).
-			didSyncRelay.current = false
-			console.warn('Failed to sync node relay on startup:', error)
-		})
-		// `init_node_service` already applied this at startup; re-applying is a
-		// safety net for a failed read, mirroring the relay sync above.
-		void setDiscoverability(
-			useAppSettingStore.getState().discoverability
-		).catch((error) => {
-			console.warn('Failed to sync discoverability on startup:', error)
-		})
+		// `init_node_service` already applied these from disk; this is a safety
+		// net and applies relay `public` fallback. Settings load asynchronously,
+		// so reading them before hydration would push the in-memory defaults
+		// (public relays, discoverable to everyone) onto the node.
+		const hydrated = whenHydrated(useAppSettingStore.persist)
+		void hydrated
+			.then(() =>
+				reconfigureNodeRelay(getRelayConfigArg(), getDiscoveryConfigArg())
+			)
+			.catch((error) => {
+				// Allow a later retry if the first sync failed (e.g. node still settling).
+				didSyncRelay.current = false
+				console.warn('Failed to sync node relay on startup:', error)
+			})
+		void hydrated
+			.then(() =>
+				setDiscoverability(useAppSettingStore.getState().discoverability)
+			)
+			.catch((error) => {
+				console.warn('Failed to sync discoverability on startup:', error)
+			})
 	}, [isNodeReady])
 
 	useEffect(() => {
@@ -82,8 +89,22 @@ export function DeviceNodeSync() {
 		let unlistenInvite: (() => void) | undefined
 		let unlistenResponse: (() => void) | undefined
 		let unlistenExpired: (() => void) | undefined
+		const unlistenRoster: (() => void)[] = []
 
 		const setup = async () => {
+			// Keep the paired-device list current app-wide. Invites are routed
+			// on it, and only the Devices settings page refreshed it before.
+			for (const event of ['device-paired', 'device-unpaired']) {
+				const stop = await listen(event, () => {
+					void usePairingDataStore.getState().hydrate()
+				})
+				if (disposed) {
+					stop()
+				} else {
+					unlistenRoster.push(stop)
+				}
+			}
+
 			const inviteUnlisten = await listen(
 				'paired-invite-received',
 				(event: { payload: unknown }) => {
@@ -99,9 +120,10 @@ export function DeviceNodeSync() {
 						// sender's belongs to `NearbyInviteDialog`, which shows the
 						// fingerprint. Wait for `devices` to hydrate first, or a paired
 						// sender briefly looks unpaired and gets misrouted.
-						await pairingDataHydrated()
+						const devices = await pairedDevicesForInvite(
+							payload.remote_endpoint_id
+						)
 						if (disposed) return
-						const { devices } = usePairingDataStore.getState()
 						if (!isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
 							return
 						}
@@ -169,6 +191,7 @@ export function DeviceNodeSync() {
 			unlistenInvite?.()
 			unlistenResponse?.()
 			unlistenExpired?.()
+			for (const stop of unlistenRoster) stop()
 		}
 	}, [setInvite, refreshNodeStatus, t])
 

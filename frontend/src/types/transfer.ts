@@ -10,6 +10,8 @@ export interface TransferMetadata {
 	pathType?: 'file' | 'directory' | null
 	thumbnailUrl?: string
 	itemCount?: number
+	/** The transfer was one text message, shown in-app rather than saved. */
+	isMessage?: boolean
 }
 
 export interface TransferProgress {
@@ -31,6 +33,10 @@ export interface TicketPreviewMetadata {
 	thumbnail?: string
 	mimeType?: string
 	items?: TicketPreviewItem[]
+	/** `'text'` when the share is one short message. */
+	kind?: string
+	/** Start of the message. */
+	textPreview?: string
 }
 
 export interface TicketPreviewItem {

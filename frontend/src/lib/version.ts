@@ -7,6 +7,9 @@ export const PRIVACY_LINK =
 export const LICENSE_LINK =
 	'https://github.com/tonyantony300/dashbeam/blob/main/LICENSE'
 export const DONATE_LINK = 'https://buymeacoffee.com/tny_antny'
+export const GITHUB_SPONSORS_LINK = 'https://github.com/sponsors/tonyantony300'
+export const KOFI_LINK = 'https://ko-fi.com/tonyantony'
+export const PRO_SURVEY_LINK = 'https://tally.so/r/jePqO6?source=app'
 export const GITHUB_REPO_LINK = 'https://github.com/tonyantony300/dashbeam'
 export const RELAY_DOCS_LINK =
 	'https://github.com/tonyantony300/dashbeam/blob/main/infra/relay/README.md'

@@ -1,6 +1,6 @@
 [package]
 name = "dashbeam"
-version = "0.7.2"
+version = "0.7.3"
 description = "P2P file sharing with NAT hole punching"
 authors = ["Tony Antony"]
 license = "AGPL-3.0-only"
@@ -16,23 +16,23 @@ tauri-build = { version = "2.5", features = [] }
 serde_json = "1.0"
 
 [dependencies]
-tauri = { version = "=2.10.1", features = ["tray-icon", "image-png"] }
+tauri = { version = "=2.12.4", features = ["tray-icon", "image-png"] }
 mime_guess="2.0"
 base64 = "0.22.1"
 image="0.25"
-tauri-plugin-dialog = { version = "2.7", default-features = false }
-tauri-plugin-opener = "2.5.3"
+tauri-plugin-dialog = { version = "2.8.3", default-features = false }
+tauri-plugin-opener = "2.7.2"
 tauri-plugin-os = "2.3"
 tauri-plugin-single-instance = "2.4"
-tauri-plugin-updater = "2.10"
+tauri-plugin-updater = "2.14"
 tauri-plugin-native-utils = { path = "./plugins/tauri-plugin-native-utils" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.0", features = ["full"] }
 anyhow = "1.0"
 n0-watcher = "1.0"
-iroh = { version = "1.3.0", features = ["platform-verifier"] }
-iroh-blobs = { version = "0.103.1" }
+iroh = { version = "1.5.0", features = ["platform-verifier"] }
+iroh-blobs = { version = "0.104.1" }
 engine = { path = "../engine" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -41,7 +41,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 walkdir = "2.4"
 tauri-plugin-store = "2.4.2"
-tauri-plugin-notification = "2.3.3"
+tauri-plugin-notification = "2.7.0"
 reqwest = "0.13.2"
 tauri-plugin-deep-link = "2.4.6"
 tauri-plugin-autostart = "2.5.1"
@@ -75,6 +75,8 @@ ashpd = { version = "0.11", optional = true, default-features = false, features 
 gstreamer = { version = "0.23", optional = true }
 gstreamer-app = { version = "0.23", optional = true }
 gstreamer-video = { version = "0.23", optional = true }
+# Same version libappindicator-sys uses; probes for the tray library up front.
+libloading = "0.7"
 
 # Already pulled by tauri-plugin-notification; direct dep so we can set
 # timeout (the plugin does not expose it).
@@ -97,3 +99,7 @@ windows = { version = "0.58", features = [
 core-foundation = "0.10"
 core-graphics = "0.24"
 objc = "0.2"
+
+# Patched copy; see engine/vendor/swarm-discovery/Cargo.toml.
+[patch.crates-io]
+swarm-discovery = { path = "../engine/vendor/swarm-discovery" }

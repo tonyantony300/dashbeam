@@ -34,7 +34,7 @@
 	},
 	"sender": {
 		"title": "Отправить",
-		"subtitle": "Делитесь файлами или папками через зашифрованное P2P соединение.",
+		"subtitle": "Делитесь файлами, папками или текстом через зашифрованное P2P соединение.",
 		"stoppingTransmission": "Остановка передачи...",
 		"startSharing": "Начать Передачу",
 		"startingShare": "Запуск Передачи...",
@@ -58,10 +58,46 @@
 		"multipleFilesSelected": "{{name}} ... и ещё {{count}}",
 		"browseFile": "Выбрать файл",
 		"browseFolder": "Выбрать папку",
+		"browseText": "Текст",
 		"addMoreFiles": "Добавить файлы",
 		"addMoreFolders": "Добавить папки",
 		"multipleItemsSelected": "{{firstName}} и ещё {{count}}",
 		"removeFromSelection": "Удалить из выбора",
+		"itemCount": "Элементов: {{count}}",
+		"calculatingSize": "Подсчёт размера…",
+		"sizeUnavailable": "Размер недоступен",
+		"reviewFiles": "Просмотреть файлы",
+		"searchFiles": "Поиск файлов",
+		"noMatches": "Нет файлов, подходящих под запрос.",
+		"sortLabel": "Сортировка",
+		"sortAdded": "Порядок добавления",
+		"sortName": "Имя",
+		"sortSize": "Сначала большие",
+		"removedItem": "Удалено: {{name}}",
+		"removeItem": "Удалить {{name}}",
+		"removeAll": "Удалить все",
+		"text": {
+			"title": "Введите сообщение",
+			"editTitle": "Изменить сообщение",
+			"placeholder": "Введите или вставьте текст…",
+			"add": "Добавить",
+			"save": "Сохранить",
+			"edit": "Изменить",
+			"itemLabel": "Сообщение",
+			"shortcutHint": "{{shortcut}} - добавить",
+			"longTextAsFile": "Этот текст длинный, поэтому он будет получен как файл .txt, а не как сообщение.",
+			"addFailed": "Не удалось добавить текст. Попробуйте ещё раз."
+		},
+		"addMore": "Добавить ещё",
+		"categories": {
+			"folders": "Папки",
+			"photos": "Фото",
+			"videos": "Видео",
+			"audio": "Аудио",
+			"documents": "Документы",
+			"archives": "Архивы",
+			"other": "Другое"
+		},
 		"copyToClipboard": "Скопировать",
 		"description": "Описание (необязательно)",
 		"broadcastMode": {
@@ -77,6 +113,7 @@
 		},
 		"addFile": "Добавить файл",
 		"addFolder": "Добавить папку",
+		"addText": "Добавить текст",
 		"clearSelection": "Очистить выбор",
 		"exitSharing": "Завершить передачу",
 		"pairDevice": "Сопряжение устройства",
@@ -168,6 +205,28 @@
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
 			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		},
+		"message": {
+			"label": "Сообщение",
+			"titleUnknown": "Новое сообщение",
+			"sentYou": "отправляет вам сообщение",
+			"fromPairedTitle": "Входящее сообщение от сопряжённого устройства",
+			"fromNearbyTitle": "Входящее сообщение от устройства поблизости",
+			"wantsToSend": "{{sender}} хочет отправить вам сообщение.",
+			"wantsToSendNearby": "{{sender}} (не проверено) хочет отправить вам сообщение.",
+			"open": "Открыть",
+			"openMessage": "Открыть сообщение",
+			"pairAndOpen": "Сопрячь и открыть",
+			"trustAndOpen": "Доверять и открыть",
+			"trustHint": "Это устройство сопряжено, но не является доверенным. Сделайте его доверенным, чтобы получать его сообщения и файлы без запроса.",
+			"ignore": "Игнорировать",
+			"copy": "Копировать",
+			"copied": "Скопировано",
+			"save": "Сохранить как .txt",
+			"saved": "Сообщение сохранено",
+			"saveFailed": "Не удалось сохранить сообщение",
+			"close": "Закрыть",
+			"next": "Далее (ещё {{count}})"
 		}
 	},
 	"transfer": {
@@ -183,6 +242,8 @@
 		"open": "Открыть",
 		"wasStopped": "Передача была остановлена до завершения.",
 		"successMessage": "Ваша передача была успешно завершена.",
+		"messageDelivered": "Сообщение доставлено!",
+		"messageDeliveredDesc": "Ваше сообщение получено на другом устройстве.",
 		"file": "Файл",
 		"files": "Файлы",
 		"folder": "Папка",
@@ -440,5 +501,27 @@
 			"disabledNote": "Реле отключены. Только прямые соединения, поэтому передачи могут не пройти через строгие брандмауэры или NAT."
 		}
 	},
-	"comingSoon": "Скоро"
+	"comingSoon": "Скоро",
+	"supportPrompt": {
+		"title": "Нравится DashBeam?",
+		"transferStats": "Эта передача перенесла {{size}} со скоростью {{speed}}.",
+		"transferSize": "Эта передача перенесла {{size}}.",
+		"body": "DashBeam бесплатный и с открытым исходным кодом. Если он сэкономил вам время, поддержите проект.",
+		"githubSponsors": "Спонсировать на GitHub",
+		"kofi": "Поддержать на Ko-fi",
+		"buyMeACoffee": "Угостить кофе",
+		"survey": "Помогите сформировать DashBeam Pro: опрос на 1 минуту",
+		"maybeLater": "Может быть, позже",
+		"dontAskAgain": "Больше не спрашивать"
+	},
+	"notifications": {
+		"messageTitle": "{{sender}} отправляет вам сообщение",
+		"nearbyMessageTitle": "{{sender}} поблизости хочет отправить вам сообщение",
+		"messageBody": "Откройте DashBeam, чтобы прочитать"
+	},
+	"history": {
+		"row": {
+			"message": "Сообщение"
+		}
+	}
 }

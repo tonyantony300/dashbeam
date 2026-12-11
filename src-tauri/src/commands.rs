@@ -6,16 +6,17 @@ use crate::history::{
 use crate::state::{AppStateMutex, ShareHandle};
 use engine::{
     build_discovery_mode, download, fetch_metadata, get_relay_status as engine_get_relay_status,
-    resolve_relay_mode_with_fallback, start_share_items,
+    resolve_node_relay_mode, resolve_relay_mode_with_fallback, start_share_items,
     verify_discovery as engine_verify_discovery, verify_relays as engine_verify_relays,
-    AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, EventEmitter, FileMetadata,
-    FilePreviewItem, NearbyDevice, NodeService, PairedDevice, PairedDeviceInfo, ReceiveOptions,
-    SendOptions, TransferDirection, TransferHistoryStore, TransferPathType, TransferPeer,
-    TransferRecord, TransferStatus,
+    AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, DiscoveryModeOption, EventEmitter,
+    FileMetadata, FilePreviewItem, NearbyDevice, NodeService, PairedDevice, PairedDeviceInfo,
+    ReceiveOptions, SendOptions, StagedStores, TransferDirection, TransferHistoryStore,
+    TransferPathType, TransferPeer, TransferRecord, TransferStatus,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
@@ -78,12 +79,12 @@ fn build_emitter(
 
 /// The node service, if pairing came up. Its absence is not fatal — history
 /// just records an endpoint id with no name.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 async fn app_state_node(state: &State<'_, AppStateMutex>) -> Option<Arc<NodeService>> {
     state.lock().await.node.clone()
 }
 
-#[cfg(not(any(desktop, target_os = "android")))]
+#[cfg(not(any(desktop, target_os = "android", target_os = "ios")))]
 async fn app_state_node(_state: &State<'_, AppStateMutex>) -> Option<Arc<NodeService>> {
     None
 }
@@ -158,18 +159,70 @@ impl EventEmitter for TauriEventEmitter {
     }
 }
 
-/// Get file or directory size
+/// Cancel flags for in-flight `get_file_size` calls, keyed by the caller's id.
+#[derive(Default)]
+pub struct SizeWalks(std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>);
+
+/// Folder walks allowed at once, so a large selection does not thrash the disk.
+static DIR_WALKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+const SIZE_WALK_CANCELLED: &str = "cancelled";
+
+/// Get file or directory size. A `cancel_id` lets `cancel_file_size` stop the walk.
 #[tauri::command]
-pub async fn get_file_size(path: String) -> Result<u64, String> {
+pub async fn get_file_size(
+    path: String,
+    cancel_id: Option<String>,
+    walks: State<'_, SizeWalks>,
+) -> Result<u64, String> {
     let path = PathBuf::from(path);
 
-    if !path.exists() {
-        return Err("Path does not exist".to_string());
+    // Reuse an entry a cancel that arrived first has already set.
+    let cancelled = match &cancel_id {
+        Some(id) => {
+            let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+            walks.entry(id.clone()).or_default().clone()
+        }
+        None => Arc::default(),
+    };
+
+    let result = if path.exists() {
+        measure_size(path, cancelled).await
+    } else {
+        Err("Path does not exist".to_string())
+    };
+
+    if let Some(id) = &cancel_id {
+        let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+        walks.remove(id);
+    }
+    result
+}
+
+async fn measure_size(path: PathBuf, cancelled: Arc<AtomicBool>) -> Result<u64, String> {
+    // Only folders queue: a single file is one metadata call.
+    let _permit = if path.is_dir() {
+        Some(DIR_WALKS.acquire().await.map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(SIZE_WALK_CANCELLED.to_string());
     }
 
-    tokio::task::spawn_blocking(move || get_total_size(&path))
+    tokio::task::spawn_blocking(move || walk_total_size(&path, &cancelled))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Stop the `get_file_size` calls sent with these ids, even ones not yet started.
+/// Callers pass only ids of calls they have sent, whose own cleanup removes them.
+#[tauri::command]
+pub fn cancel_file_size(ids: Vec<String>, walks: State<'_, SizeWalks>) {
+    let mut walks = walks.0.lock().unwrap_or_else(|e| e.into_inner());
+    for id in ids {
+        walks.entry(id).or_default().store(true, Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]
@@ -205,7 +258,52 @@ pub async fn start_sharing(
     history: State<'_, Arc<TransferHistoryStore>>,
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
-    send_items(vec![path], relay, discovery, state, history, app_handle).await
+    send_items(
+        vec![path],
+        relay,
+        discovery,
+        None,
+        state,
+        history,
+        app_handle,
+    )
+    .await
+}
+
+/// Stage typed text as a `.txt` file so it can join a selection like any path.
+#[tauri::command]
+pub async fn create_text_item(text: String) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("Text is empty".to_string());
+    }
+    tokio::task::spawn_blocking(move || engine::text_item::create_text_item(&text))
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?
+        .map(|path| path.to_string_lossy().to_string())
+        .map_err(|e| format!("Failed to stage text: {e}"))
+}
+
+/// Delete staged text items the selection no longer references. Paths that are
+/// not staged text are ignored, so this can never remove a user's file.
+#[tauri::command]
+pub async fn delete_text_items(paths: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        for path in paths {
+            engine::text_item::remove_text_item(Path::new(&path));
+        }
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))
+}
+
+/// Save a received message to a file the user picked.
+#[tauri::command]
+pub async fn save_text_file(
+    app: tauri::AppHandle,
+    dest_path: String,
+    contents: String,
+) -> Result<(), String> {
+    write_text_to_destination(&app, dest_path, contents)
 }
 
 /// New interface to start_sharing multiple items at once
@@ -214,6 +312,9 @@ pub async fn send_items(
     paths: Vec<String>,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    // Set when the selection is one short text item: receivers that know the
+    // flag show the text instead of saving a file.
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
     history: State<'_, Arc<TransferHistoryStore>>,
     app_handle: tauri::AppHandle,
@@ -236,7 +337,15 @@ pub async fn send_items(
 
     let start_result = async {
         // Prepare metadata outside the state mutex.
-        let metadata = build_send_metadata(&path_bufs).await?;
+        let mut metadata = build_send_metadata(&path_bufs).await?;
+        // The flag is only honoured for what a receiver would accept as a message.
+        let is_message = message_preview.is_some()
+            && metadata.item_count == 1
+            && metadata.size <= engine::MAX_MESSAGE_BYTES as u64;
+        if is_message {
+            metadata.kind = Some(engine::KIND_TEXT.to_string());
+            metadata.text_preview = message_preview.as_deref().map(engine::text_preview);
+        }
         tracing::info!(
             first_path_stem = ?path_bufs[0].file_stem(),
             total_size = metadata.size,
@@ -261,7 +370,13 @@ pub async fn send_items(
             &history,
             TransferDirection::Send,
             TransferContext {
-                root_name: metadata.file_name.clone(),
+                // A message's file name is its first line; history keeps no text.
+                root_name: if is_message {
+                    String::new()
+                } else {
+                    metadata.file_name.clone()
+                },
+                is_message,
                 payload_bytes: metadata.size,
                 item_count: metadata.item_count,
                 path_type: path_type_from_mime(metadata.mime_type.as_deref()),
@@ -362,6 +477,8 @@ async fn build_send_metadata(paths: &[PathBuf]) -> Result<FileMetadata, String> 
             thumbnail,
             mime_type,
             items: None,
+            kind: None,
+            text_preview: None,
         });
     }
 
@@ -381,6 +498,8 @@ async fn build_send_metadata(paths: &[PathBuf]) -> Result<FileMetadata, String> 
         thumbnail,
         mime_type: Some("application/x-iroh-collection".to_string()),
         items: Some(preview_items),
+        kind: None,
+        text_preview: None,
     })
 }
 
@@ -400,8 +519,7 @@ pub async fn fetch_ticket_metadata(
         output_dir: None,
         relay_mode,
         discovery_mode,
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        ..Default::default()
     };
 
     match fetch_metadata(ticket, options).await {
@@ -436,7 +554,7 @@ pub async fn stop_sharing(state: State<'_, AppStateMutex>) -> Result<(), String>
         let _ = std::fs::remove_dir_all(&share._path);
     }
 
-    #[cfg(any(desktop, target_os = "android"))]
+    #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
     if let Some(node) = app_state.node.as_ref() {
         node.stop_pairing_host().await;
     }
@@ -454,8 +572,11 @@ pub async fn receive_file(
     sub_folder: Option<String>,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    // The sender flagged the share as a text message: show it, don't save it.
+    as_message: Option<bool>,
     state: State<'_, AppStateMutex>,
     history: State<'_, Arc<TransferHistoryStore>>,
+    staged: State<'_, Arc<StagedStores>>,
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
     use iroh_blobs::ticket::BlobTicket;
@@ -495,28 +616,48 @@ pub async fn receive_file(
         output_dir: Some(output_dir.clone()),
         relay_mode,
         discovery_mode,
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
+        as_message: as_message.unwrap_or(false),
+        ..Default::default()
     };
 
-    // If a previous cancel left a partial store for a *different* hash, delete it now.
-    // Same hash → keep it for resume. Different hash → it would never be reused.
-    // Only act when we know the new hash; if the ticket is unparseable, leave the
-    // stale entry intact so the next valid attempt can still clean it up.
-    if let Some(ref new_hash) = incoming_hash {
-        let stale_hash = state.lock().await.last_cancelled_recv_hash.take();
-        if let Some(stale_hash) = stale_hash {
-            if &stale_hash != new_hash {
-                let stale_dir = engine::storage::temp_dir()
-                    .join(format!("{}{stale_hash}", engine::storage::RECV_DIR_PREFIX));
-                if stale_dir.exists() {
-                    if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
-                        tracing::warn!("Failed to remove stale partial recv store: {}", e);
-                    } else {
-                        tracing::info!("Removed stale partial recv store for hash {}", stale_hash);
-                    }
+    // Where this receive stages its partial store: inside the destination
+    // folder on desktop, the temp dir on Android.
+    let store_path = incoming_hash
+        .as_deref()
+        .map(|hash| partial_store_path_for(hash, &output_dir));
+
+    // If a previous cancel left a partial store this receive will not reuse
+    // (a different hash, or the same one bound for another folder), delete it
+    // now. Only act when we know the new hash; if the ticket is unparseable,
+    // leave the stale entry intact so the next valid attempt can still clean it up.
+    if let (Some(new_hash), Some(new_store)) = (incoming_hash.as_deref(), store_path.as_deref()) {
+        let stale = state.lock().await.last_cancelled_recv.take();
+        if let Some((stale_hash, stale_output_dir)) = stale {
+            let mut stale_dirs = vec![partial_store_path_for(&stale_hash, &stale_output_dir)];
+            // The temp dir holds it instead when the destination could not
+            // host a store; a retry of the same hash falls back there again.
+            if stale_hash != new_hash {
+                stale_dirs.push(engine::storage::temp_recv_store_dir(&stale_hash));
+            }
+            for stale_dir in stale_dirs {
+                if stale_dir == new_store || !stale_dir.exists() {
+                    continue;
+                }
+                if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
+                    tracing::warn!("Failed to remove stale partial recv store: {}", e);
+                } else {
+                    tracing::info!("Removed stale partial recv store for hash {}", stale_hash);
+                    let _ = staged.forget(&stale_dir);
                 }
             }
+        }
+    }
+
+    // Recorded before the download writes anything, so a crash still leaves
+    // the launch sweep a pointer to a store outside the temp dir.
+    if let Some(store) = store_path.as_deref() {
+        if let Err(e) = staged.remember(store, &engine::storage::temp_dir()) {
+            tracing::warn!("could not record staged recv store: {e:#}");
         }
     }
 
@@ -539,9 +680,9 @@ pub async fn receive_file(
         TransferContext {
             blob_hash: incoming_hash.clone(),
             save_path: recorded_save_path,
-            resumable_store_path: incoming_hash
+            resumable_store_path: store_path
                 .as_deref()
-                .map(|hash| partial_store_path_for(hash).to_string_lossy().to_string()),
+                .map(|path| path.to_string_lossy().to_string()),
             peer: sender_peer,
             ..Default::default()
         },
@@ -571,19 +712,18 @@ pub async fn receive_file(
         let mut app_state = state.lock().await;
         app_state.current_receive_cancel = None;
         app_state.current_receive_hash = None;
-        match &result {
-            Err(e) if e.to_string() == "cancelled" => {
-                // Record the hash so the next receive can decide whether to delete this partial.
-                app_state.last_cancelled_recv_hash = incoming_hash;
-            }
-            Ok(_) | Err(_) => {
-                // Success deletes the store automatically (armed guard).
-                // Network errors keep the partial for same-session retry — treated the
-                // same as cancel from the user's perspective re: cleanup.
-                if result.is_err() {
-                    app_state.last_cancelled_recv_hash = incoming_hash;
-                }
-            }
+        // Success deletes the store automatically (armed guard). A cancel or
+        // a network error keeps the partial for same-session retry, so record
+        // it for the next receive to decide whether to delete it.
+        if result.is_err() {
+            app_state.last_cancelled_recv = incoming_hash.map(|hash| (hash, output_dir.clone()));
+        }
+    }
+    if result.is_ok() {
+        // Only forget a store that is really gone; a leftover stays listed so the
+        // launch sweep removes it instead of it lingering in the user's folder.
+        if let Some(store) = store_path.as_deref().filter(|p| !p.exists()) {
+            let _ = staged.forget(store);
         }
     }
 
@@ -603,6 +743,18 @@ pub async fn receive_file(
     }
 
     match result {
+        // A message was handed to the UI in `receive-completed`; nothing was
+        // written, so there is nothing to export.
+        Ok(r) if r.text.is_some() => {
+            // Android staged the receive in a per-transfer folder.
+            #[cfg(target_os = "android")]
+            {
+                let _ = std::fs::remove_dir_all(&export_root);
+                let _ = app_handle.emit("receive-export-finished", ());
+            }
+            let _ = (tree_uri, tree_display_path);
+            Ok(r.message)
+        }
         Ok(r) => {
             #[cfg(target_os = "android")]
             {
@@ -996,11 +1148,46 @@ pub async fn toggle_context_menu(
             .map_err(|e| e.to_string())
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        // Linux has no machine-wide leftovers, so elevation never applies.
+        if enable {
+            crate::platform::linux::nautilus::register()
+        } else {
+            crate::platform::linux::nautilus::unregister()
+        }
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = enable;
         Ok(())
     }
+}
+
+/// Whether this desktop has a file manager the context-menu toggle can
+/// integrate with: always Explorer on Windows, Nautilus on Linux when detected.
+#[tauri::command]
+pub fn is_context_menu_supported() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::nautilus::is_supported()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        false
+    }
+}
+
+/// Relaunch after an update is installed. Goes through the normal exit path so
+/// `RunEvent::Exit` cleanup (node shutdown) still runs before the new process starts.
+#[tauri::command]
+pub fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
 }
 
 /// True when running the Windows no-install ZIP layout (`.portable` marker).
@@ -1143,7 +1330,7 @@ pub async fn export_debug_bundle(
         }
     }
 
-    #[cfg(any(desktop, target_os = "android"))]
+    #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
     {
         let guard = state.lock().await;
         match guard.node.as_ref() {
@@ -1167,7 +1354,7 @@ pub async fn export_debug_bundle(
     let remaining = MAX_BUNDLE_BYTES.saturating_sub(out.len());
     match crate::logging::read_logs(&log_dir, remaining) {
         Ok(logs) if logs.is_empty() => {
-            out.push_str("(no logs captured — enable debug mode and restart)\n");
+            out.push_str("(no logs captured - enable debug mode and restart)\n");
         }
         Ok(logs) => out.push_str(&logs),
         Err(error) => out.push_str(&format!("(failed to read logs: {error})\n")),
@@ -1179,8 +1366,17 @@ pub async fn export_debug_bundle(
 /// Android's save dialog runs `ACTION_CREATE_DOCUMENT`, which creates the file
 /// and hands back a `content://` URI — not a path. Writing it with `std::fs`
 /// fails and leaves the 0-byte document the dialog just created.
-#[allow(unused_variables)]
 fn write_bundle(app: &tauri::AppHandle, dest_path: String, contents: String) -> Result<(), String> {
+    write_text_to_destination(app, dest_path, contents)
+}
+
+/// Writes text to a path from the save dialog — a `content://` URI on Android.
+#[allow(unused_variables)]
+fn write_text_to_destination(
+    app: &tauri::AppHandle,
+    dest_path: String,
+    contents: String,
+) -> Result<(), String> {
     #[cfg(target_os = "android")]
     if dest_path.starts_with("content://") {
         use tauri_plugin_native_utils::{NativeUtilsExt, WriteTextToUriArgs};
@@ -1191,7 +1387,7 @@ fn write_bundle(app: &tauri::AppHandle, dest_path: String, contents: String) -> 
                 uri: dest_path,
                 contents,
             })
-            .map_err(|e| format!("Failed to write diagnostics: {e}"));
+            .map_err(|e| format!("Failed to write file: {e}"));
     }
 
     std::fs::write(&dest_path, contents).map_err(|e| format!("Failed to write {dest_path}: {e}"))
@@ -1221,6 +1417,10 @@ pub async fn check_android_update(
 
 /// Helper function to calculate total size of a file or directory
 fn get_total_size(path: &Path) -> Result<u64, String> {
+    walk_total_size(path, &AtomicBool::new(false))
+}
+
+fn walk_total_size(path: &Path, cancelled: &AtomicBool) -> Result<u64, String> {
     if path.is_file() {
         return std::fs::metadata(path)
             .map(|m| m.len())
@@ -1230,6 +1430,9 @@ fn get_total_size(path: &Path) -> Result<u64, String> {
     if path.is_dir() {
         let mut total_size = 0u64;
         for entry in walkdir::WalkDir::new(path) {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(SIZE_WALK_CANCELLED.to_string());
+            }
             let entry = entry.map_err(|e| format!("Failed to traverse {}: {e}", path.display()))?;
             if entry.file_type().is_file() {
                 let metadata = entry.metadata().map_err(|e| {
@@ -1304,10 +1507,31 @@ async fn collect_preview_items(paths: &[PathBuf]) -> Result<Vec<FilePreviewItem>
     Ok(items)
 }
 
+/// A user-entered URL safe to log: userinfo, query and fragment can carry secrets.
+fn log_safe_url(raw: &str) -> String {
+    let Ok(mut url) = tauri::Url::parse(raw.trim()) else {
+        return "<unparseable URL>".to_string();
+    };
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    url.to_string()
+}
+
 /// Verify connectivity to configured relay servers.
 #[tauri::command]
 pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse, String> {
-    engine_verify_relays(relay).await
+    let urls = relay
+        .urls
+        .iter()
+        .map(|u| log_safe_url(u))
+        .collect::<Vec<_>>()
+        .join(", ");
+    engine_verify_relays(relay).await.inspect_err(|error| {
+        // The UI only shows "could not connect"; keep the cause for diagnostics.
+        tracing::warn!(target: "dashbeam::_events::relay::verify_failed", %urls, %error);
+    })
 }
 
 /// Verify reachability of a custom self-hosted discovery (pkarr) server.
@@ -1315,18 +1539,36 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
 pub async fn verify_discovery(
     discovery: DiscoveryConfigArg,
 ) -> Result<VerifyDiscoveryResponse, String> {
-    engine_verify_discovery(discovery).await
+    let url = log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default());
+    engine_verify_discovery(discovery)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(target: "dashbeam::_events::discovery::verify_failed", %url, %error);
+        })
 }
 
 /// Reads `discoverability` out of the raw `settings.json` the frontend's
 /// `useAppSettingStore` writes (zustand `persist` envelope under
 /// `app_settings`). `None` when missing or malformed — callers default.
-#[cfg(any(desktop, target_os = "android", test))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
 fn parse_persisted_discoverability(raw: &str) -> Option<Discoverability> {
     let file: serde_json::Value = serde_json::from_str(raw).ok()?;
     let envelope: serde_json::Value =
         serde_json::from_str(file.get("app_settings")?.as_str()?).ok()?;
     serde_json::from_value(envelope.get("state")?.get("discoverability")?.clone()).ok()
+}
+
+/// iOS drops the raw multicast socket mDNS uses unless the app holds the
+/// Apple-approved com.apple.developer.networking.multicast entitlement, so
+/// Nearby stays off there whatever was persisted or requested. The frontend
+/// hides it to match (`IS_NEARBY_CAPABLE`).
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+fn effective_discoverability(setting: Discoverability) -> Discoverability {
+    if cfg!(target_os = "ios") {
+        Discoverability::Off
+    } else {
+        setting
+    }
 }
 
 /// Reads the persisted discoverability choice before `NodeService::start`, so
@@ -1336,7 +1578,7 @@ fn parse_persisted_discoverability(raw: &str) -> Option<Discoverability> {
 /// A raw file read, not `StoreExt::store`: loading the store Rust-side would
 /// register it without the frontend's `LazyStore` options, and the plugin
 /// reuses whichever instance registered first.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 fn load_persisted_discoverability(app_handle: &tauri::AppHandle) -> Discoverability {
     let Ok(data_dir) = app_handle.path().app_data_dir() else {
         return Discoverability::default();
@@ -1370,17 +1612,114 @@ pub fn load_persisted_minimize_to_tray(app_handle: &tauri::AppHandle) -> bool {
     parse_persisted_minimize_to_tray(&raw).unwrap_or(true)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+/// Relay + discovery fields of `useAppSettingStore` (same `settings.json`
+/// envelope as `parse_persisted_discoverability`).
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct PersistedNetworkSettings {
+    relay_mode: Option<String>,
+    relay_urls: Vec<String>,
+    relay_auth_token: String,
+    relay_fallback: Option<String>,
+    discovery_mode: Option<String>,
+    pkarr_relay_url: String,
+    dns_origin: String,
+}
+
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+impl PersistedNetworkSettings {
+    fn parse(raw: &str) -> Option<Self> {
+        let file: serde_json::Value = serde_json::from_str(raw).ok()?;
+        let envelope: serde_json::Value =
+            serde_json::from_str(file.get("app_settings")?.as_str()?).ok()?;
+        serde_json::from_value(envelope.get("state")?.clone()).ok()
+    }
+
+    /// Mirrors the frontend's `buildRelayConfigArg`.
+    fn relay_arg(&self) -> Option<RelayConfigArg> {
+        let mode = self.relay_mode.clone()?;
+        let custom = mode == "custom";
+        Some(RelayConfigArg {
+            urls: if custom {
+                self.relay_urls
+                    .iter()
+                    .map(|url| url.trim().to_string())
+                    .filter(|url| !url.is_empty())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            auth_token: (custom && !self.relay_auth_token.is_empty())
+                .then(|| self.relay_auth_token.clone()),
+            fallback: self.relay_fallback.clone(),
+            mode,
+        })
+    }
+
+    /// Mirrors the frontend's `buildDiscoveryConfigArg`.
+    fn discovery_arg(&self) -> Option<DiscoveryConfigArg> {
+        let mode = self.discovery_mode.clone()?;
+        let custom = mode == "custom";
+        let origin = self.dns_origin.trim();
+        Some(DiscoveryConfigArg {
+            pkarr_relay_url: custom.then(|| self.pkarr_relay_url.trim().to_string()),
+            dns_origin: (custom && !origin.is_empty()).then(|| origin.to_string()),
+            mode,
+        })
+    }
+}
+
+/// The device node's network config at launch, read from disk because the
+/// node starts before the webview. No relay probe: this runs inside `setup()`,
+/// and `DeviceNodeSync` applies `public` fallback once the UI loads.
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+fn startup_network_modes(
+    raw_settings: Option<&str>,
+) -> (iroh::endpoint::RelayMode, DiscoveryModeOption) {
+    let settings = raw_settings.and_then(PersistedNetworkSettings::parse);
+    let relay_arg = settings
+        .as_ref()
+        .and_then(PersistedNetworkSettings::relay_arg);
+    let discovery_arg = settings
+        .as_ref()
+        .and_then(PersistedNetworkSettings::discovery_arg);
+
+    // Only a custom relay can fail to build. Strict never swaps it for public
+    // relays; `public` fallback asked for exactly that.
+    let public_fallback = settings
+        .as_ref()
+        .is_some_and(|s| s.relay_fallback.as_deref() == Some("public"));
+    let relay = match build_relay_mode(relay_arg) {
+        Ok(mode) => mode.into(),
+        Err(error) if public_fallback => {
+            tracing::warn!(%error, "saved custom relay unusable; using public relays (fallback)");
+            iroh::endpoint::RelayMode::Default
+        }
+        Err(error) => {
+            tracing::warn!(%error, "saved custom relay unusable; starting device node without relays");
+            iroh::endpoint::RelayMode::Disabled
+        }
+    };
+    // iroh has no "no discovery" mode here; an unusable custom pkarr URL keeps
+    // the previous default behaviour until the user fixes it.
+    let discovery = build_discovery_mode(discovery_arg).unwrap_or_else(|error| {
+        tracing::warn!(%error, "saved custom discovery unusable; using default discovery");
+        DiscoveryModeOption::Default
+    });
+    (relay, discovery)
+}
+
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 pub async fn init_node_service(app_handle: tauri::AppHandle) -> Result<(), String> {
     let data_dir = app_handle
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?;
 
-    let (relay_mode, _) = resolve_relay_mode_with_fallback(None).await?;
-    let relay_mode: iroh::endpoint::RelayMode = relay_mode.into();
-    let discovery_mode = build_discovery_mode(None)?;
-    let discoverability = load_persisted_discoverability(&app_handle);
+    let raw_settings = std::fs::read_to_string(data_dir.join("settings.json")).ok();
+    let (relay_mode, discovery_mode) = startup_network_modes(raw_settings.as_deref());
+    let discoverability = effective_discoverability(load_persisted_discoverability(&app_handle));
 
     let emitter = Arc::new(TauriEventEmitter {
         app_handle: app_handle.clone(),
@@ -1421,7 +1760,7 @@ pub struct NodeStatusResponse {
     pub network_ready: bool,
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 fn node_status_from_state(guard: &crate::state::AppState) -> NodeStatusResponse {
     if let Some(node) = &guard.node {
         return NodeStatusResponse {
@@ -1445,7 +1784,7 @@ fn node_status_from_state(guard: &crate::state::AppState) -> NodeStatusResponse 
     }
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn get_node_status(
     state: State<'_, AppStateMutex>,
@@ -1456,7 +1795,7 @@ pub async fn get_node_status(
     Ok(status)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn reconfigure_node_relay(
     relay: Option<RelayConfigArg>,
@@ -1473,7 +1812,7 @@ pub async fn reconfigure_node_relay(
         .map(|r| r.urls.join(", "))
         .unwrap_or_default();
 
-    let (relay_mode, _) = resolve_relay_mode_with_fallback(relay).await?;
+    let (relay_mode, _) = resolve_node_relay_mode(relay).await?;
     let relay_mode: iroh::endpoint::RelayMode = relay_mode.into();
     let discovery_mode = build_discovery_mode(discovery)?;
 
@@ -1512,7 +1851,7 @@ pub async fn reconfigure_node_relay(
     Ok(())
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn get_device_info(state: State<'_, AppStateMutex>) -> Result<DeviceInfo, String> {
     let guard = state.lock().await;
@@ -1527,7 +1866,7 @@ pub async fn get_device_info(state: State<'_, AppStateMutex>) -> Result<DeviceIn
     Ok(info)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn set_device_display_name(
     display_name: String,
@@ -1542,7 +1881,7 @@ pub async fn set_device_display_name(
     Ok(info)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn rename_paired_device(
     endpoint_id: String,
@@ -1558,7 +1897,7 @@ pub async fn rename_paired_device(
     Ok(device)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn trust_paired_device(
     endpoint_id: String,
@@ -1574,7 +1913,7 @@ pub async fn trust_paired_device(
     Ok(device)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 fn require_node(guard: &crate::state::AppState) -> Result<&NodeService, String> {
     guard.node.as_deref().ok_or_else(|| {
         guard
@@ -1584,7 +1923,7 @@ fn require_node(guard: &crate::state::AppState) -> Result<&NodeService, String> 
     })
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 fn require_node_arc(guard: &crate::state::AppState) -> Result<Arc<NodeService>, String> {
     guard.node.clone().ok_or_else(|| {
         guard
@@ -1594,7 +1933,7 @@ fn require_node_arc(guard: &crate::state::AppState) -> Result<Arc<NodeService>, 
     })
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn get_pairing_ticket(state: State<'_, AppStateMutex>) -> Result<String, String> {
     let node = {
@@ -1604,7 +1943,7 @@ pub async fn get_pairing_ticket(state: State<'_, AppStateMutex>) -> Result<Strin
     node.pairing_ticket().map_err(|e| e.to_string())
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn start_pairing_host(
     ttl_secs: Option<u64>,
@@ -1622,7 +1961,7 @@ pub async fn start_pairing_host(
     Ok(ticket)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn stop_pairing_host(state: State<'_, AppStateMutex>) -> Result<(), String> {
     let node = {
@@ -1636,7 +1975,7 @@ pub async fn stop_pairing_host(state: State<'_, AppStateMutex>) -> Result<(), St
     Ok(())
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn join_pairing(ticket: String, state: State<'_, AppStateMutex>) -> Result<(), String> {
     let node = {
@@ -1650,7 +1989,7 @@ pub async fn join_pairing(ticket: String, state: State<'_, AppStateMutex>) -> Re
     Ok(())
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn list_paired_devices(
     state: State<'_, AppStateMutex>,
@@ -1664,7 +2003,7 @@ pub async fn list_paired_devices(
     Ok(devices)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn forget_paired_device(
     endpoint_id: String,
@@ -1695,13 +2034,14 @@ pub struct InviteDelivered {
     pub delivered: bool,
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn invite_paired_device(
     endpoint_id: String,
     blob_ticket: String,
     file_count: u32,
     total_size: u64,
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<InviteDelivered, String> {
     let node = {
@@ -1711,14 +2051,20 @@ pub async fn invite_paired_device(
         require_node_arc(&guard)?
     };
     let delivered = node
-        .invite_paired_device(&endpoint_id, &blob_ticket, file_count, total_size)
+        .invite_paired_device(
+            &endpoint_id,
+            &blob_ticket,
+            file_count,
+            total_size,
+            message_preview.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
     Ok(InviteDelivered { delivered })
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn respond_paired_invite(
     endpoint_id: String,
@@ -1736,7 +2082,7 @@ pub async fn respond_paired_invite(
     Ok(())
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn list_nearby(state: State<'_, AppStateMutex>) -> Result<Vec<NearbyDevice>, String> {
     let node = {
@@ -1746,7 +2092,7 @@ pub async fn list_nearby(state: State<'_, AppStateMutex>) -> Result<Vec<NearbyDe
     Ok(node.list_nearby().await)
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn get_discoverability(
     state: State<'_, AppStateMutex>,
@@ -1761,7 +2107,7 @@ pub async fn get_discoverability(
 /// The frontend seam is `setDiscoverability` in
 /// `frontend/src/lib/pairing-api.ts` — its invoke payload key must match this
 /// command's `setting` parameter name.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn set_discoverability(
     setting: Discoverability,
@@ -1772,6 +2118,7 @@ pub async fn set_discoverability(
         let guard = state.lock().await;
         require_node_arc(&guard)?
     };
+    let setting = effective_discoverability(setting);
     node.set_discoverability(setting).await.map_err(|error| {
         tracing::error!(
             target: "dashbeam::_events::nearby::set_discoverability_failed",
@@ -1801,7 +2148,7 @@ pub struct NearbyStatusResponse {
     pub reason: Option<String>,
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn nearby_status(
     state: State<'_, AppStateMutex>,
@@ -1818,13 +2165,14 @@ pub async fn nearby_status(
 /// Delivers the caller's active share ticket to a Nearby device over the
 /// control ALPN — same path as `invite_paired_device`. The receiver's
 /// fingerprint confirmation is what promotes the peer to paired.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn invite_nearby_device(
     endpoint_id: String,
     blob_ticket: String,
     file_count: u32,
     total_size: u64,
+    message_preview: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<InviteDelivered, String> {
     let node = {
@@ -1851,7 +2199,13 @@ pub async fn invite_nearby_device(
         });
     note_share_peer(&*state.lock().await, nearby_peer);
     let delivered = node
-        .invite_nearby_device(&endpoint_id, &blob_ticket, file_count, total_size)
+        .invite_nearby_device(
+            &endpoint_id,
+            &blob_ticket,
+            file_count,
+            total_size,
+            message_preview.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -1860,7 +2214,7 @@ pub async fn invite_nearby_device(
 
 /// Asks a Nearby device to pair (no file share). Receiver confirms on name /
 /// device type; accept reuses `respond_nearby_invite`.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn request_nearby_pair(
     endpoint_id: String,
@@ -1878,7 +2232,7 @@ pub async fn request_nearby_pair(
     Ok(InviteDelivered { delivered })
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn respond_nearby_invite(
     endpoint_id: String,
@@ -2003,6 +2357,45 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    #[test]
+    fn size_walk_sums_files_and_stops_when_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("a.bin"), [0u8; 10]).unwrap();
+        std::fs::write(dir.path().join("sub/b.bin"), [0u8; 5]).unwrap();
+
+        let running = AtomicBool::new(false);
+        assert_eq!(walk_total_size(dir.path(), &running), Ok(15));
+
+        let cancelled = AtomicBool::new(true);
+        assert_eq!(
+            walk_total_size(dir.path(), &cancelled),
+            Err(SIZE_WALK_CANCELLED.to_string())
+        );
+    }
+
+    #[test]
+    fn log_safe_url_drops_credentials_query_and_fragment() {
+        assert_eq!(
+            log_safe_url("https://user:hunter2@relay.example.com:8443/path?token=abc#frag"),
+            "https://relay.example.com:8443/path"
+        );
+    }
+
+    #[test]
+    fn log_safe_url_keeps_a_plain_url() {
+        assert_eq!(
+            log_safe_url("https://relay.example.com/"),
+            "https://relay.example.com/"
+        );
+    }
+
+    #[test]
+    fn log_safe_url_never_echoes_unparseable_input() {
+        let logged = log_safe_url("https://user:hunter2@relay example.com");
+        assert!(!logged.contains("hunter2"), "leaked: {logged}");
+    }
+
     fn unique_temp_file(name_prefix: &str) -> PathBuf {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2103,7 +2496,9 @@ mod tests {
         let temp = tempfile::TempDir::new().expect("tempdir");
         let gone = partial_store_path(temp.path(), &"a".repeat(64));
 
-        let stats = stat_partial_store(Some(&gone.to_string_lossy()), temp.path());
+        let staged = StagedStores::new(temp.path());
+
+        let stats = stat_partial_store(Some(&gone.to_string_lossy()), temp.path(), &staged);
 
         assert!(!stats.exists, "a store that is gone cannot be freed");
         assert_eq!(stats.size_bytes, 0);
@@ -2115,7 +2510,9 @@ mod tests {
         let empty = partial_store_path(temp.path(), &"b".repeat(64));
         fs::create_dir_all(&empty).expect("mkdir");
 
-        let stats = stat_partial_store(Some(&empty.to_string_lossy()), temp.path());
+        let staged = StagedStores::new(temp.path());
+
+        let stats = stat_partial_store(Some(&empty.to_string_lossy()), temp.path(), &staged);
 
         assert!(!stats.exists, "0 bytes is never worth offering to free");
     }
@@ -2127,7 +2524,9 @@ mod tests {
         fs::create_dir_all(store.join("data")).expect("mkdir");
         fs::write(store.join("data").join("blob"), b"1234").expect("write");
 
-        let stats = stat_partial_store(Some(&store.to_string_lossy()), temp.path());
+        let staged = StagedStores::new(temp.path());
+
+        let stats = stat_partial_store(Some(&store.to_string_lossy()), temp.path(), &staged);
 
         assert!(stats.exists);
         assert_eq!(stats.size_bytes, 4);
@@ -2192,6 +2591,82 @@ mod tests {
         assert_eq!(parse_persisted_discoverability(&file), None);
     }
 
+    fn settings_file(state: serde_json::Value) -> String {
+        let envelope = serde_json::json!({ "state": state, "version": 0 });
+        serde_json::json!({ "app_settings": envelope.to_string() }).to_string()
+    }
+
+    /// The node starts before the webview, so it must read self-hosted infra
+    /// from disk — otherwise every launch touches n0's relays and pkarr first.
+    #[test]
+    fn startup_network_modes_apply_persisted_custom_infra() {
+        let file = settings_file(serde_json::json!({
+            "relayMode": "custom",
+            "relayUrls": [" https://relay.example.com ", ""],
+            "relayAuthToken": "",
+            "relayFallback": "strict",
+            "discoveryMode": "custom",
+            "pkarrRelayUrl": " https://dns.example.com/pkarr ",
+            "dnsOrigin": "",
+        }));
+
+        let (relay, discovery) = startup_network_modes(Some(&file));
+
+        assert!(matches!(relay, iroh::endpoint::RelayMode::Custom(_)));
+        assert!(format!("{relay:?}").contains("relay.example.com"));
+        match discovery {
+            DiscoveryModeOption::Custom {
+                pkarr_relay_url,
+                dns_origin,
+            } => {
+                assert_eq!(pkarr_relay_url.as_str(), "https://dns.example.com/pkarr");
+                assert!(dns_origin.is_none());
+            }
+            DiscoveryModeOption::Default => panic!("expected custom discovery"),
+        }
+    }
+
+    #[test]
+    fn startup_network_modes_default_without_saved_settings() {
+        for raw in [None, Some("not json"), Some("{}")] {
+            let (relay, discovery) = startup_network_modes(raw);
+            assert!(matches!(relay, iroh::endpoint::RelayMode::Default));
+            assert!(matches!(discovery, DiscoveryModeOption::Default));
+        }
+    }
+
+    #[test]
+    fn startup_network_modes_keep_disabled_relay() {
+        let file = settings_file(serde_json::json!({ "relayMode": "disabled" }));
+        let (relay, _) = startup_network_modes(Some(&file));
+        assert!(matches!(relay, iroh::endpoint::RelayMode::Disabled));
+    }
+
+    /// An unusable custom relay (e.g. no URL typed yet) must not silently
+    /// become the public relays.
+    #[test]
+    fn startup_network_modes_fail_closed_on_unusable_custom_relay() {
+        let file = settings_file(serde_json::json!({
+            "relayMode": "custom",
+            "relayUrls": ["  "],
+            "relayFallback": "strict",
+        }));
+        let (relay, _) = startup_network_modes(Some(&file));
+        assert!(matches!(relay, iroh::endpoint::RelayMode::Disabled));
+    }
+
+    /// `public` fallback means "use public relays when mine aren't usable".
+    #[test]
+    fn startup_network_modes_honor_public_fallback_for_unusable_custom_relay() {
+        let file = settings_file(serde_json::json!({
+            "relayMode": "custom",
+            "relayUrls": [],
+            "relayFallback": "public",
+        }));
+        let (relay, _) = startup_network_modes(Some(&file));
+        assert!(matches!(relay, iroh::endpoint::RelayMode::Default));
+    }
+
     #[test]
     fn parse_persisted_minimize_to_tray_reads_the_zustand_envelope() {
         let envelope = serde_json::json!({ "state": { "minimizeToTray": false, "darkMode": true }, "version": 0 });
@@ -2228,6 +2703,8 @@ mod tests {
             thumbnail: Some("data:image/jpeg;base64,ZmFrZS10aHVtYg==".to_string()),
             mime_type: Some("text/plain".to_string()),
             items: None,
+            kind: None,
+            text_preview: None,
         };
 
         let options = SendOptions {
@@ -2286,12 +2763,28 @@ pub async fn list_transfer_history(
 pub async fn delete_transfer_record(
     id: String,
     history: State<'_, Arc<TransferHistoryStore>>,
+    staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
+    let active = state.lock().await.current_receive_hash.clone();
     let removed = history.delete(&id).map_err(|e| e.to_string())?;
     if let Some(record) = removed {
-        engine::reclaim_partial(&record, &engine::storage::temp_dir());
+        reclaim_unless_active(&record, active.as_deref(), &staged);
     }
     Ok(())
+}
+
+/// Frees a removed row's partial store, unless a running download is writing into
+/// it (same content hash); that store is cleaned up when the download ends.
+fn reclaim_unless_active(
+    record: &TransferRecord,
+    active_hash: Option<&str>,
+    staged: &StagedStores,
+) {
+    if active_hash.is_some() && record.blob_hash.as_deref() == active_hash {
+        return;
+    }
+    engine::reclaim_partial(record, &engine::storage::temp_dir(), staged);
 }
 
 /// Where a row's files are now, or `None` when nothing it recorded is still
@@ -2373,11 +2866,13 @@ pub async fn transfer_open_target(
 #[tauri::command]
 pub async fn clear_transfer_history(
     history: State<'_, Arc<TransferHistoryStore>>,
+    staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
+    let active = state.lock().await.current_receive_hash.clone();
     let removed = history.clear().map_err(|e| e.to_string())?;
-    let temp_dir = engine::storage::temp_dir();
     for record in &removed {
-        engine::reclaim_partial(record, &temp_dir);
+        reclaim_unless_active(record, active.as_deref(), &staged);
     }
     Ok(())
 }
@@ -2385,7 +2880,11 @@ pub async fn clear_transfer_history(
 /// Walks the record's partial store rather than trusting the record: the
 /// directory can be removed by the OS, by the launch sweep, or by hand. Only a
 /// store still on disk with bytes in it is worth offering to free.
-fn stat_partial_store(raw_path: Option<&str>, temp_dir: &Path) -> TransferTempData {
+fn stat_partial_store(
+    raw_path: Option<&str>,
+    temp_dir: &Path,
+    staged: &StagedStores,
+) -> TransferTempData {
     let nothing = TransferTempData {
         exists: false,
         size_bytes: 0,
@@ -2393,7 +2892,7 @@ fn stat_partial_store(raw_path: Option<&str>, temp_dir: &Path) -> TransferTempDa
     let Some(path) = raw_path.map(PathBuf::from) else {
         return nothing;
     };
-    if !path.is_dir() || !engine::is_reclaimable_partial(&path, temp_dir) {
+    if !path.is_dir() || !engine::is_reclaimable_partial(&path, temp_dir, staged) {
         return nothing;
     }
     let size_bytes = get_total_size(&path).unwrap_or(0);
@@ -2408,6 +2907,7 @@ fn stat_partial_store(raw_path: Option<&str>, temp_dir: &Path) -> TransferTempDa
 pub async fn get_transfer_temp_data(
     id: String,
     history: State<'_, Arc<TransferHistoryStore>>,
+    staged: State<'_, Arc<StagedStores>>,
 ) -> Result<TransferTempData, String> {
     let raw_path = history
         .list()
@@ -2416,8 +2916,9 @@ pub async fn get_transfer_temp_data(
         .find(|r| r.id == id)
         .and_then(|r| r.resumable_store_path);
 
+    let staged = staged.inner().clone();
     tokio::task::spawn_blocking(move || {
-        stat_partial_store(raw_path.as_deref(), &engine::storage::temp_dir())
+        stat_partial_store(raw_path.as_deref(), &engine::storage::temp_dir(), &staged)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))
@@ -2428,6 +2929,7 @@ pub async fn get_transfer_temp_data(
 pub async fn clear_transfer_temp_data(
     id: String,
     history: State<'_, Arc<TransferHistoryStore>>,
+    staged: State<'_, Arc<StagedStores>>,
     state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
     let record = history
@@ -2444,7 +2946,7 @@ pub async fn clear_transfer_temp_data(
         }
     }
 
-    engine::reclaim_partial(&record, &engine::storage::temp_dir());
+    engine::reclaim_partial(&record, &engine::storage::temp_dir(), &staged);
     history
         .update(&id, |r| r.resumable_store_path = None)
         .map_err(|e| e.to_string())?;

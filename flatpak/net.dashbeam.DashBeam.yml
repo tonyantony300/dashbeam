@@ -1,6 +1,6 @@
 id: net.dashbeam.DashBeam
 runtime: org.gnome.Platform
-runtime-version: '49'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
@@ -13,9 +13,10 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  - --filesystem=xdg-download:create
+  - --filesystem=xdg-download
+  # Optional "Send with DashBeam" entry in GNOME Files (Settings > General).
+  - --filesystem=xdg-data/nautilus/scripts:create
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --talk-name=org.freedesktop.Notifications
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
@@ -23,13 +24,16 @@ build-options:
     CARGO_HOME: /run/build/dashbeam/cargo
 
 modules:
+  # Tray: tauri dlopens this at startup and the GNOME runtime doesn't ship it.
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+
   - name: dashbeam
     buildsystem: simple
     sources:
       - type: git
         url: https://github.com/tonyantony300/dashbeam.git
-        tag: v0.6.2
-        commit: c24a704d6f7efd20beadd8707fac3e44e9a9cc5d
+        tag: v0.7.3
+        commit: b89dbad471a4494f1a44f69ab6782bd531ba952c
       - cargo-sources.json
       - node-sources.json
       - type: archive

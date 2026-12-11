@@ -1,14 +1,16 @@
-//! Native filesystem export: iroh-blobs collection → directory on disk.
+//! Native filesystem export: staged files → their names under the destination.
+//!
+//! Skipping `fsync` on placed files (and their parent directories) is
+//! deliberate: per-file fsync latency is what made many-file receives slow.
 
-use iroh_blobs::{
-    api::{
-        blobs::{ExportMode, ExportOptions, ExportProgressItem},
-        Store,
-    },
-    format::collection::Collection,
-};
-use n0_future::StreamExt;
+use anyhow::Context;
+use iroh_blobs::{format::collection::Collection, Hash};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+
+use crate::download::staged_path;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,55 +19,146 @@ pub struct ExportConflict {
     pub resolved: String,
 }
 
-/// Export a collection into `output_dir`, resolving filename conflicts when needed.
-pub async fn export_to_directory(
-    db: &Store,
-    collection: Collection,
+/// Moves the files staged in `staging` into `output_dir` under their
+/// collection names, resolving filename conflicts when needed.
+///
+/// A staged file is renamed into place, so the payload never exists twice;
+/// across volumes (the temp-dir fallback) it is copied. A blob listed under
+/// several names is copied from the staged file for each but the last name,
+/// which gets the staged file itself.
+///
+/// Setting `stop` ends placement before the next file. The future may be
+/// dropped, but the placement it started runs on until it stops, so await it
+/// after setting `stop`.
+pub async fn move_into_place(
+    staging: &Path,
+    collection: &Collection,
     output_dir: &Path,
+    stop: Arc<AtomicBool>,
+) -> anyhow::Result<Vec<ExportConflict>> {
+    let staging = staging.to_path_buf();
+    let output_dir = output_dir.to_path_buf();
+    let entries: Vec<(String, Hash)> = collection
+        .iter()
+        .map(|(name, hash)| (name.clone(), *hash))
+        .collect();
+    tokio::task::spawn_blocking(move || place_all(&staging, &entries, &output_dir, &stop))
+        .await
+        .context("export panicked")?
+}
+
+fn place_all(
+    staging: &Path,
+    entries: &[(String, Hash)],
+    output_dir: &Path,
+    stop: &AtomicBool,
 ) -> anyhow::Result<Vec<ExportConflict>> {
     let mut conflicts = Vec::new();
+    let mut remaining: HashMap<Hash, usize> = HashMap::new();
+    for (_, hash) in entries {
+        *remaining.entry(*hash).or_default() += 1;
+    }
+    let mut created_dirs: HashSet<PathBuf> = HashSet::new();
 
-    for (_i, (name, hash)) in collection.iter().enumerate() {
+    for (name, hash) in entries {
+        anyhow::ensure!(!stop.load(Ordering::Relaxed), "placement stopped");
         let desired_target = get_export_path(output_dir, name)?;
-        let target = if desired_target.exists() {
+        let (target, conflict) = if desired_target.exists() {
             let resolved = resolve_conflict_path(&desired_target)?;
-            conflicts.push(ExportConflict {
+            let conflict = ExportConflict {
                 original: desired_target.to_string_lossy().to_string(),
                 resolved: resolved.to_string_lossy().to_string(),
-            });
-            resolved
+            };
+            (resolved, Some(conflict))
         } else {
-            desired_target
+            (desired_target, None)
         };
 
         if let Some(parent) = target.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                anyhow::anyhow!("failed creating export parent {}: {}", parent.display(), e)
-            })?;
-        }
-
-        let mut stream = db
-            .export_with_opts(ExportOptions {
-                hash: *hash,
-                target,
-                mode: ExportMode::Copy,
-            })
-            .stream()
-            .await;
-
-        while let Some(item) = stream.next().await {
-            match item {
-                ExportProgressItem::Size(_size) => {}
-                ExportProgressItem::CopyProgress(_offset) => {}
-                ExportProgressItem::Done => {}
-                ExportProgressItem::Error(cause) => {
-                    anyhow::bail!("error exporting {}: {}", name, cause);
-                }
+            if !created_dirs.contains(parent) {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    anyhow::anyhow!("failed creating export parent {}: {}", parent.display(), e)
+                })?;
+                created_dirs.insert(parent.to_path_buf());
             }
         }
+
+        // Copies come from the verified staged file, never from an earlier
+        // output the user may already be changing.
+        let copies_left = remaining.entry(*hash).or_default();
+        *copies_left -= 1;
+        let move_source = *copies_left == 0;
+        let source = staged_path(staging, hash);
+        place_file(staging, &source, &target, move_source)
+            .map_err(|cause| anyhow::anyhow!("error exporting {}: {}", name, cause))?;
+        conflicts.extend(conflict);
     }
 
     Ok(conflicts)
+}
+
+/// Puts the staged `source` at `target`: renamed when `move_source` is true
+/// and the volume allows, otherwise copied without removing `source`.
+fn place_file(
+    staging: &Path,
+    source: &Path,
+    target: &Path,
+    move_source: bool,
+) -> std::io::Result<()> {
+    if move_source {
+        if std::fs::rename(source, target).is_ok() {
+            return Ok(());
+        }
+        // Most likely another volume; a copy surfaces any other cause.
+    }
+    // Android exports into a private per-attempt staging tree that nothing
+    // else edits, so hard-linking duplicate blobs avoids duplicating bytes.
+    #[cfg(target_os = "android")]
+    if !move_source && std::fs::hard_link(source, target).is_ok() {
+        return Ok(());
+    }
+    // When staging lives on the same volume as `target`, copy inside `staging`
+    // and rename into place: atomic, and if the process dies mid-copy the temp
+    // file stays inside the staging dir where the launch sweep cleans it up.
+    if !move_source && copy_via_staging(staging, source, target).is_ok() {
+        return Ok(());
+    }
+    copy_to_target(source, target)
+}
+
+fn copy_via_staging(staging: &Path, source: &Path, target: &Path) -> std::io::Result<()> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = staging.join(format!(".copy-{}", SEQ.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| -> std::io::Result<()> {
+        std::fs::copy(source, &tmp)?;
+        std::fs::rename(&tmp, target)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Cross-volume fallback: writes directly to `target` with `create_new` so it
+/// never clobbers an existing file, follows a symlink, or leaves hidden temp
+/// files behind in the user's folder if the process dies mid-copy.
+fn copy_to_target(source: &Path, target: &Path) -> std::io::Result<()> {
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    let result = (|| -> std::io::Result<()> {
+        let mut src = std::fs::File::open(source)?;
+        std::io::copy(&mut src, &mut dst)?;
+        drop(dst);
+        std::fs::set_permissions(target, std::fs::metadata(source)?.permissions())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(target);
+    }
+    result
 }
 
 fn resolve_conflict_path(path: &Path) -> anyhow::Result<PathBuf> {

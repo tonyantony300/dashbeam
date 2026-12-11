@@ -64,6 +64,8 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
         thumbnail: None,
         mime_type: None,
         items: None,
+        kind: None,
+        text_preview: None,
     };
     Ok(Prepared {
         paths: out,

@@ -47,7 +47,8 @@ export function Sender({ onTransferStateChange }: SenderProps) {
 		handleFileSelect,
 		handleFilesSelect,
 		clearSelectedPath,
-		removeSelectedPath,
+		removeSelectedPaths,
+		restoreSelectedPaths,
 		startSharing,
 		stopSharing,
 		copyTicket,
@@ -90,7 +91,8 @@ export function Sender({ onTransferStateChange }: SenderProps) {
 							selectedPath={selectedPath}
 							isLoading={isLoading}
 							onClearSelection={clearSelectedPath}
-							onRemoveSelectedPath={removeSelectedPath}
+							onRemoveSelectedPaths={removeSelectedPaths}
+							onRestoreSelectedPaths={restoreSelectedPaths}
 						/>
 
 						<ShareActionCard

@@ -1,17 +1,34 @@
-use protocol::{
-    download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
-};
-use iroh::endpoint::presets;
+use crate::download::{download_to_staging, staged_path, StagingWriter};
+use crate::export::move_into_place;
+use crate::storage;
+use crate::types::ReceiveResult;
+use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
 use iroh::{
     address_lookup::{dns::DnsAddressLookup, pkarr::PkarrResolver},
     Endpoint,
 };
+use iroh_blobs::format::collection::Collection;
 use iroh_blobs::ticket::BlobTicket;
+use protocol::{
+    get_or_create_secret, probe_collection, AppHandle, DiscoveryModeOption, ReceiveOptions,
+};
+use std::path::Path;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tokio::select;
-use crate::export::export_to_directory;
-use crate::storage;
-use crate::types::ReceiveResult;
+
+/// How far the sender may run ahead of what this end has read, per stream.
+/// QUIC's default (1.25 MB, sized for 100 Mbit/s at 100 ms) caps a transfer at
+/// window / RTT: 62 MB/s once a busy Wi-Fi link's queue lifts the RTT to
+/// 20 ms. Data is read as fast as it arrives, so the window is rarely filled.
+const STREAM_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
+
+fn receive_transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW))
+        .build()
+}
 
 fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &str) {
     if let Some(handle) = app_handle {
@@ -31,13 +48,13 @@ pub async fn download(
     let addr = ticket.addr().clone();
     let secret_key = get_or_create_secret()?;
 
-    let custom_infra =
-        protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
+    let custom_infra = protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let mut builder =
         protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
             .alpns(vec![])
             .secret_key(secret_key)
-            .relay_mode(options.relay_mode.clone().into());
+            .relay_mode(options.relay_mode.clone().into())
+            .transport_config(receive_transport_config());
 
     if ticket.addr().relay_urls().count() == 0 && ticket.addr().ip_addrs().count() == 0 {
         builder = match &options.discovery_mode {
@@ -52,9 +69,7 @@ pub async fn download(
                 }
                 builder
             }
-            DiscoveryModeOption::Default => {
-                builder.address_lookup(DnsAddressLookup::n0_dns())
-            }
+            DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
         };
     }
     if let Some(addr) = options.magic_ipv4_addr {
@@ -65,73 +80,137 @@ pub async fn download(
     }
 
     let endpoint = builder.bind().await?;
-    let (db, iroh_data_dir) =
-        storage::create_recv_store(&ticket.hash().to_hex().to_string()).await?;
-    let mut cleanup_guard = storage::recv_cleanup_guard(iroh_data_dir);
-    let db2 = db.clone();
-    let output_dir = options
-        .output_dir
-        .clone()
-        .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap()));
+    let output_dir = options.output_dir.clone().unwrap_or_else(|| {
+        dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap())
+    });
+    let hash = ticket.hash();
+    // Kept while fetching so a cancelled or failed download can resume; dropped
+    // once placement starts (matching `main`'s behaviour on a failed export).
+    let staging = storage::create_recv_store(&hash.to_hex(), &output_dir).await?;
+    let writer = StagingWriter::spawn();
+    let mut cancel_rx = cancel_rx;
 
-    let transfer = async {
-        let downloaded =
-            download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
-
-        let export_start = std::time::Instant::now();
-        let conflicts = export_to_directory(&db, downloaded.collection, &output_dir).await?;
-        let export_duration_ms =
-            protocol::duration_ms(export_start.elapsed().as_secs_f64());
-
-        if !conflicts.is_empty() {
-            let payload = serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
-            emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
+    let fetch = async {
+        if let Some(handle) = &app_handle {
+            let _ = handle.emit_event("receive-started");
         }
-
-        // Writing the files out to disk is a separate cost from the transfer;
-        // report them apart so both ends can compare like with like.
-        // `outputDir` is where the bytes actually landed. The UI cannot re-derive
-        // it once an auto-accepted transfer files itself under a per-device
-        // subfolder, so "Open" would otherwise reveal the wrong directory.
-        let completion = serde_json::json!({
-            "durationMs": downloaded.download_duration_ms,
-            "exportMs": export_duration_ms,
-            "bytes": downloaded.payload_size,
-            "outputDir": output_dir.to_string_lossy(),
-        });
-        emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
-
-        anyhow::Ok((
-            downloaded.total_files,
-            downloaded.payload_size,
-            downloaded.stats,
-            conflicts.len(),
-        ))
+        let probed = probe_collection(hash, addr, &endpoint).await?;
+        download_to_staging(probed, hash, &staging, &writer, &app_handle).await
     };
-
-    let (total_files, payload_size, _stats, conflict_count) = match select! {
-        result = transfer => result,
-        _ = cancel_rx => {
-            tracing::info!("Download cancelled by user — preserving partial store for resume");
-            cleanup_guard.disarm();
-            db2.shutdown().await?;
-            endpoint.close().await;
-            anyhow::bail!("cancelled");
+    let fetched = select! {
+        result = fetch => Some(result),
+        _ = &mut cancel_rx => None,
+    };
+    if fetched.is_none() {
+        writer.abort();
+    }
+    endpoint.close().await;
+    // Every staged write is done before the staging dir is read, kept or
+    // deleted.
+    let written = writer.finish().await;
+    let downloaded = match fetched {
+        Some(Ok(downloaded)) => {
+            if let Err(e) = written {
+                tracing::warn!("staging writer reported an error after success: {e:#}");
+            }
+            downloaded
         }
-    } {
-        Ok(values) => {
-            endpoint.close().await;
-            values
-        }
-        Err(e) => {
+        Some(Err(e)) => {
             tracing::error!("Download operation failed: {e}");
-            endpoint.close().await;
-            cleanup_guard.disarm();
-            db2.shutdown().await?;
             anyhow::bail!("error: {e}");
         }
+        None => {
+            tracing::info!("Download cancelled by user - preserving partial store for resume");
+            anyhow::bail!("cancelled");
+        }
     };
 
+    let message_text = if options.as_message {
+        select! {
+            text = read_message_text(&staging, &downloaded.collection) => text,
+            _ = &mut cancel_rx => {
+                tracing::info!("Receive cancelled while reading the message - keeping it staged");
+                anyhow::bail!("cancelled");
+            }
+        }
+    } else {
+        None
+    };
+    let conflict_count = match &message_text {
+        Some(text) => {
+            // `kind` lets history tell a message from a saved file; the text
+            // itself is for the UI only.
+            let completion = serde_json::json!({
+                "durationMs": downloaded.download_duration_ms,
+                "exportMs": 0,
+                "bytes": downloaded.payload_size,
+                "kind": "message",
+                "text": text,
+            });
+            emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+            0
+        }
+        None => {
+            let export_start = std::time::Instant::now();
+            let stop = Arc::new(AtomicBool::new(false));
+            let outcome = {
+                let placing =
+                    move_into_place(&staging, &downloaded.collection, &output_dir, stop.clone());
+                tokio::pin!(placing);
+                // A cancel stops placement between files and waits for it, so no
+                // file is placed after this returns.
+                select! {
+                    result = &mut placing => result,
+                    _ = &mut cancel_rx => {
+                        stop.store(true, Ordering::Relaxed);
+                        placing.await
+                    }
+                }
+            };
+            let conflicts = match outcome {
+                Ok(conflicts) => conflicts,
+                Err(_) if stop.load(Ordering::Relaxed) => {
+                    tracing::info!("Receive cancelled while placing - removing partial staging");
+                    remove_store_dir(staging).await;
+                    anyhow::bail!("cancelled");
+                }
+                Err(e) => {
+                    tracing::error!("Placing the received files failed: {e}");
+                    remove_store_dir(staging).await;
+                    anyhow::bail!("error: {e}");
+                }
+            };
+            let export_duration_ms = protocol::duration_ms(export_start.elapsed().as_secs_f64());
+
+            if !conflicts.is_empty() {
+                let payload =
+                    serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
+                emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
+            }
+
+            // Writing the files out to disk is a separate cost from the
+            // transfer; report them apart so both ends can compare like with
+            // like. `outputDir` is where the bytes actually landed. The UI
+            // cannot re-derive it once an auto-accepted transfer files itself
+            // under a per-device subfolder, so "Open" would otherwise reveal
+            // the wrong directory.
+            let completion = serde_json::json!({
+                "durationMs": downloaded.download_duration_ms,
+                "exportMs": export_duration_ms,
+                "bytes": downloaded.payload_size,
+                "outputDir": output_dir.to_string_lossy(),
+            });
+            emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+            conflicts.len()
+        }
+    };
+
+    // Removed here rather than by a guard's detached drop, so a staging dir
+    // that survives (Windows may hold files briefly) stays listed for the
+    // launch sweep.
+    remove_store_dir(staging).await;
+
+    let (total_files, payload_size) = (downloaded.total_files, downloaded.payload_size);
     let message = if conflict_count > 0 {
         format!(
             "Downloaded {} files, {} bytes ({} name conflicts auto-resolved)",
@@ -144,16 +223,55 @@ pub async fn download(
     Ok(ReceiveResult {
         message,
         file_path: output_dir,
+        text: message_text,
     })
+}
+
+/// The collection's content as message text, or `None` when it is not one
+/// small UTF-8 entry — the sender's "this is a message" flag is only a hint.
+async fn read_message_text(staging: &Path, collection: &Collection) -> Option<String> {
+    let mut entries = collection.iter();
+    let (_name, hash) = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    let path = staged_path(staging, hash);
+    // Size first: a mislabelled huge file must not be loaded into memory.
+    let size = tokio::fs::metadata(&path).await.ok()?.len();
+    if size > protocol::MAX_MESSAGE_BYTES as u64 {
+        return None;
+    }
+    let bytes = tokio::fs::read(&path).await.ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Delete a finished receive's staging dir, retrying briefly while the OS releases its files.
+async fn remove_store_dir(path: std::path::PathBuf) {
+    const ATTEMPTS: u64 = 5;
+    for attempt in 1..=ATTEMPTS {
+        let p = path.clone();
+        match tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&p)).await {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Ok(Err(e)) if attempt == ATTEMPTS => {
+                tracing::warn!("Failed to remove receive store {:?}: {e}", path);
+                return;
+            }
+            Ok(Err(_)) => {}
+            Err(e) => {
+                tracing::warn!("Receive store cleanup task failed for {:?}: {e}", path);
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200 * attempt)).await;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::send::start_share;
-    use protocol::{
-        AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions,
-    };
+    use protocol::{AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions};
     use std::io::Write;
     use tempfile::NamedTempFile;
 
@@ -170,6 +288,8 @@ mod tests {
             thumbnail: Some("data:image/jpeg;base64,e2e_test_thumbnail=".into()),
             mime_type: Some("text/plain".into()),
             items: None,
+            kind: None,
+            text_preview: None,
         };
 
         let send_opts = SendOptions {
@@ -187,9 +307,7 @@ mod tests {
         let recv_opts = ReceiveOptions {
             output_dir: None,
             relay_mode: RelayModeOption::Default,
-            discovery_mode: Default::default(),
-            magic_ipv4_addr: None,
-            magic_ipv6_addr: None,
+            ..Default::default()
         };
 
         let fetched = protocol::fetch_metadata(result.ticket, recv_opts)

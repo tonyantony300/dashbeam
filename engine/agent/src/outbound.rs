@@ -310,6 +310,7 @@ impl AgentService {
             &share.ticket,
             job.prepared.file_count,
             job.prepared.total_size,
+            None,
         );
         let delivered = tokio::select! {
             biased;

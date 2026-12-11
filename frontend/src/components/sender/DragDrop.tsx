@@ -1,6 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { replaceTextItem, stageTextItem } from '@/lib/text-item-actions'
+import { useSenderStore } from '@/store/sender-store'
 import { Dropzone } from './Dropzone'
 import { BrowseButtons } from './BrowseButtons'
+import { ComposeTextDialog } from './ComposeTextDialog'
 import { AppAlertDialog } from '../AppAlertDialog'
 import { FileCopyProgressDialog } from '../common/FileCopyProgressDialog'
 import { useDragDrop } from '../../hooks/useDragDrop'
@@ -11,7 +14,8 @@ interface DragDropProps {
 		paths: string[],
 		pathType?: 'file' | 'directory'
 	) => Promise<void>
-	onRemoveSelectedPath: (path: string) => void
+	onRemoveSelectedPaths: (paths: string[]) => void
+	onRestoreSelectedPaths: (paths: string[]) => void
 	selectedPaths: string[]
 	selectedPath?: string | null
 	isLoading?: boolean
@@ -21,7 +25,8 @@ interface DragDropProps {
 export function DragDrop({
 	onFileSelect,
 	onFilesSelect,
-	onRemoveSelectedPath,
+	onRemoveSelectedPaths,
+	onRestoreSelectedPaths,
 	selectedPaths,
 	selectedPath,
 	isLoading,
@@ -53,8 +58,30 @@ export function DragDrop({
 		}
 	}, [selectedPath, checkPathType])
 
+	// `editPath` is the text item being edited, or null for a new one. It is
+	// kept after closing so the dialog doesn't change title while fading out.
+	const [composer, setComposer] = useState<{
+		open: boolean
+		editPath: string | null
+	}>({ open: false, editPath: null })
+	const editedText = useSenderStore((state) =>
+		composer.editPath ? state.textItems[composer.editPath] : undefined
+	)
+
+	const submitText = async (text: string) => {
+		if (composer.editPath) {
+			await replaceTextItem(composer.editPath, text)
+			return
+		}
+		const path = await stageTextItem(text)
+		await onFilesSelect([path], 'file')
+	}
+
+	// Full height with a selection would push Start Sharing off a phone screen.
 	return (
-		<div className="h-full flex flex-col justify-between">
+		<div
+			className={`flex flex-col justify-between ${selectedPath ? '' : 'h-full'}`}
+		>
 			<Dropzone
 				isDragActive={isDragActive}
 				selectedPaths={selectedPaths}
@@ -65,9 +92,12 @@ export function DragDrop({
 				onToggleFullPath={toggleFullPath}
 				onAddFiles={addMoreFiles}
 				onAddFolders={addMoreFolders}
-				onRemoveSelectedPath={onRemoveSelectedPath}
+				onAddText={() => setComposer({ open: true, editPath: null })}
+				onEditText={(path) => setComposer({ open: true, editPath: path })}
+				onRemoveSelectedPaths={onRemoveSelectedPaths}
 				onClearSelection={onClearSelection}
 				onEmptyClick={browseFile}
+				onRestoreSelectedPaths={onRestoreSelectedPaths}
 				dropzoneDragProps={dropzoneDragProps}
 			/>
 
@@ -76,8 +106,18 @@ export function DragDrop({
 					isLoading={isLoading || false}
 					onBrowseFile={browseFile}
 					onBrowseFolder={browseFolder}
+					onComposeText={() => setComposer({ open: true, editPath: null })}
 				/>
 			)}
+
+			<ComposeTextDialog
+				open={composer.open}
+				onOpenChange={(open) =>
+					setComposer((previous) => ({ ...previous, open }))
+				}
+				initialText={editedText}
+				onSubmit={submitText}
+			/>
 
 			<AppAlertDialog
 				isOpen={alertDialog.isOpen}

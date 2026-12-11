@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNodeCapability } from '@/hooks/useNodeCapability'
+import { getMeasuredSize } from '@/hooks/useSelectionDetails'
 import {
 	applyPresencePatch,
 	usePairedDeviceEvents,
@@ -14,12 +15,16 @@ import {
 } from '@/lib/pairing-api'
 import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { invoke, listen, type UnlistenFn } from '@/lib/platform-api'
+import { mergeRestoredPaths } from '@/lib/selection-summary'
+import { messageTextForSelection } from '@/lib/text-item'
+import { discardTextItems, takeTextItemPaths } from '@/lib/text-item-actions'
 import {
 	getWebPreviewErrorMessage,
 	isWebPreviewError,
 } from '@/lib/web-preview-error'
 import { useNearbyStore } from '@/store/nearby-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
+import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { toastManager } from '../components/ui/toast'
 import { useTranslation } from '../i18n/react-i18next-compat'
 import { getDiscoveryConfigArg } from '../lib/discovery'
@@ -71,7 +76,8 @@ export interface UseSenderReturn {
 		pathType?: 'file' | 'directory'
 	) => Promise<void>
 	clearSelectedPath: () => void
-	removeSelectedPath: (path: string) => void
+	removeSelectedPaths: (paths: string[]) => void
+	restoreSelectedPaths: (paths: string[]) => void
 	startSharing: () => Promise<void>
 	stopSharing: () => Promise<void>
 	copyTicket: () => Promise<void>
@@ -101,7 +107,7 @@ export function useSender(): UseSenderReturn {
 		setTicket,
 		setSelectedPaths,
 		addSelectedPaths,
-		removeSelectedPath: removeSelectedPathFromStore,
+		removeSelectedPaths: removeSelectedPathsFromStore,
 		setPathType,
 		setIsLoading,
 		setCopySuccess,
@@ -375,6 +381,7 @@ export function useSender(): UseSenderReturn {
 
 					await new Promise((resolve) => setTimeout(resolve, 10))
 
+					useSupportPromptStore.getState().recordCompletion()
 					const endTime = Date.now()
 					// Prefer the engine's wire time: the wall clock here also
 					// covers connection setup and the completion debounce.
@@ -397,6 +404,11 @@ export function useSender(): UseSenderReturn {
 						const pathTypeToUse = storeState.pathType || currentPathType
 						const itemCount = storeState.selectedPaths.length
 						const shouldResolveExactSize = itemCount <= 1
+						const isMessage =
+							messageTextForSelection(
+								storeState.selectedPaths,
+								storeState.textItems
+							) !== null
 
 						setTransferMetadata({
 							fileName,
@@ -406,6 +418,7 @@ export function useSender(): UseSenderReturn {
 							endTime,
 							pathType: pathTypeToUse,
 							itemCount,
+							isMessage,
 						})
 
 						// Check if broadcast mode is enabled
@@ -436,6 +449,7 @@ export function useSender(): UseSenderReturn {
 									endTime,
 									pathType: pathTypeToUse,
 									itemCount,
+									isMessage,
 								})
 							}
 						} catch (error) {
@@ -624,12 +638,13 @@ export function useSender(): UseSenderReturn {
 	}
 
 	const clearSelectedPath = () => {
+		// "Remove all" has no undo, so the staged text files can go now.
+		discardTextItems(takeTextItemPaths())
 		setSelectedPaths([])
 		setPathType(null)
 	}
 
-	const removeSelectedPath = (path: string) => {
-		removeSelectedPathFromStore(path)
+	const syncPathType = () => {
 		const remaining = useSenderStore.getState().selectedPaths
 
 		if (remaining.length === 0) {
@@ -650,6 +665,31 @@ export function useSender(): UseSenderReturn {
 		}
 
 		setPathType(null)
+	}
+
+	const removeSelectedPaths = (paths: string[]) => {
+		removeSelectedPathsFromStore(paths)
+		syncPathType()
+	}
+
+	const restoreSelectedPaths = (paths: string[]) => {
+		const { selectedPaths: current, retiredTextPaths } =
+			useSenderStore.getState()
+		// A text edited since the snapshot lives on under a new path.
+		const retired = new Set(retiredTextPaths)
+		setSelectedPaths(
+			mergeRestoredPaths(
+				paths.filter((path) => !retired.has(path)),
+				current
+			)
+		)
+		syncPathType()
+	}
+
+	/** The text this selection sends as a message, or null for a file share. */
+	const currentMessageText = () => {
+		const state = useSenderStore.getState()
+		return messageTextForSelection(state.selectedPaths, state.textItems)
 	}
 
 	const startSharing = async () => {
@@ -674,6 +714,8 @@ export function useSender(): UseSenderReturn {
 				paths: selectedPaths,
 				relay: getRelayConfigArg(),
 				discovery: getDiscoveryConfigArg(),
+				// One short text goes as a message the receiver reads in-app.
+				messagePreview: currentMessageText() ?? undefined,
 			})
 			setTicket(result)
 			setViewState('SHARING')
@@ -742,6 +784,11 @@ export function useSender(): UseSenderReturn {
 						wasStopped: true,
 						pathType: currentPathType,
 						itemCount,
+						isMessage:
+							messageTextForSelection(
+								storeState.selectedPaths,
+								storeState.textItems
+							) !== null,
 					}
 
 					setTransferMetadata(stoppedMetadata)
@@ -751,19 +798,28 @@ export function useSender(): UseSenderReturn {
 				}
 			}
 
+			// Staged text files are only deleted once the share has let go of them.
+			const textPaths = takeTextItemPaths()
+
 			if (isCompletedTransfer) {
 				wasManuallyStoppedRef.current = false
 				resetToIdle()
 				transferStartTimeRef.current = null
 				latestProgressRef.current = null
 
-				invoke('stop_sharing').catch((error) => {
-					console.warn('Background cleanup failed (non-critical):', error)
-				})
+				invoke('stop_sharing')
+					.catch((error) => {
+						console.warn('Background cleanup failed (non-critical):', error)
+					})
+					.finally(() => discardTextItems(textPaths))
 				return
 			}
 
-			await invoke('stop_sharing')
+			try {
+				await invoke('stop_sharing')
+			} finally {
+				discardTextItems(textPaths)
+			}
 
 			// If no active transfer (just sharing, waiting for acceptance), reset to idle
 			if (!wasActiveTransfer || !currentSelectedPath) {
@@ -799,8 +855,11 @@ export function useSender(): UseSenderReturn {
 		if (transferMetadata?.fileSize) return transferMetadata.fileSize
 		try {
 			const sizes = await Promise.all(
-				selectedPaths.map((path) =>
-					invoke<number>('get_file_size', { path }).catch(() => 0)
+				selectedPaths.map(
+					(path) =>
+						// The selection summary has usually measured it already.
+						getMeasuredSize(path) ??
+						invoke<number>('get_file_size', { path }).catch(() => 0)
 				)
 			)
 			return sizes.reduce((sum, size) => sum + size, 0)
@@ -846,7 +905,8 @@ export function useSender(): UseSenderReturn {
 				endpointId,
 				ticket,
 				fileCount,
-				totalSize
+				totalSize,
+				currentMessageText() ?? undefined
 			)
 			if (delivered) {
 				setInviteStatus(endpointId, 'sent')
@@ -915,7 +975,8 @@ export function useSender(): UseSenderReturn {
 				endpointId,
 				ticket,
 				fileCount,
-				totalSize
+				totalSize,
+				currentMessageText() ?? undefined
 			)
 			if (delivered) {
 				setInviteStatus(endpointId, 'sent')
@@ -1002,7 +1063,8 @@ export function useSender(): UseSenderReturn {
 		handleFileSelect,
 		handleFilesSelect,
 		clearSelectedPath,
-		removeSelectedPath,
+		removeSelectedPaths,
+		restoreSelectedPaths,
 		startSharing,
 		stopSharing,
 		copyTicket,

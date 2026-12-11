@@ -22,6 +22,7 @@ import {
 	CaretRightIcon,
 	TranslateIcon,
 	SidebarIcon,
+	ScrollIcon,
 	XIcon,
 } from '@phosphor-icons/react'
 
@@ -48,6 +49,7 @@ const ICONS = {
 	CaretRight: CaretRightIcon,
 	Translate: TranslateIcon,
 	Sidebar: SidebarIcon,
+	Scroll: ScrollIcon,
 	X: XIcon,
 } as const satisfies Record<string, React.ComponentType<IconProps>>
 

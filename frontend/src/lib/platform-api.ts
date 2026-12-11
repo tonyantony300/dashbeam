@@ -1,7 +1,8 @@
 export type { UnlistenFn } from '@tauri-apps/api/event'
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { IS_TAURI, IS_WEB } from './platform'
+import { IS_IOS, IS_MAC_APP_STORE, IS_TAURI, IS_WEB } from './platform'
+import { unsandboxDownloadsPath } from './sandbox-path'
 import type { RelayConfigArg } from './relay-config'
 import {
 	ensureWasmBridge,
@@ -14,7 +15,9 @@ import {
 	wasmVerifyRelays,
 } from './wasm-bridge-client'
 import { dispatchWebEvent, subscribeWebEvent } from './web-event-bus'
+import { decodeMessage, textItemFileName } from './text-item'
 import {
+	clearWebFile,
 	getWebFile,
 	isWebDirectory,
 	listWebFileEntriesUnderPath,
@@ -93,7 +96,11 @@ async function invokeWebTransfer<T>(
 				throw new Error('No file selected')
 			}
 
-			const payload = await collectWebSendPayload(paths)
+			const messagePreview = args?.messagePreview
+			const payload = await collectWebSendPayload(
+				paths,
+				typeof messagePreview === 'string' ? messagePreview : undefined
+			)
 			const ticket = await wasmSendItems(
 				payload.names,
 				payload.bytesList,
@@ -122,6 +129,16 @@ async function invokeWebTransfer<T>(
 				name,
 				bytes: bytesList[index]!,
 			}))
+
+			// A flagged message is shown, not saved — unless it isn't one after all.
+			const message = args?.asMessage ? decodeMessage(files) : null
+			if (message !== null) {
+				dispatchWebEvent(
+					'receive-completed',
+					JSON.stringify({ kind: 'message', text: message })
+				)
+				return 'Received a message' as T
+			}
 
 			const writeResult = await writeReceivedCollection(files)
 
@@ -223,6 +240,27 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 			}
 			return 0 as T
 		}
+		// Web sizes are read from memory, so there is no walk to stop.
+		case 'cancel_file_size':
+			return undefined as T
+		case 'create_text_item': {
+			const text = String(args?.text ?? '')
+			// The key doubles as the name the receiver sees, so keep it clean
+			// and only number it when it would collide.
+			const base = textItemFileName(text)
+			let name = base
+			for (let n = 1; getWebFile(name) || isWebDirectory(name); n++) {
+				name = base.replace(/\.txt$/, ` (${n}).txt`)
+			}
+			registerWebFile(name, new File([text], name, { type: 'text/plain' }))
+			return name as T
+		}
+		case 'delete_text_items': {
+			for (const path of (args?.paths as string[] | undefined) ?? []) {
+				clearWebFile(path)
+			}
+			return undefined as T
+		}
 		case 'get_sharing_status':
 			return getWebSharingTicket() as T
 		case 'get_node_status':
@@ -285,7 +323,11 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'plugin:native-utils|open_download_folder':
 			return null as T
 		case 'is_windows_portable':
+		case 'is_context_menu_supported':
 			return false as T
+		case 'restart_app':
+			window.location.reload()
+			return undefined as T
 		case 'check_android_update':
 			return null as T
 		case 'autostart_is_enabled':
@@ -443,11 +485,18 @@ export async function saveDialog(options: {
 }
 
 export async function downloadDir(): Promise<string> {
+	// iOS has no shared Downloads folder; the app's Documents folder is what
+	// the Files app shows under "On My iPhone".
+	if (IS_IOS) {
+		const { documentDir } = await import('@tauri-apps/api/path')
+		return documentDir()
+	}
 	if (IS_TAURI) {
 		const { downloadDir: tauriDownloadDir } = await import(
 			'@tauri-apps/api/path'
 		)
-		return tauriDownloadDir()
+		const dir = await tauriDownloadDir()
+		return IS_MAC_APP_STORE ? unsandboxDownloadsPath(dir) : dir
 	}
 
 	const saved = await initWebSaveLocation()

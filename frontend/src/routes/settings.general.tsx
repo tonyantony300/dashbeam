@@ -7,7 +7,12 @@ import { RelayStatusSettings } from '../components/settings/relay-status'
 import { SystemTray } from '../components/settings/system-tray/system-tray'
 import { TransferHistorySettings } from '../components/settings/transfer-history'
 import { useTranslation } from '../i18n'
-import { IS_DESKTOP, IS_TAURI, IS_UPDATER_AVAILABLE } from '@/lib/platform'
+import {
+	IS_DESKTOP,
+	IS_MAC_APP_STORE,
+	IS_TAURI,
+	IS_UPDATER_AVAILABLE,
+} from '@/lib/platform'
 
 export function SettingGeneralPage() {
 	const { t } = useTranslation()
@@ -19,7 +24,8 @@ export function SettingGeneralPage() {
 			<BroadcastSettings />
 			<RelayStatusSettings />
 			{IS_TAURI && <Notifications />}
-			{IS_DESKTOP && <SystemTray />}
+			{/* On macOS the section only holds autostart, which the sandbox blocks. */}
+			{IS_DESKTOP && !IS_MAC_APP_STORE && <SystemTray />}
 			{IS_TAURI && <TransferHistorySettings />}
 			{IS_UPDATER_AVAILABLE && <AutoUpdate />}
 			<DebugMode />

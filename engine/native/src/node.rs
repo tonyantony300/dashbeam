@@ -284,6 +284,8 @@ impl ControlProtocol {
                     file_count,
                     total_size,
                     sender_name,
+                    kind,
+                    text_preview,
                 } => {
                     let allowed = self.is_allowed(&remote).await;
 
@@ -293,19 +295,16 @@ impl ControlProtocol {
                         continue;
                     }
                     invite_received = true;
-                    let payload = serde_json::json!({
-                        "blob_ticket": blob_ticket,
-                        "file_count": file_count,
-                        "total_size": total_size,
-                        "sender_name": sender_name,
-                        "remote_endpoint_id": remote.to_string(),
-                    });
-                    if let Some(handle) = &self.ctx.app_handle {
-                        let _ = handle.emit_event_with_payload(
-                            "paired-invite-received",
-                            &payload.to_string(),
-                        );
-                    }
+                    crate::pairing_util::emit_paired_invite_received(
+                        &self.ctx.app_handle,
+                        &remote.to_string(),
+                        &blob_ticket,
+                        file_count,
+                        total_size,
+                        &sender_name,
+                        kind.as_deref(),
+                        text_preview.as_deref(),
+                    );
                 }
                 ControlMessage::InviteResponse { response, .. } => {
                     let response_str = match response {
@@ -375,8 +374,9 @@ impl ControlProtocol {
                 ControlMessage::WhoAreYou
                 | ControlMessage::Identity { .. }
                 | ControlMessage::PairRequest { .. }
-                | ControlMessage::Text { .. } => {
-                    // Discovery / pair-request / text messages; ignore on pairing-host sessions
+                | ControlMessage::Text { .. }
+                | ControlMessage::RelayHint { .. } => {
+                    // Discovery / pair-request / text / relay-hint messages; ignore on pairing-host sessions
                 }
             }
 
@@ -571,6 +571,7 @@ impl ControlProtocol {
                     .paired_connections
                     .register_inbound(&endpoint_id, conn.clone())
                     .await;
+                self.ctx.paired_connections.announce_home_relay(conn.clone());
                 registered = true;
             }
 
@@ -612,6 +613,8 @@ impl ControlProtocol {
                 file_count,
                 total_size,
                 sender_name,
+                kind,
+                text_preview,
             } => {
 
                 crate::pairing_util::emit_paired_invite_received(
@@ -621,6 +624,8 @@ impl ControlProtocol {
                     file_count,
                     total_size,
                     &sender_name,
+                    kind.as_deref(),
+                    text_preview.as_deref(),
                 );
             }
             // Only reachable from paired peers: `Text` is not in
@@ -742,6 +747,15 @@ impl ControlProtocol {
                         }
                     }
                     return true;
+                }
+            }
+            ControlMessage::RelayHint { relay_url } => {
+                if peer_is_paired {
+                    crate::pairing_util::store_relay_hint(
+                        &self.ctx.paired_store,
+                        &remote.to_string(),
+                        &relay_url,
+                    );
                 }
             }
             _other => {
@@ -1337,12 +1351,15 @@ impl NodeService {
         Ok(true)
     }
 
+    /// `message_preview` marks the share as one short text message; the
+    /// receiver then shows it instead of saving a file.
     pub async fn invite_paired_device(
         &self,
         remote_endpoint_id: &str,
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
     ) -> anyhow::Result<bool> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
         debug!(
@@ -1360,8 +1377,15 @@ impl NodeService {
             anyhow::bail!("unknown paired device");
         }
 
-        self.deliver_invite(remote_endpoint_id, blob_ticket, file_count, total_size, true)
-            .await
+        self.deliver_invite(
+            remote_endpoint_id,
+            blob_ticket,
+            file_count,
+            total_size,
+            message_preview,
+            true,
+        )
+        .await
     }
 
     /// Sends an already-minted share ticket to a nearby device — the same wire
@@ -1373,6 +1397,7 @@ impl NodeService {
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
     ) -> anyhow::Result<bool> {
         let nearby_device = self
             .nearby
@@ -1386,7 +1411,14 @@ impl NodeService {
 
         // No cached session is possible for a device we've never talked to.
         let delivered = self
-            .deliver_invite(endpoint_id, blob_ticket, file_count, total_size, false)
+            .deliver_invite(
+                endpoint_id,
+                blob_ticket,
+                file_count,
+                total_size,
+                message_preview,
+                false,
+            )
             .await?;
         if !delivered {
             return Ok(false);
@@ -1537,6 +1569,7 @@ impl NodeService {
         blob_ticket: &str,
         file_count: u32,
         total_size: u64,
+        message_preview: Option<&str>,
         use_cached_session: bool,
     ) -> anyhow::Result<bool> {
         let Some(conn) = self
@@ -1558,6 +1591,8 @@ impl NodeService {
             file_count,
             total_size,
             sender_name: self.identity.display_name(),
+            kind: message_preview.map(|_| protocol::KIND_TEXT.to_string()),
+            text_preview: message_preview.map(protocol::text_preview),
         };
         if let Err(err) = write_message(&mut send, &invite).await {
 
@@ -1954,6 +1989,33 @@ impl NodeService {
             .insert(EndpointId::from_str(endpoint_id)?);
         self.paired_connections.refresh().await;
         Ok(())
+    }
+
+    /// Test-only: seed the relay hint stored for a paired device.
+    #[doc(hidden)]
+    pub fn set_paired_relay_for_tests(&self, endpoint_id: &str, relay_url: &str) -> anyhow::Result<()> {
+        self.paired_store.set_relay_url(endpoint_id, relay_url)?;
+        Ok(())
+    }
+
+    /// Test-only: send a control frame of a type the peer can't parse over
+    /// the live session, as a newer app version would. Returns that session.
+    #[doc(hidden)]
+    pub async fn send_unknown_control_message_for_tests(
+        &self,
+        endpoint_id: &str,
+    ) -> anyhow::Result<Connection> {
+        let conn = self
+            .paired_connections
+            .live_session(endpoint_id)
+            .await
+            .context("no live session")?;
+        let (mut send, _recv) = conn.open_bi().await?;
+        let body = br#"{"type":"from-the-future","x":1}"#;
+        send.write_all(&(body.len() as u32).to_be_bytes()).await?;
+        send.write_all(body).await?;
+        send.finish()?;
+        Ok(conn)
     }
 
     /// Test-only: dial + probe a peer, returning the open connection so a test

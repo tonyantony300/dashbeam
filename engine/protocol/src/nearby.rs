@@ -103,6 +103,13 @@ mod tests {
     }
 
     #[test]
+    fn unpaired_peers_may_not_send_relay_hints() {
+        assert!(!unpaired_message_allowed(&ControlMessage::RelayHint {
+            relay_url: "https://relay.example.com/".to_string(),
+        }));
+    }
+
+    #[test]
     fn unpaired_peers_may_probe_invite_pair_and_respond() {
         assert!(unpaired_message_allowed(&ControlMessage::WhoAreYou));
         assert!(unpaired_message_allowed(&ControlMessage::Invite {
@@ -110,6 +117,8 @@ mod tests {
             file_count: 1,
             total_size: 10,
             sender_name: "s".to_string(),
+            kind: None,
+            text_preview: None,
         }));
         assert!(unpaired_message_allowed(&ControlMessage::InviteResponse {
             session_id: String::new(),

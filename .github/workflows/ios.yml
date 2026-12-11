@@ -1,0 +1,267 @@
+name: 'ios'
+
+# Builds the App Store IPA and uploads it to App Store Connect, where it shows
+# up in TestFlight and can be submitted for review.
+#
+# Repository secrets (see scripts/ios-ci-signing.sh for signing):
+#   IOS_DISTRIBUTION_CERTIFICATE           base64 Apple Distribution .p12
+#   IOS_DISTRIBUTION_CERTIFICATE_PASSWORD  its export password
+#   IOS_APP_PROFILE                        base64 App Store profile, net.dashbeam.app
+#   IOS_SHARE_EXTENSION_PROFILE            base64 App Store profile, net.dashbeam.app.ShareExtension
+#   APP_STORE_CONNECT_API_KEY_ID           App Store Connect API key id
+#   APP_STORE_CONNECT_API_ISSUER_ID        its issuer id
+#   APP_STORE_CONNECT_API_KEY              contents of AuthKey_<id>.p8
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Build number (CFBundleVersion). Defaults to the run number; must be higher than any build already uploaded for this version.'
+        required: false
+        type: string
+      upload:
+        description: 'Upload to App Store Connect'
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*.*.*'
+    # Temporary: workflow_dispatch only works once this file is on main, so
+    # iOS changes pushed to `fixes` build and upload from there until then.
+    # (paths does not apply to tag pushes.)
+    branches:
+      - fixes
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'scripts/ios-ci-signing.*'
+      - 'src-tauri/ios/**'
+      - 'src-tauri/tauri.ios.conf.json'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APPLE_DEVELOPMENT_TEAM: 9H7RVQAP36
+
+jobs:
+  # Tag pushes skip quietly until the secrets exist, so releases stay green;
+  # a manual run fails and says what is missing.
+  preflight:
+    name: iOS · check secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
+          IOS_SHARE_EXTENSION_PROFILE: ${{ secrets.IOS_SHARE_EXTENSION_PROFILE }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          missing=()
+          for name in IOS_DISTRIBUTION_CERTIFICATE IOS_DISTRIBUTION_CERTIFICATE_PASSWORD \
+            IOS_APP_PROFILE IOS_SHARE_EXTENSION_PROFILE APP_STORE_CONNECT_API_KEY_ID \
+            APP_STORE_CONNECT_API_ISSUER_ID APP_STORE_CONNECT_API_KEY; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::warning::iOS build skipped; missing secrets: ${missing[*]}"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::missing secrets: ${missing[*]}"
+            exit 1
+          fi
+
+  ios-app-store:
+    name: iOS App Store IPA
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          fetch-depth: 0
+
+      # App Store Connect only accepts builds made with the current major Xcode.
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          major="$(xcodebuild -version | awk 'NR==1 { split($2, v, "."); print v[1] }')"
+          if [ "$major" -lt 26 ]; then
+            newest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+            if [ -z "$newest" ]; then
+              echo "::error::App Store uploads need Xcode 26 or newer; runner has $(xcodebuild -version | head -1)"
+              exit 1
+            fi
+            sudo xcode-select -s "$newest"
+          fi
+          xcodebuild -version
+          if ! xcrun simctl list runtimes | grep -q '^iOS'; then
+            # tauri ios build refuses to run without an iOS platform installed.
+            xcodebuild -downloadPlatform iOS
+          fi
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 10.12.1
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Set Rust 1.91 and iOS target
+        uses: dtolnay/rust-toolchain@3056ad9b1fc916cb9a55f7f72ae4a848b7d50249 # 1.91.0
+        with:
+          components: rustfmt
+          targets: aarch64-apple-ios,wasm32-unknown-unknown
+
+      # `beforeBuildCommand` runs `pnpm build:wasm`; build-wasm-bridge.js finds
+      # Homebrew's LLVM itself. CC stays unset so the iOS build uses Apple clang.
+      - name: Install build tools
+        run: |
+          # rust-toolchain.toml's `1.91` is a separate rustup toolchain from the
+          # action's `1.91.0`, so add the targets to the one cargo will use.
+          rustup target add aarch64-apple-ios wasm32-unknown-unknown
+          brew install llvm xcodegen
+          cargo install wasm-bindgen-cli --version 0.2.126 --locked
+          gem install xcodeproj --no-document
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          workspaces: './src-tauri -> target'
+          key: macos-ios-cargo
+
+      - name: Resolve version and build number
+        shell: bash
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(node -p "require('./package.json').version")"
+          fi
+          BUILD_NUMBER="${INPUT_BUILD_NUMBER:-$GITHUB_RUN_NUMBER}"
+          if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::build number must be a positive integer, got '$BUILD_NUMBER'"
+            exit 1
+          fi
+          pnpm pkg set version="$VERSION"
+          pnpm run sync-version
+          node scripts/validate-version.js
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "Building iOS $VERSION ($BUILD_NUMBER)"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # gen/apple is gitignored; generate it from src-tauri/ios/project.yml.
+      - name: Generate Xcode project
+        run: pnpm tauri ios init --ci
+
+      - name: Set up signing
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
+          IOS_SHARE_EXTENSION_PROFILE: ${{ secrets.IOS_SHARE_EXTENSION_PROFILE }}
+        run: scripts/ios-ci-signing.sh
+
+      # The plain-integer bundleVersion becomes CFBundleVersion for the app and
+      # the extension (tauri's --build-number would append a fourth component,
+      # which App Store Connect rejects). Do not set APPLE_API_KEY* here: tauri
+      # would then skip signing and the extension would lose its app group.
+      - name: Build IPA
+        run: >
+          pnpm tauri ios build --ci --export-method app-store-connect
+          --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD_NUMBER\"}}}"
+
+      - name: Verify IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=(src-tauri/gen/apple/build/arm64/*.ipa)
+          [ ${#ipas[@]} -eq 1 ] || { echo "::error::expected one IPA, found ${#ipas[@]}"; exit 1; }
+          ipa="${ipas[0]}"
+          out="$RUNNER_TEMP/ipa"
+          rm -rf "$out" && mkdir -p "$out" && unzip -q "$ipa" -d "$out"
+          apps=("$out"/Payload/*.app)
+          app="${apps[0]}"
+          ext="$app/PlugIns/ShareExtension.appex"
+
+          check() { # <bundle> <entitlement substring>...
+            local bundle="$1"; shift
+            local ents="$RUNNER_TEMP/entitlements.plist"
+            codesign -d --entitlements - --xml "$bundle" > "$ents" 2>/dev/null
+            for want in "$@"; do
+              grep -q "$want" "$ents" || { echo "::error::$(basename "$bundle") is missing entitlement $want"; exit 1; }
+            done
+            if [ "$(plutil -extract get-task-allow raw "$ents" 2>/dev/null || echo false)" = "true" ]; then
+              echo "::error::$(basename "$bundle") is signed for development"; exit 1
+            fi
+            local v; v="$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")"
+            [ "$v" = "$BUILD_NUMBER" ] || { echo "::error::$(basename "$bundle") CFBundleVersion is $v, expected $BUILD_NUMBER"; exit 1; }
+          }
+          check "$app" "group.net.dashbeam.share" "applinks:app.dashbeam.net"
+          check "$ext" "group.net.dashbeam.share"
+          [ -f "$app/PrivacyInfo.xcprivacy" ] || { echo "::error::PrivacyInfo.xcprivacy missing from the app"; exit 1; }
+
+          cp "$ipa" "DashBeam-${VERSION}-${BUILD_NUMBER}.ipa"
+          {
+            echo "### iOS App Store IPA"
+            echo ""
+            echo "- version: \`${VERSION}\` (build \`${BUILD_NUMBER}\`)"
+            echo "- signed by: \`$(codesign -dv "$app" 2>&1 | awk -F= '/^Authority=/ { print $2; exit }')\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: DashBeam-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}-ios
+          path: DashBeam-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload to App Store Connect
+        if: github.event_name == 'push' || inputs.upload
+        shell: bash
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          set -euo pipefail
+          # altool looks for AuthKey_<id>.p8 here.
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$KEY" > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+          xcrun altool --upload-app --type ios \
+            --file "DashBeam-${VERSION}-${BUILD_NUMBER}.ipa" \
+            --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          echo "- uploaded to App Store Connect; it appears in TestFlight once processing finishes" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ios-signing.keychain-db" 2>/dev/null || true
+          rm -rf ~/.appstoreconnect/private_keys
+          rm -f ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/*.mobileprovision \
+            ~/Library/MobileDevice/Provisioning\ Profiles/*.mobileprovision

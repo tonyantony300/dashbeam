@@ -8,7 +8,7 @@ are published to and resolved from infrastructure you control.
 **Recommended default:** the **HTTPS pkarr** path only. Devices `PUT`/`GET`
 signed records at `https://<your-domain>/pkarr/<key>` on ports 80/443. An
 optional **advanced** path also exposes authoritative DNS (UDP/TCP 53) with
-NS delegation so DashBeam can resolve via `DnsAddressLookup` — see
+NS delegation so DashBeam can resolve via `DnsAddressLookup` - see
 [Advanced: authoritative DNS + NS delegation](#advanced-authoritative-dns--ns-delegation).
 
 ## What discovery does (and does not) do
@@ -38,7 +38,8 @@ https://<your-domain>/pkarr
 For discovery to work end-to-end, **both** the sender and receiver must point at
 the same discovery server (a publisher and a resolver have to agree on where
 records live). Mixing a custom discovery server on one side with the default on
-the other will not resolve.
+the other will not resolve. Paired devices are the exception: they exchange
+their relay directly, see [Paired devices](../README.md#paired-devices).
 
 If you also enabled authoritative DNS (advanced path below), set **DNS origin**
 to the same origin domain (e.g. `example.com`) on every device.
@@ -46,7 +47,7 @@ to the same origin domain (e.g. `example.com`) on every device.
 > Custom discovery is available on the native apps (desktop / mobile). The web
 > build always uses the default public discovery.
 
-## Requirements (HTTPS pkarr — recommended)
+## Requirements (HTTPS pkarr - recommended)
 
 - A domain name with an `A`/`AAAA` record pointing at your server (for automatic
   Let's Encrypt TLS). No domain? See the Fly.io no-domain quick test below.
@@ -129,6 +130,17 @@ docker compose up -d
 `docker-compose.yml` publishes only 80 + 443 and persists `/data` in a named
 volume. TLS is provisioned automatically via Let's Encrypt on first start.
 
+## Advanced: Reverse Proxy 
+If you are putting the Discovery Relay behind a already existing reverse proxy, i.e. Pangolin, Netbird, Caddy, Nginx to name a few: You should do the following:
+in `docker-compose.yml`, adjust the port mapping to a different port then 80 
+i.e. '80:80' should be switched to '8080:80', feel free to comment out or remove 443:443 if the reverse proxy lives on the same machine as Dashbeam. Do keep in mind that if the discovery relay does not work with '8080:80', go ahead and try '8080:8080' instead. 
+
+In `config.toml` when you copied the file from `config.toml.example` comment out with # the entire https section. This will allow dashbeam to connect to the reverse proxies, and you should be getting a connection from the Dashbeam applications after that. 
+> [!TIP]
+> When you comment out this section, the reverse proxy must serve TLS for the discovery domain.
+> Make sure Pangolin, Caddy, Nginx, etc are configured for the discovery domain. This section does not cover
+> examples for this, as it would be too long to cover all usecases. Make sure to also note that different reverse proxies handle domains differently, just keep in mind /pkarr must be exposed. 
+
 ## Advanced: authoritative DNS + NS delegation
 
 Use this when you want DashBeam to resolve peers the same way the default n0
@@ -142,7 +154,7 @@ pkarr. Publish is **still** HTTPS (`PUT /pkarr`); only resolve gains a DNS path.
 - You are fine running on a **VPS / Docker Compose** with UDP+TCP **53** open.
 - You are **not** deploying on Fly.io.
 
-Leave this off if you only need self-hosted discovery — HTTPS pkarr alone is
+Leave this off if you only need self-hosted discovery - HTTPS pkarr alone is
 enough.
 
 ### 1. Server config
@@ -162,7 +174,7 @@ Important `[dns]` keys:
 | `rr_a` / `rr_aaaa` | Glue / apex address records for this host |
 | `default_soa` | SOA for the zone |
 
-Omit `bind_addr` (or use `0.0.0.0`) so port 53 is reachable. Keep `[https]` —
+Omit `bind_addr` (or use `0.0.0.0`) so port 53 is reachable. Keep `[https]` -
 devices still publish over HTTPS.
 
 ### 2. Publish UDP and TCP 53
@@ -200,7 +212,7 @@ Leaving DNS origin empty keeps HTTPS-only resolve (same as the simple path).
 
 ### 5. Verify DNS
 
-In-app **Test connection** only probes HTTPS publish — it does **not** validate
+In-app **Test connection** only probes HTTPS publish - it does **not** validate
 NS. For DNS:
 
 ```bash

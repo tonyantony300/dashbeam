@@ -25,4 +25,4 @@ chrono = { version = "0.4.42", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 tempfile = "3"
-iroh-blobs = { version = "0.103.1" }
+iroh-blobs = { version = "0.104.1" }

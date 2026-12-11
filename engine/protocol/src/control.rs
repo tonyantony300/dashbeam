@@ -4,6 +4,26 @@ pub const CONTROL_ALPN: &[u8] = b"altsendme/control/1";
 
 pub const AUTH_LABEL: &[u8] = b"altsendme-device-auth-v1";
 
+/// `kind` value marking a share that is one short text message.
+pub const KIND_TEXT: &str = "text";
+
+/// Largest text shown as a message; anything bigger is received as a file.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+/// Longest `text_preview` carried in an invite or ticket metadata.
+pub const MAX_TEXT_PREVIEW_CHARS: usize = 280;
+
+/// Trims `text` to a single-purpose preview of at most
+/// [`MAX_TEXT_PREVIEW_CHARS`] characters.
+pub fn text_preview(text: &str) -> String {
+    let trimmed = text.trim();
+    let mut preview: String = trimmed.chars().take(MAX_TEXT_PREVIEW_CHARS).collect();
+    if trimmed.chars().count() > MAX_TEXT_PREVIEW_CHARS {
+        preview.push('…');
+    }
+    preview
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ControlMessage {
@@ -26,6 +46,13 @@ pub enum ControlMessage {
         file_count: u32,
         total_size: u64,
         sender_name: String,
+        /// `"text"` when the share is one short message. Older peers ignore
+        /// it and receive the `.txt` as a file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        /// Start of the message, shown before the receiver accepts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_preview: Option<String>,
     },
     InviteResponse {
         session_id: String,
@@ -65,6 +92,12 @@ pub enum ControlMessage {
         sender_name: String,
         body: String,
     },
+    /// A paired device's current home relay, sent on connect and when it
+    /// changes, so the peer can redial without a shared discovery server.
+    /// Older peers fail to parse it and skip the stream.
+    RelayHint {
+        relay_url: String,
+    },
 }
 
 impl ControlMessage {
@@ -82,6 +115,7 @@ impl ControlMessage {
             Self::Identity { .. } => "identity",
             Self::PairRequest { .. } => "pair-request",
             Self::Text { .. } => "text",
+            Self::RelayHint { .. } => "relay-hint",
         }
     }
 }
@@ -316,6 +350,8 @@ mod nearby_message_tests {
                 file_count: 0,
                 total_size: 0,
                 sender_name: String::new(),
+                kind: None,
+                text_preview: None,
             },
             ControlMessage::InviteResponse {
                 session_id: String::new(),
@@ -363,5 +399,92 @@ mod nearby_message_tests {
             ControlMessage::Identity { os, .. } => assert_eq!(os, ""),
             other => panic!("expected Identity, got {other:?}"),
         }
+    }
+
+    /// An invite from a peer that predates text messages still parses, and a
+    /// plain file invite stays byte-identical on the wire.
+    #[test]
+    fn invite_text_fields_are_optional() {
+        let json = serde_json::json!({
+            "type": "invite",
+            "blob_ticket": "t",
+            "file_count": 1,
+            "total_size": 5,
+            "sender_name": "n",
+        });
+        match serde_json::from_value::<ControlMessage>(json.clone()).unwrap() {
+            ControlMessage::Invite {
+                kind, text_preview, ..
+            } => {
+                assert_eq!(kind, None);
+                assert_eq!(text_preview, None);
+            }
+            other => panic!("expected Invite, got {other:?}"),
+        }
+
+        let plain = ControlMessage::Invite {
+            blob_ticket: "t".into(),
+            file_count: 1,
+            total_size: 5,
+            sender_name: "n".into(),
+            kind: None,
+            text_preview: None,
+        };
+        assert_eq!(serde_json::to_value(&plain).unwrap(), json);
+    }
+
+    #[test]
+    fn invite_text_fields_round_trip() {
+        let msg = ControlMessage::Invite {
+            blob_ticket: "t".into(),
+            file_count: 1,
+            total_size: 5,
+            sender_name: "n".into(),
+            kind: Some(super::KIND_TEXT.into()),
+            text_preview: Some("hello".into()),
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        match serde_json::from_str::<ControlMessage>(&json).unwrap() {
+            ControlMessage::Invite {
+                kind, text_preview, ..
+            } => {
+                assert_eq!(kind.as_deref(), Some("text"));
+                assert_eq!(text_preview.as_deref(), Some("hello"));
+            }
+            other => panic!("expected Invite, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn text_preview_trims_and_caps() {
+        assert_eq!(super::text_preview("  hi \n"), "hi");
+        let long = "é".repeat(super::MAX_TEXT_PREVIEW_CHARS + 10);
+        let preview = super::text_preview(&long);
+        assert_eq!(preview.chars().count(), super::MAX_TEXT_PREVIEW_CHARS + 1);
+        assert!(preview.ends_with('…'));
+    }
+
+    #[test]
+    fn relay_hint_uses_a_stable_wire_tag() {
+        let msg = ControlMessage::RelayHint {
+            relay_url: "https://relay.example.com/".to_string(),
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"relay-hint","relay_url":"https://relay.example.com/"}"#
+        );
+        assert_eq!(msg.kind(), "relay-hint");
+        assert!(matches!(
+            serde_json::from_str::<ControlMessage>(&json).unwrap(),
+            ControlMessage::RelayHint { .. }
+        ));
+    }
+
+    /// What an older peer does with a message type it doesn't know: the parse
+    /// fails and its control loop skips the stream.
+    #[test]
+    fn unknown_message_types_fail_to_parse() {
+        assert!(serde_json::from_str::<ControlMessage>(r#"{"type":"from-the-future"}"#).is_err());
     }
 }

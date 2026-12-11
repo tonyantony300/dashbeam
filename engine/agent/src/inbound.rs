@@ -718,6 +718,7 @@ impl AgentService {
             discovery_mode,
             magic_ipv4_addr: None,
             magic_ipv6_addr: None,
+            as_message: false,
         })
     }
 

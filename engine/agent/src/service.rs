@@ -67,7 +67,6 @@ pub fn default_agent_name() -> String {
 /// Keychain-free, env-free identity pinned to the agent device type.
 pub fn agent_identity_options() -> IdentityOptions {
     IdentityOptions {
-        use_keychain: false,
         honor_env_secret: false,
         device_type: Some(AGENT_DEVICE_TYPE.to_string()),
         default_display_name: Some(default_agent_name()),

@@ -1,5 +1,5 @@
 use crate::time_compat::{sleep, timeout, Duration, Instant};
-use crate::types::{get_or_create_secret, RelayModeOption};
+use crate::types::{probe_secret_key, RelayModeOption};
 use iroh::{endpoint::presets, Endpoint, Watcher};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -57,6 +57,20 @@ fn is_loopback_relay_host(host: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// iroh-relay 1.5 dials `<url path>/relay`, where 1.3 always dialled `/relay`. A URL
+/// saved with the endpoint (`https://host/relay`) would now hit `/relay/relay`, so
+/// drop a trailing `relay` segment and keep any proxy prefix before it.
+fn strip_relay_endpoint_path(relay_url: iroh::RelayUrl) -> iroh::RelayUrl {
+    let mut url: url::Url = relay_url.into();
+    if let Some(prefix) = url.path().strip_suffix("relay/") {
+        if prefix.ends_with('/') {
+            let prefix = prefix.to_string();
+            url.set_path(&prefix);
+        }
+    }
+    url.into()
+}
+
 fn parse_relay_url_for_ipc(url: &str, has_auth_token: bool) -> Result<iroh::RelayUrl, String> {
     if url.is_empty() {
         return Err("Relay URL must not be empty".to_string());
@@ -68,7 +82,9 @@ fn parse_relay_url_for_ipc(url: &str, has_auth_token: bool) -> Result<iroh::Rela
         return Err("Relay URL must not contain whitespace or control characters".to_string());
     }
 
-    let relay_url = iroh::RelayUrl::from_str(url).map_err(|_| "Invalid relay URL".to_string())?;
+    let relay_url = strip_relay_endpoint_path(
+        iroh::RelayUrl::from_str(url).map_err(|_| "Invalid relay URL".to_string())?,
+    );
     if relay_url.username() != "" || relay_url.password().is_some() {
         return Err("Relay URL must not include a username or password".to_string());
     }
@@ -174,7 +190,7 @@ async fn probe_relay_mode(relay_mode: RelayModeOption) -> Result<Option<String>,
         return Ok(None);
     }
 
-    let secret_key = get_or_create_secret().map_err(|e| e.to_string())?;
+    let secret_key = probe_secret_key();
     let custom_infra = matches!(relay_mode, RelayModeOption::Custom { .. });
     let endpoint =
         crate::tls_config::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
@@ -240,6 +256,24 @@ pub async fn resolve_relay_mode_with_fallback(
             apply_custom_relay_probe_result(preferred, fallback, probe_result)
         }
     }
+}
+
+/// Relay mode for the long-lived device node. Unlike a one-off transfer, the
+/// node outlives a relay outage, so strict custom relays apply without a probe:
+/// iroh keeps retrying them, and failing here would leave the node on its
+/// previous (possibly public) relays. Only `public` fallback needs a probe.
+pub async fn resolve_node_relay_mode(
+    arg: Option<RelayConfigArg>,
+) -> Result<(RelayModeOption, bool), String> {
+    let fallback = arg
+        .as_ref()
+        .map(relay_fallback_policy)
+        .transpose()?
+        .unwrap_or(RelayFallbackPolicy::Strict);
+    if fallback == RelayFallbackPolicy::Public {
+        return resolve_relay_mode_with_fallback(arg).await;
+    }
+    Ok((build_relay_mode(arg)?, false))
 }
 
 /// Check which relay the app can reach, with public fallback only when selected.
@@ -339,7 +373,7 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
         return Err("Relay verification requires default or custom relay mode".to_string());
     }
 
-    let secret_key = get_or_create_secret().map_err(|e| e.to_string())?;
+    let secret_key = probe_secret_key();
     let custom_infra = matches!(relay_mode, RelayModeOption::Custom { .. });
 
     let endpoint =
@@ -378,6 +412,22 @@ mod tests {
             urls: vec!["https://relay.example.com".to_string()],
             auth_token: None,
             fallback: fallback.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn relay_url_endpoint_path_is_stripped() {
+        let cases = [
+            ("https://relay.example.com", "https://relay.example.com/"),
+            ("https://relay.example.com/relay", "https://relay.example.com/"),
+            ("https://relay.example.com/relay/", "https://relay.example.com/"),
+            ("https://host.example/prefix/relay", "https://host.example/prefix/"),
+            ("https://host.example/prefix/", "https://host.example/prefix/"),
+            ("https://host.example/myrelay", "https://host.example/myrelay/"),
+        ];
+        for (input, expected) in cases {
+            let parsed = parse_relay_url_for_ipc(input, false).unwrap();
+            assert_eq!(parsed.as_str(), expected, "input {input}");
         }
     }
 
@@ -548,6 +598,23 @@ mod tests {
         .expect_err("strict fallback should fail closed");
 
         assert!(err.contains("Custom relay unreachable"));
+    }
+
+    #[tokio::test]
+    async fn node_relay_mode_strict_keeps_unreachable_custom_relay() {
+        // `.invalid` never resolves: a probe would fail, and strict must not
+        // leave the node on whatever (public) relays it had before.
+        let (mode, fell_back) = resolve_node_relay_mode(Some(RelayConfigArg {
+            mode: "custom".to_string(),
+            urls: vec!["https://relay.invalid".to_string()],
+            auth_token: None,
+            fallback: Some("strict".to_string()),
+        }))
+        .await
+        .expect("strict custom relay must apply even when unreachable");
+
+        assert!(matches!(mode, RelayModeOption::Custom { .. }));
+        assert!(!fell_back);
     }
 
     #[test]

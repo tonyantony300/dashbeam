@@ -15,6 +15,7 @@ pub mod types;
 pub use control::{
     ControlMessage, InviteResponse, PairingTicket, RememberVote, CONTROL_ALPN, MAX_TEXT_BYTES,
 };
+pub use control::{text_preview, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS};
 pub use identity::{
     default_device_type, default_display_name, detect_os, device_type_from_chassis,
     device_type_from_mac_model, is_placeholder_display_name, normalize_display_name,
@@ -31,9 +32,12 @@ pub use nearby::{
     should_run_background_presence, unpaired_message_allowed, Discoverability,
 };
 pub use progress::duration_ms;
-pub use receive::{download_to_store, fetch_metadata, DownloadToStoreResult};
+pub use receive::{
+    download_to_store, fetch_metadata, probe_collection, DownloadToStoreResult, ProbedCollection,
+    ReceiveProgress,
+};
 pub use relay::{
-    build_relay_mode, get_relay_status, relay_fallback_policy, resolve_relay_mode_with_fallback,
+    build_relay_mode, get_relay_status, relay_fallback_policy, resolve_node_relay_mode, resolve_relay_mode_with_fallback,
     verify_relays, RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse, VerifyRelaysResponse,
 };
 pub use discovery::{

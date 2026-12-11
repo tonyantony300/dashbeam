@@ -2,11 +2,7 @@
 //!
 //! Storage priority:
 //! 1. `IROH_SECRET` env var (explicit override; not written to disk)
-//! 2. `identity.key` in the app data directory (32 raw bytes; source of truth)
-//! 3. OS keychain entry (legacy desktop; migrated into `identity.key` on first load;
-//!    skipped on Android where keyring has no real credential store)
-//!
-//! On conflict between file and keychain, the file wins and keychain is re-synced.
+//! 2. `identity.key` in the app data directory (32 raw bytes, 0600 on Unix)
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,8 +11,6 @@ use anyhow::{Context, Result};
 use data_encoding::HEXLOWER;
 use iroh::SecretKey;
 
-use crate::secret_store;
-
 pub const IDENTITY_KEY_FILE: &str = "identity.key";
 const SECRET_LEN: usize = 32;
 
@@ -24,7 +18,6 @@ const SECRET_LEN: usize = 32;
 pub enum SecretSource {
     EnvVar,
     IdentityFile,
-    KeychainMigrated,
     Generated,
 }
 
@@ -39,16 +32,12 @@ pub fn identity_key_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_or_create_secret(data_dir: &Path) -> Result<SecretLoadOutcome> {
-    load_or_create_secret_with(data_dir, true, true)
+    load_or_create_secret_with(data_dir, true)
 }
 
-/// `use_keychain == false` never touches the OS keychain; `honor_env == false`
-/// ignores `IROH_SECRET`. Both off gives a purely file-backed identity.
-pub fn load_or_create_secret_with(
-    data_dir: &Path,
-    use_keychain: bool,
-    honor_env: bool,
-) -> Result<SecretLoadOutcome> {
+/// `honor_env == false` ignores `IROH_SECRET`, so the identity comes only
+/// from `identity.key` (the headless agent never borrows another identity).
+pub fn load_or_create_secret_with(data_dir: &Path, honor_env: bool) -> Result<SecretLoadOutcome> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("create {}", data_dir.display()))?;
 
     if honor_env {
@@ -63,61 +52,19 @@ pub fn load_or_create_secret_with(
     }
 
     let file_path = identity_key_path(data_dir);
-    let file_secret = read_identity_file(&file_path)?;
-    let keychain_secret = if use_keychain {
-        read_keychain_secret()?
-    } else {
-        None
-    };
-
-    match (file_secret, keychain_secret) {
-        (Some(file), Some(keychain)) if secrets_equal(&file, &keychain) => {
-
-            Ok(SecretLoadOutcome {
-                secret: file,
-                source: SecretSource::IdentityFile,
-            })
-        }
-        (Some(file), Some(_keychain)) => {
-
-            sync_keychain(use_keychain, &file);
-            Ok(SecretLoadOutcome {
-                secret: file,
-                source: SecretSource::IdentityFile,
-            })
-        }
-        (Some(file), None) => {
-            sync_keychain(use_keychain, &file);
-
-            Ok(SecretLoadOutcome {
-                secret: file,
-                source: SecretSource::IdentityFile,
-            })
-        }
-        (None, Some(keychain)) => {
-            write_identity_file(&file_path, &keychain)?;
-            sync_keychain(use_keychain, &keychain);
-
-            Ok(SecretLoadOutcome {
-                secret: keychain,
-                source: SecretSource::KeychainMigrated,
-            })
-        }
-        (None, None) => {
-            let secret = SecretKey::generate();
-            write_identity_file(&file_path, &secret)?;
-            sync_keychain(use_keychain, &secret);
-
-            Ok(SecretLoadOutcome {
-                secret,
-                source: SecretSource::Generated,
-            })
-        }
+    if let Some(secret) = read_identity_file(&file_path)? {
+        return Ok(SecretLoadOutcome {
+            secret,
+            source: SecretSource::IdentityFile,
+        });
     }
-}
 
-fn secrets_equal(a: &SecretKey, b: &SecretKey) -> bool {
-    a.to_bytes() == b.to_bytes()
+    let secret = SecretKey::generate();
+    write_identity_file(&file_path, &secret)?;
+    Ok(SecretLoadOutcome {
+        secret,
+        source: SecretSource::Generated,
+    })
 }
 
 fn read_identity_file(path: &Path) -> Result<Option<SecretKey>> {
@@ -157,40 +104,6 @@ fn restrict_permissions(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn read_keychain_secret() -> Result<Option<SecretKey>> {
-    let Some(hex) = secret_store::load_secret_hex()? else {
-        return Ok(None);
-    };
-    match parse_secret_hex(&hex) {
-        Ok(secret) => Ok(Some(secret)),
-        Err(_err) => {
-
-            Ok(None)
-        }
-    }
-}
-
-fn sync_keychain(enabled: bool, secret: &SecretKey) {
-    if enabled {
-        sync_keychain_best_effort(secret);
-    }
-}
-
-fn sync_keychain_best_effort(secret: &SecretKey) {
-    let hex = HEXLOWER.encode(&secret.to_bytes());
-    match secret_store::save_secret_hex(&hex) {
-        Ok(()) => {
-            match secret_store::load_secret_hex() {
-                Ok(Some(stored)) if stored == hex => {}
-                Ok(Some(_)) => {},
-                Ok(None) => {},
-                Err(_err) => {}
-            }
-        }
-        Err(_err) => {}
-    }
-}
-
 fn parse_secret_bytes(bytes: &[u8]) -> Result<SecretKey> {
     anyhow::ensure!(
         bytes.len() == SECRET_LEN,
@@ -213,33 +126,10 @@ fn parse_secret_hex(hex: &str) -> Result<SecretKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, MutexGuard};
     use tempfile::TempDir;
 
-    static KEYCHAIN_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Restores an env var when dropped.
-    struct EnvGuard(&'static str, Option<String>);
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.1 {
-                Some(v) => std::env::set_var(self.0, v),
-                None => std::env::remove_var(self.0),
-            }
-        }
-    }
-
-    fn set_env_for_test(key: &'static str, val: &str) -> EnvGuard {
-        let guard = EnvGuard(key, std::env::var(key).ok());
-        std::env::set_var(key, val);
-        guard
-    }
-
-    fn lock_keychain_tests() -> MutexGuard<'static, ()> {
-        KEYCHAIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn secrets_equal(a: &SecretKey, b: &SecretKey) -> bool {
+        a.to_bytes() == b.to_bytes()
     }
 
     #[test]
@@ -256,7 +146,6 @@ mod tests {
 
     #[test]
     fn generated_secret_is_stable_across_restarts() {
-        let _guard = lock_keychain_tests();
         let dir = TempDir::new().expect("tempdir");
         let first = load_or_create_secret(dir.path()).expect("first load");
         assert_eq!(first.source, SecretSource::Generated);
@@ -265,68 +154,4 @@ mod tests {
         assert!(secrets_equal(&first.secret, &second.secret));
     }
 
-    #[test]
-    fn file_wins_over_different_keychain() {
-        let _guard = lock_keychain_tests();
-        let _ = secret_store::delete_secret();
-        let dir = TempDir::new().expect("tempdir");
-        let file_secret = SecretKey::generate();
-        write_identity_file(&identity_key_path(dir.path()), &file_secret).expect("write file");
-
-        let keychain_secret = SecretKey::generate();
-        let hex = HEXLOWER.encode(&keychain_secret.to_bytes());
-        secret_store::save_secret_hex(&hex).expect("write keychain");
-
-        let loaded = load_or_create_secret(dir.path()).expect("load");
-        assert_eq!(loaded.source, SecretSource::IdentityFile);
-        assert!(secrets_equal(&file_secret, &loaded.secret));
-
-        let _ = secret_store::delete_secret();
-    }
-
-    #[test]
-    fn keychain_migrates_when_file_missing() {
-        let _guard = lock_keychain_tests();
-        let _ = secret_store::delete_secret();
-        let keychain_secret = SecretKey::generate();
-        let hex = HEXLOWER.encode(&keychain_secret.to_bytes());
-        secret_store::save_secret_hex(&hex).expect("write keychain");
-        let roundtrip = secret_store::load_secret_hex().expect("read keychain");
-        if roundtrip.as_deref() != Some(hex.as_str()) {
-            eprintln!("skipping keychain_migrates_when_file_missing: OS keychain roundtrip unavailable");
-            let _ = secret_store::delete_secret();
-            return;
-        }
-
-        let dir = TempDir::new().expect("tempdir");
-        let loaded = load_or_create_secret(dir.path()).expect("load");
-        assert_eq!(loaded.source, SecretSource::KeychainMigrated);
-        assert!(secrets_equal(&keychain_secret, &loaded.secret));
-        assert!(identity_key_path(dir.path()).exists());
-
-        let _ = secret_store::delete_secret();
-    }
-
-    #[test]
-    fn keychain_free_load_never_touches_keychain_and_persists() {
-        let dir = TempDir::new().expect("tempdir");
-        secret_store::reset_call_count_for_tests();
-        let a = load_or_create_secret_with(dir.path(), false, false).unwrap();
-        let b = load_or_create_secret_with(dir.path(), false, false).unwrap();
-        assert_eq!(a.secret.to_bytes(), b.secret.to_bytes());
-        assert_eq!(a.source, SecretSource::Generated);
-        assert_eq!(b.source, SecretSource::IdentityFile);
-        assert_eq!(secret_store::call_count_for_tests(), 0);
-    }
-
-    #[test]
-    fn keychain_free_load_ignores_iroh_secret_env() {
-        let _guard = lock_keychain_tests();
-        let dir = TempDir::new().expect("tempdir");
-        let env_key = SecretKey::generate();
-        let _env = set_env_for_test("IROH_SECRET", &HEXLOWER.encode(&env_key.to_bytes()));
-        let out = load_or_create_secret_with(dir.path(), false, false).unwrap();
-        assert_ne!(out.secret.to_bytes(), env_key.to_bytes());
-        assert_ne!(out.source, SecretSource::EnvVar);
-    }
 }

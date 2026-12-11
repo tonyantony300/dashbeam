@@ -31,10 +31,25 @@ export const IS_WINDOWS = IS_TAURI && platform.includes('windows')
 export const IS_LINUX = IS_TAURI && platform.includes('linux')
 export const IS_DESKTOP =
 	IS_TAURI && !IS_MOBILE && (IS_MACOS || IS_WINDOWS || IS_LINUX)
-/** Persistent pairing node (host/join/invite) — desktop apps and Android. */
-export const IS_PAIRING_CAPABLE = IS_DESKTOP || IS_ANDROID
+/** Persistent pairing node (host/join/invite) — every native app, not web. */
+export const IS_PAIRING_CAPABLE = IS_DESKTOP || IS_MOBILE
+/**
+ * Nearby (mDNS LAN discovery) and the discoverability setting. Not iOS: iOS
+ * drops the raw multicast socket mDNS uses unless the app holds the
+ * Apple-approved com.apple.developer.networking.multicast entitlement. The
+ * engine forces discoverability off there too (`effective_discoverability`).
+ */
+export const IS_NEARBY_CAPABLE = IS_PAIRING_CAPABLE && !IS_IOS
 
 export const IS_FLATPAK = IS_TAURI && import.meta.env.VITE_IS_FLATPAK === 'true'
+
+/**
+ * Mac App Store build (sandboxed, `tauri.macos-appstore.conf.json`). No
+ * in-app updater and no LaunchAgent autostart, both of which the sandbox and
+ * App Review rule out.
+ */
+export const IS_MAC_APP_STORE =
+	IS_MACOS && import.meta.env.VITE_IS_MAC_APP_STORE === 'true'
 
 /**
  * Android APKs are sideloaded from GitHub releases, so those builds check for
@@ -48,6 +63,13 @@ export const IS_ANDROID_UPDATE_CHECK_ENABLED =
 	IS_ANDROID && import.meta.env.VITE_ANDROID_UPDATE_CHECK === 'true'
 
 /**
+ * App Store / Play Store builds. Both stores restrict links to outside
+ * payment for tips, so donation links stay hidden there.
+ */
+export const IS_STORE_BUILD =
+	IS_IOS || IS_MAC_APP_STORE || (IS_ANDROID && !IS_ANDROID_UPDATE_CHECK_ENABLED)
+
+/**
  * Whether this build has an in-app updater at all. Flatpak updates through
  * `flatpak update` and a Play build through Play, so neither has anything to
  * check. The periodic check and every surface that displays it share this, so
@@ -57,4 +79,5 @@ export const IS_ANDROID_UPDATE_CHECK_ENABLED =
  * Windows portable is excluded too, but only at runtime (`useIsWindowsPortable`).
  */
 export const IS_UPDATER_AVAILABLE =
-	(IS_DESKTOP && !IS_FLATPAK) || IS_ANDROID_UPDATE_CHECK_ENABLED
+	(IS_DESKTOP && !IS_FLATPAK && !IS_MAC_APP_STORE) ||
+	IS_ANDROID_UPDATE_CHECK_ENABLED

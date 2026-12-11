@@ -93,6 +93,36 @@ export async function preloadPairingData() {
 	await usePairingDataStore.getState().hydrate()
 }
 
+let inviteRefresh: Promise<void> | null = null
+
+/**
+ * The paired devices to route an invite from `endpointId` against.
+ *
+ * A sender missing from the cached list is looked up again before it is
+ * treated as unpaired: accepting a Nearby invite pairs the device, and an
+ * invite that follows straight after would otherwise be shown as coming from
+ * a stranger, verification code and all.
+ */
+export async function pairedDevicesForInvite(
+	endpointId: string
+): Promise<PairedDevice[]> {
+	await pairingDataHydrated()
+	const id = endpointId.toLowerCase()
+	const { devices } = usePairingDataStore.getState()
+	if (devices.some((device) => device.endpoint_id.toLowerCase() === id)) {
+		return devices
+	}
+	// Several listeners route the same invite; one re-read serves them all.
+	inviteRefresh ??= usePairingDataStore
+		.getState()
+		.hydrate()
+		.finally(() => {
+			inviteRefresh = null
+		})
+	await inviteRefresh
+	return usePairingDataStore.getState().devices
+}
+
 /** How long an invite-routing decision waits on cold start before proceeding
  * with whatever `devices` snapshot exists. */
 const HYDRATION_WAIT_MAX_MS = 10_000

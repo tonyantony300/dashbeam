@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** Aug 1 - 2026
+**Last Updated:** Nov 29 - 2026
 
 DashBeam is designed with privacy and security as core principles. This privacy policy explains how the application handles your data and what information may be visible to third parties.
 
@@ -23,7 +23,7 @@ DashBeam uses peer-to-peer (P2P) networking technology powered by [Iroh](https:/
 
 DashBeam stores the following data locally on your device:
 
-- **Secret Keys**: On desktop, your device's Iroh secret key is stored in the OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service) under the `alt-sendme` service name. Public device metadata (display name, endpoint ID) is stored in the app data directory. During active transfers, temporary files are stored in your system's temp directory.
+- **Secret Keys**: Your device's Iroh secret key is stored as a file (`identity.key`) in the app data directory, readable only by your user account on macOS, Linux, and Android. It is not stored in the OS credential store. Public device metadata (display name, endpoint ID) is stored in the app data directory. During active transfers, temporary files are stored in your system's temp directory.
 - **Paired devices**: When you pair devices, DashBeam stores the remote device's endpoint ID and display name locally. Paired invites deliver the same one-time blob ticket as manual sharing; tickets are not reused across shares.
 - **Discoverability preference**: Whether this device advertises itself on the local network (Everyone / Paired only / Off), stored locally.
 - **App settings**: Preferences such as start-at-login, keep-running-in-background, and system notifications toggles remain on your device.
@@ -84,7 +84,7 @@ When using Node ID-only tickets, DashBeam uses public-key based discovery (Pkarr
 **Your Control:**
 - By default, DashBeam uses the discovery servers operated by the [Iroh project](https://www.iroh.computer) (n0).
 - You can configure a custom self-hosted discovery server in **Settings → Infra** (see [`infra/dns/`](infra/dns/README.md) in the project repo). Discovery is independent of relays - you can self-host either, both, or neither.
-- Custom discovery publishes over HTTPS pkarr. If you also set a **DNS origin** (advanced real-DNS path), resolution may use your system DNS resolver for TXT lookups under that origin, in addition to HTTPS — the same class of disclosure as default n0 DNS discovery.
+- Custom discovery publishes over HTTPS pkarr. If you also set a **DNS origin** (advanced real-DNS path), resolution may use your system DNS resolver for TXT lookups under that origin, in addition to HTTPS - the same class of disclosure as default n0 DNS discovery.
 - Discovery records are self-authenticating: a discovery server never sees file contents or names, only small signed address records.
 
 ### Direct Connections
@@ -158,6 +158,7 @@ DashBeam uses the following third-party services:
 1. **Iroh Network Library**: Core P2P networking functionality ([Iroh Privacy](https://www.iroh.computer))
 2. **Default Relay Servers**: Operated by the Iroh project, used only when direct connections fail
 3. **DNS Discovery**: Used for peer discovery when necessary (default n0 path, or your configured DNS origin when the advanced real-DNS option is enabled)
+4. **Tally (DashBeam Pro survey)**: The optional survey linked from the README and release notes is an external [Tally](https://tally.so) form. The app never sends anything to it; only what you choose to type into the form is collected.
 
 You may review the privacy policies of these services if you have concerns.
 
