@@ -232,6 +232,7 @@ impl AgentService {
             saved_paths: Vec::new(),
             ticket: None,
             expires_at_ms: None,
+            message: message.is_some(),
         });
         self.cancels.register(&rec.id);
         let lane = lanes
@@ -709,6 +710,7 @@ mod tests {
             saved_paths: vec![],
             ticket: None,
             expires_at_ms: None,
+            message: false,
         });
         let p = SendProgress::new(reg.clone(), rec.id.clone());
         p.emit_event("transfer-started").unwrap();

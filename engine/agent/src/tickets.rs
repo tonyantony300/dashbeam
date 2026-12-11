@@ -67,6 +67,7 @@ impl AgentService {
             saved_paths: Vec::new(),
             ticket: None,
             expires_at_ms: None,
+            message: false,
         });
         let progress = Arc::new(SendProgress::new(self.registry().clone(), rec.id.clone()));
         let app: engine::AppHandle = Some(progress.clone());
@@ -218,6 +219,7 @@ impl AgentService {
             saved_paths: Vec::new(),
             ticket: None,
             expires_at_ms: None,
+            message: false,
         });
         self.cancels.register(&rec.id);
         let out_dir = self

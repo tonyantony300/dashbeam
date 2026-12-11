@@ -444,8 +444,16 @@ async fn text_messages_round_trip() {
     let received = wait_terminal(&p.b, got[0].transfer_id.as_deref().unwrap(), DEADLINE).await;
     assert_eq!(received.status, TransferStatus::Received, "{received:?}");
     assert!(received.saved_paths.is_empty(), "{received:?}");
+    assert!(received.message, "{received:?}");
+    // Messages go to wait_unread, never to the incoming-files wait.
+    let (files, _) =
+        p.b.registry()
+            .wait_inbound_completed(0, Duration::from_millis(200))
+            .await;
+    assert!(files.is_empty(), "{files:?}");
     let delivered = wait_terminal(&p.a, &sent_id, DEADLINE).await;
     assert_eq!(delivered.status, TransferStatus::Delivered, "{delivered:?}");
+    assert!(delivered.message, "{delivered:?}");
 
     // Reply by endpoint id, the way an agent answers what it just read.
     let reply = p.b.send_message(&p.a_id(), "done: declined").await.unwrap();

@@ -77,6 +77,9 @@ pub struct TransferRecord {
     pub saved_paths: Vec<PathBuf>,
     pub ticket: Option<String>,
     pub expires_at_ms: Option<u64>,
+    /// A text message rather than files: its text is in the messages.
+    #[serde(default)]
+    pub message: bool,
 }
 
 impl Serialize for TransferRecord {
@@ -100,6 +103,8 @@ impl Serialize for TransferRecord {
             ticket: &'a Option<String>,
             expires_at_ms: Option<u64>,
             expires_at: Option<String>,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            message: bool,
         }
         Wire {
             id: &self.id,
@@ -119,6 +124,7 @@ impl Serialize for TransferRecord {
             ticket: &self.ticket,
             expires_at_ms: self.expires_at_ms,
             expires_at: self.expires_at_ms.and_then(rfc3339_utc),
+            message: self.message,
         }
         .serialize(serializer)
     }
@@ -264,7 +270,8 @@ impl Registry {
         }
     }
 
-    /// Received inbound records with `seq > after_seq` plus the next cursor.
+    /// Received inbound file transfers (not text messages) with
+    /// `seq > after_seq`, plus the next cursor.
     pub async fn wait_inbound_completed(
         &self,
         after_seq: u64,
@@ -276,7 +283,7 @@ impl Registry {
             let found: Vec<_> = self
                 .list(Some(after_seq), Some(Direction::Inbound))
                 .into_iter()
-                .filter(|r| r.status == TransferStatus::Received)
+                .filter(|r| r.status == TransferStatus::Received && !r.message)
                 .collect();
             if !found.is_empty() {
                 let next = found.iter().map(|r| r.seq).max().unwrap_or(after_seq);
@@ -313,6 +320,7 @@ mod tests {
             saved_paths: vec![],
             ticket: None,
             expires_at_ms: None,
+            message: false,
         }
     }
 
@@ -414,6 +422,17 @@ mod tests {
             .await;
         assert!(v.is_empty());
         assert_eq!(next2, next);
+    }
+
+    #[tokio::test]
+    async fn wait_inbound_completed_skips_text_messages() {
+        let r = Registry::new(10);
+        let mut m = rec(Direction::Inbound, TransferStatus::Received);
+        m.message = true;
+        r.insert(m);
+        let (v, next) = r.wait_inbound_completed(0, Duration::from_millis(10)).await;
+        assert!(v.is_empty());
+        assert_eq!(next, 0);
     }
 
     #[tokio::test]

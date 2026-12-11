@@ -664,6 +664,7 @@ impl AgentService {
             saved_paths: Vec::new(),
             ticket: None,
             expires_at_ms: None,
+            message: false,
         });
         self.cancels.register(&rec.id);
         rec
@@ -748,6 +749,7 @@ impl AgentService {
                 self.registry().update(&rec_id, |r| {
                     r.status = TransferStatus::Received;
                     r.bytes_done = r.total_bytes;
+                    r.message = true;
                 });
             }
             Ok(result) => {
@@ -1150,6 +1152,7 @@ mod tests {
             saved_paths: vec![],
             ticket: None,
             expires_at_ms: None,
+            message: false,
         });
         let p = ReceiveProgress::new(reg.clone(), rec.id.clone());
         p.emit_event_with_payload("receive-progress", "40:100:0")
