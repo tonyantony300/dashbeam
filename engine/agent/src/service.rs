@@ -295,6 +295,7 @@ impl AgentService {
             "paired-invite-received" => self.on_invite_received(payload),
             "nearby-pair-request-received" => self.on_pair_request(payload),
             "paired-invite-response" => self.on_invite_response(payload),
+            "paired-device-presence" => self.on_presence(payload),
             // Progress arrives on per-transfer emitters, not the node's.
             "transfer-progress" | "receive-progress" => {}
             "device-paired" => self.on_device_paired(),

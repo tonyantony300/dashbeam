@@ -364,15 +364,24 @@ async fn finish_transfer(
         eprintln!("transfer {}: {}", rec.id, status_str(rec.status));
     }
     let id = rec.id.clone();
+    let mut shown = rec.status;
     let rec = loop {
+        // Short waits, so a held send's status shows while it waits.
         let w: WaitResult = c
             .call(Request::WaitTransfer {
                 id: id.clone(),
-                timeout_secs: ipc::MAX_WAIT_SECS,
+                timeout_secs: 2,
             })
             .await?;
         if !w.still_running {
             break w.record;
+        }
+        if !json && w.record.status != shown {
+            shown = w.record.status;
+            match &w.record.error {
+                Some(e) => eprintln!("{}: {}", status_str(shown), display_safe_multiline(e)),
+                None => eprintln!("{}", status_str(shown)),
+            }
         }
     };
     emit(json, &rec, || {

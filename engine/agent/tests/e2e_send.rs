@@ -473,3 +473,68 @@ async fn text_messages_round_trip() {
     assert!(p.a.send_message("Bravo", &too_long).await.is_err());
     p.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_to_offline_device_waits_and_delivers_when_it_returns() {
+    let Pair { a, b, _dirs } = paired(named("Alpha", 600), named("Bravo", 600), true).await;
+    let b_id = b.identity().endpoint_id;
+    b.shutdown().await.unwrap();
+    drop(b);
+
+    let src = tempfile::tempdir().unwrap();
+    let file = write(src.path(), "later.txt", b"held until online");
+    let rec = a
+        .send_to_device("Bravo", vec![file], src.path().to_path_buf())
+        .await
+        .unwrap();
+    wait_for("the send to hold", || {
+        status(&a, &rec.id) == TransferStatus::WaitingForDevice
+    })
+    .await;
+    let held = a.registry().get(&rec.id).unwrap();
+    assert!(held.expires_at_ms.is_some(), "{held:?}");
+    assert!(
+        held.error.as_deref().unwrap().contains("offline"),
+        "{held:?}"
+    );
+
+    // Same data dir: same identity, pairing and trust.
+    let b = start_agent(_dirs.1.path(), named("Bravo", 600)).await;
+    assert_eq!(b.identity().endpoint_id, b_id);
+    let done = wait_terminal(&a, &rec.id, DEADLINE).await;
+    assert_eq!(done.status, TransferStatus::Delivered, "{done:?}");
+    assert!(done.error.is_none(), "{done:?}");
+    wait_for("B to save the file", || {
+        inbound(&b)
+            .iter()
+            .any(|r| r.status == TransferStatus::Received)
+    })
+    .await;
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_to_offline_device_ends_unreachable_after_the_hold() {
+    let a_cfg = AgentConfig {
+        offline_hold_secs: 3,
+        ..named("Alpha", 600)
+    };
+    let Pair { a, b, _dirs } = paired(a_cfg, named("Bravo", 600), true).await;
+    b.shutdown().await.unwrap();
+    drop(b);
+
+    let src = tempfile::tempdir().unwrap();
+    let file = write(src.path(), "never.txt", b"x");
+    let rec = a
+        .send_to_device("Bravo", vec![file], src.path().to_path_buf())
+        .await
+        .unwrap();
+    let done = wait_terminal(&a, &rec.id, DEADLINE).await;
+    assert_eq!(done.status, TransferStatus::Unreachable, "{done:?}");
+    assert!(
+        done.error.as_deref().unwrap().contains("stayed offline"),
+        "{done:?}"
+    );
+    a.shutdown().await.unwrap();
+}

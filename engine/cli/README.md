@@ -44,6 +44,7 @@ name = "Build Box"                 # default: "<default device name> Agent"
 receive_dir = "/home/me/inbox"     # default: <data dir>/received; a relative path is relative to the data dir
 discoverability = "paired_only"    # "everyone" | "paired_only" | "off"
 invite_timeout_secs = 600          # how long an untrusted invite waits for accept/decline
+offline_hold_secs = 3600           # how long a send to an offline device waits for it (0 = fail at once)
 ticket_ttl_secs = 3600             # lifetime of share tickets
 # max_ticket_receive_bytes = 1073741824   # unset = no limit; see Limits
 # relay = ...                      # same relay / discovery settings as the app
@@ -66,6 +67,8 @@ dashbeam inbox                                # pending invites from untrusted d
 dashbeam inbox accept <invite_id>             # or: decline
 dashbeam cancel <transfer_id>
 ```
+
+A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 
 Received files go to `<receive_dir>/<sender name>/`, never overwrite existing files, and are never opened or executed.
 

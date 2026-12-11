@@ -14,6 +14,8 @@ pub enum TransferStatus {
     Starting,
     WaitingForAccept,
     WaitingForDownload,
+    /// The device is offline; the send retries when it comes back.
+    WaitingForDevice,
     Transferring,
     Delivered,
     Received,
@@ -32,6 +34,7 @@ impl TransferStatus {
                 | Self::Starting
                 | Self::WaitingForAccept
                 | Self::WaitingForDownload
+                | Self::WaitingForDevice
                 | Self::Transferring
         )
     }

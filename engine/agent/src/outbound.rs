@@ -25,6 +25,9 @@ const POLL: Duration = Duration::from_millis(500);
 /// After an `Expired` send, the device's next send waits this long so a late
 /// answer to the expired invite is dropped instead of taken as its answer.
 const STALE_RESPONSE_GRACE: Duration = Duration::from_secs(5);
+/// While a send holds for an offline device, it also retries this often in
+/// case a presence update is missed.
+const OFFLINE_RETRY: Duration = Duration::from_secs(60);
 
 struct Job {
     id: String,
@@ -52,10 +55,20 @@ struct Lane {
     responses: Option<mpsc::UnboundedSender<bool>>,
 }
 
-#[derive(Default)]
 pub(crate) struct Outbound {
     /// Keyed by lowercase endpoint id.
     lanes: Mutex<HashMap<String, Lane>>,
+    /// Bumped whenever a paired device comes online; wakes held sends.
+    online: watch::Sender<u64>,
+}
+
+impl Default for Outbound {
+    fn default() -> Self {
+        Self {
+            lanes: Mutex::default(),
+            online: watch::channel(0).0,
+        }
+    }
 }
 
 impl Outbound {
@@ -75,6 +88,12 @@ impl Outbound {
 struct InviteResponsePayload {
     endpoint_id: String,
     response: String,
+}
+
+/// `paired-device-presence` payload.
+#[derive(Deserialize)]
+struct PresencePayload {
+    online: bool,
 }
 
 /// A send's terminal status and reason.
@@ -303,6 +322,16 @@ impl AgentService {
         }
     }
 
+    /// `paired-device-presence`: a device coming online wakes held sends.
+    pub(crate) fn on_presence(&self, payload: Option<&str>) {
+        let online = payload
+            .and_then(|p| serde_json::from_str::<PresencePayload>(p).ok())
+            .is_some_and(|p| p.online);
+        if online {
+            self.outbound.online.send_modify(|n| *n += 1);
+        }
+    }
+
     /// Relay/discovery from config; full dial info in the ticket, as the app does.
     pub(crate) fn send_options(&self) -> Result<SendOptions> {
         let relay_mode = engine::build_relay_mode(self.config().relay.clone())
@@ -371,13 +400,89 @@ impl AgentService {
         // Registered before inviting: a trusted receiver can answer first.
         let (tx, mut responses) = mpsc::unbounded_channel();
         self.outbound.set_responses(key, Some(tx));
-        let end = self
-            .invite_and_wait(job, &share, &progress, &mut responses, cancel)
-            .await;
+        let hold = Duration::from_secs(self.config().offline_hold_secs);
+        let mut hold_until = None;
+        let end = loop {
+            let end = self
+                .invite_and_wait(job, &share, &progress, &mut responses, cancel)
+                .await;
+            if end.status != TransferStatus::Unreachable || hold.is_zero() {
+                break end;
+            }
+            let until = *hold_until.get_or_insert_with(|| Instant::now() + hold);
+            if let Some(end) = self.wait_for_device(job, until, hold, cancel).await {
+                break end;
+            }
+        };
         let end = settle(end, share.completed_peers() >= 1);
         self.outbound.set_responses(key, None);
         stop_share(share).await;
         end
+    }
+
+    /// Holds a send whose invite could not be delivered until the device
+    /// comes online (`None`: retry now) or the hold ends.
+    async fn wait_for_device(
+        &self,
+        job: &Job,
+        until: Instant,
+        hold: Duration,
+        cancel: &mut oneshot::Receiver<()>,
+    ) -> Option<End> {
+        let device = self.paired_device(&job.endpoint_id).ok().flatten();
+        if !device.is_some_and(|d| d.pairing_status.is_active()) {
+            return Some(End::err(
+                TransferStatus::Failed,
+                format!("{} is no longer paired", job.name),
+            ));
+        }
+        let mut online = self.outbound.online.subscribe();
+        let mut stop = self.stop_signal();
+        let left = until.saturating_duration_since(Instant::now());
+        let expires = engine::unix_now_ms() + left.as_millis() as u64;
+        self.registry().update_live(&job.id, |r| {
+            r.status = TransferStatus::WaitingForDevice;
+            r.error = Some(format!(
+                "{} is offline; sending when it comes online",
+                job.name
+            ));
+            r.expires_at_ms = Some(expires);
+        });
+        let retry = tokio::time::sleep(OFFLINE_RETRY.min(left));
+        tokio::pin!(retry);
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut *cancel => return Some(End::ok(TransferStatus::Cancelled)),
+                _ = stop.wait_for(|s| *s) => {
+                    return Some(End::err(TransferStatus::Cancelled, "agent shut down"))
+                }
+                _ = tokio::time::sleep_until(until) => {
+                    return Some(End::err(
+                        TransferStatus::Unreachable,
+                        format!(
+                            "{} stayed offline for {} min",
+                            job.name,
+                            hold.as_secs().div_ceil(60)
+                        ),
+                    ))
+                }
+                _ = &mut retry => return None,
+                changed = online.changed() => {
+                    if changed.is_err() {
+                        return None;
+                    }
+                    let back = self
+                        .paired_device(&job.endpoint_id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|d| d.online);
+                    if back {
+                        return None;
+                    }
+                }
+            }
+        }
     }
 
     async fn invite_and_wait(
@@ -440,6 +545,7 @@ impl AgentService {
         let expires = engine::unix_now_ms() + timeout.as_millis() as u64;
         self.registry().update_live(&job.id, |r| {
             r.status = status;
+            r.error = None;
             r.expires_at_ms = Some(expires);
         });
 

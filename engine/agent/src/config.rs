@@ -46,6 +46,8 @@ pub struct AgentConfig {
     pub relay: Option<engine::RelayConfigArg>,
     pub discovery: Option<engine::DiscoveryConfigArg>,
     pub invite_timeout_secs: u64,
+    /// How long a send to an offline device waits for it to come back; 0 fails at once.
+    pub offline_hold_secs: u64,
     pub ticket_ttl_secs: u64,
     pub max_ticket_receive_bytes: Option<u64>,
     pub pairing: PairingConfig,
@@ -60,6 +62,7 @@ impl Default for AgentConfig {
             relay: None,
             discovery: None,
             invite_timeout_secs: 600,
+            offline_hold_secs: 3600,
             ticket_ttl_secs: 3600,
             max_ticket_receive_bytes: None,
             pairing: PairingConfig::default(),
@@ -97,6 +100,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = AgentConfig::load(d.path()).unwrap();
         assert_eq!(c.invite_timeout_secs, 600);
+        assert_eq!(c.offline_hold_secs, 3600);
         assert_eq!(c.ticket_ttl_secs, 3600);
         assert_eq!(c.discoverability, DiscoverabilitySetting::PairedOnly);
         assert_eq!(c.max_ticket_receive_bytes, None);
