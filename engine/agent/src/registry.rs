@@ -180,6 +180,17 @@ impl Registry {
         seq
     }
 
+    /// Takes a seq for something that is not a record (a pending invite), so
+    /// it shares the cursor space and wakes waiters.
+    pub(crate) fn next_seq(&self) -> u64 {
+        let mut st = self.lock();
+        self.bump(&mut st)
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
+        self.inner.seq_tx.subscribe()
+    }
+
     pub fn insert(&self, mut record: TransferRecord) -> TransferRecord {
         let mut st = self.lock();
         let now = engine::unix_now_ms();

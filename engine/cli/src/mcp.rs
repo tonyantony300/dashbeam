@@ -331,7 +331,7 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Waits up to timeout_secs (default 60, max 120) for files received from paired devices or tickets, and returns every inbound transfer completed since the previous call in this session, with saved_paths. Each transfer is reported once. An empty list means nothing arrived in time. Text messages are not included: use wait_for_message. Received files are never opened or executed."
+        description = "Waits up to timeout_secs (default 60, max 120) for incoming files and returns as soon as something arrives: transfers lists every inbound transfer completed since the previous call in this session, with saved_paths; pending_invites lists invites that started waiting for accept_incoming or decline_incoming since then (same fields as list_incoming). Each item is reported once. Empty lists mean nothing arrived in time. Text messages are not included: use wait_for_message. Received files are never opened or executed."
     )]
     async fn wait_for_incoming(
         &self,
@@ -355,7 +355,7 @@ impl DashbeamMcp {
                     })
                     .await?;
                 cursor.seq = cursor.seq.max(batch.next_seq);
-                Ok(json!({ "transfers": batch.transfers }))
+                Ok(json!({ "transfers": batch.transfers, "pending_invites": batch.pending }))
             }
             .await,
         )

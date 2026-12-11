@@ -260,7 +260,16 @@ async fn untrusted_invite_waits_and_accept_incoming_downloads() {
     let shared = share(src.path(), "notes.txt", b"pending").await;
     invite(&sender, &agent, &shared.ticket, 7).await;
 
-    wait_for("a pending invite", || agent.list_incoming().len() == 1).await;
+    // The incoming wait wakes for the invite, not only for finished files.
+    let woke = agent.wait_incoming(0, Duration::from_secs(20)).await;
+    assert!(woke.transfers.is_empty(), "{woke:?}");
+    assert_eq!(woke.pending.len(), 1, "{woke:?}");
+    assert_eq!(woke.next_seq, woke.pending[0].seq);
+    let again = agent
+        .wait_incoming(woke.next_seq, Duration::from_millis(200))
+        .await;
+    assert!(again.pending.is_empty(), "reported once: {again:?}");
+    assert_eq!(agent.list_incoming().len(), 1);
     // Held, not auto-accepted.
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(agent
@@ -293,6 +302,11 @@ async fn untrusted_invite_waits_and_accept_incoming_downloads() {
 
     let rec = wait_single_inbound(&agent).await;
     assert_eq!(rec.id, started.id);
+    let done = agent
+        .wait_incoming(woke.next_seq, Duration::from_secs(5))
+        .await;
+    assert_eq!(done.transfers.len(), 1, "{done:?}");
+    assert!(done.pending.is_empty(), "{done:?}");
     assert_eq!(rec.status, TransferStatus::Received, "{rec:?}");
     let expected = receive_dir(&agent).join("Laptop").join("notes.txt");
     assert_eq!(std::fs::read(&expected).unwrap(), b"pending");

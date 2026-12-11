@@ -79,13 +79,8 @@ pub struct WaitResult {
     pub still_running: bool,
 }
 
-/// Reply to [`Request::WaitIncoming`]: received transfers with `seq > after_seq`
-/// and the cursor to pass next time.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IncomingBatch {
-    pub transfers: Vec<TransferRecord>,
-    pub next_seq: u64,
-}
+/// Reply to [`Request::WaitIncoming`].
+pub use agent::inbound::IncomingBatch;
 
 /// One per `AgentService` operation. The `agent_*` variants are the gated
 /// ones for MCP; the plain pairing ops are for the human CLI only.
@@ -468,16 +463,7 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         Request::WaitIncoming {
             after_seq,
             timeout_secs,
-        } => {
-            let (transfers, next_seq) = svc
-                .registry()
-                .wait_inbound_completed(after_seq, capped(timeout_secs))
-                .await;
-            serde_json::to_value(IncomingBatch {
-                transfers,
-                next_seq,
-            })?
-        }
+        } => serde_json::to_value(svc.wait_incoming(after_seq, capped(timeout_secs)).await)?,
         Request::ListIncoming => serde_json::to_value(svc.list_incoming())?,
         Request::AcceptIncoming { invite_id } => {
             serde_json::to_value(svc.accept_incoming(&invite_id).await?)?

@@ -72,6 +72,22 @@ pub struct PendingInvite {
     /// it. Accepting it delivers the text to the messages, not to a file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_preview: Option<String>,
+    /// Set when the invite becomes the device's listed one, from the
+    /// registry's seq space: the `wait_incoming` cursor covers both.
+    #[serde(default)]
+    pub seq: u64,
+}
+
+/// What [`AgentService::wait_incoming`] found after the cursor.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct IncomingBatch {
+    /// Completed inbound file transfers, with `saved_paths`.
+    pub transfers: Vec<TransferRecord>,
+    /// Invites newly waiting for `accept_incoming` / `decline_incoming`.
+    #[serde(default)]
+    pub pending: Vec<PendingInvite>,
+    /// The cursor to pass next time.
+    pub next_seq: u64,
 }
 
 /// An `accept_incoming` / `decline_incoming` call, handed to the sender's driver.
@@ -172,6 +188,45 @@ impl AgentService {
             .collect();
         out.sort_by_key(|i| i.received_at_ms);
         out
+    }
+
+    /// Waits up to `timeout` for received files or newly listed invites with
+    /// `seq > after_seq`. Text messages are not included (see `messages`).
+    pub async fn wait_incoming(&self, after_seq: u64, timeout: Duration) -> IncomingBatch {
+        let deadline = Instant::now() + timeout;
+        let mut rx = self.registry().subscribe();
+        loop {
+            let (transfers, _) = self
+                .registry()
+                .wait_inbound_completed(after_seq, Duration::ZERO)
+                .await;
+            let pending: Vec<_> = self
+                .list_incoming()
+                .into_iter()
+                .filter(|i| i.seq > after_seq)
+                .collect();
+            if !transfers.is_empty() || !pending.is_empty() {
+                let next_seq = transfers
+                    .iter()
+                    .map(|r| r.seq)
+                    .chain(pending.iter().map(|i| i.seq))
+                    .fold(after_seq, u64::max);
+                return IncomingBatch {
+                    transfers,
+                    pending,
+                    next_seq,
+                };
+            }
+            if !matches!(
+                tokio::time::timeout_at(deadline, rx.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return IncomingBatch {
+                    next_seq: after_seq,
+                    ..Default::default()
+                };
+            }
+        }
     }
 
     /// Accepts a pending invite and starts the download. Returns the new record.
@@ -420,6 +475,9 @@ impl AgentService {
                     map.remove(&key);
                     return;
                 };
+                if head.info.seq == 0 {
+                    head.info.seq = self.registry().next_seq();
+                }
                 (
                     head.info.clone(),
                     head.ticket.clone(),
@@ -900,6 +958,7 @@ fn pending_info(invite: &InvitePayload, timeout_secs: u64) -> PendingInvite {
         expires_at_ms,
         expires_at: crate::registry::rfc3339_utc(expires_at_ms),
         text_preview: invite.message_preview(),
+        seq: 0,
     }
 }
 
