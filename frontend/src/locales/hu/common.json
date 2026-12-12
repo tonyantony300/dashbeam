@@ -6,15 +6,15 @@
 		"transferUnavailable": "A fájlátvitel nem érhető el a webes előnézetben. Töltsd le az asztali alkalmazást fájlok küldéséhez és fogadásához."
 	},
 	"webPromo": {
-		"buyMeACoffee": "Hívj meg egy kávéra",
-		"community": "Közösség",
-		"compare": "Összehasonlítás más P2P eszközökkel",
-		"download": "Letöltési lehetőségek",
-		"github": "GitHub",
-		"linksLabel": "Asztali alkalmazás és projektlinkek",
-		"notice": "A webes verzió nem támogat közvetlen kapcsolatokat - a forgalom titkosított nyilvános relay-ken keresztül megy, és a sebesség korlátozott. A fájljaid mindenesetre titkosítva maradnak. Jobb élményért használd az asztali/CLI alkalmazást vagy egyéni relay-ket.",
 		"platforms": "Az DashBeam elérhető asztali, Android, CLI és webes formában.",
-		"website": "Weboldal"
+		"notice": "A webes verzió nem támogat közvetlen kapcsolatokat - a forgalom titkosított nyilvános relay-ken keresztül megy, és a sebesség korlátozott. A fájljaid mindenesetre titkosítva maradnak. Jobb élményért használd az asztali/CLI alkalmazást vagy egyéni relay-ket.",
+		"linksLabel": "Asztali alkalmazás és projektlinkek",
+		"download": "Letöltési lehetőségek",
+		"website": "Weboldal",
+		"compare": "Összehasonlítás más P2P eszközökkel",
+		"community": "Közösség",
+		"github": "GitHub",
+		"buyMeACoffee": "Hívj meg egy kávéra"
 	},
 	"receive": "Fogadás",
 	"ok": "Rendben",
@@ -39,6 +39,7 @@
 		"startSharing": "Megosztás indítása",
 		"startingShare": "Megosztás folyamatban...",
 		"stopSharing": "Megosztás leállítása",
+		"exitSharing": "Megosztás befejezése",
 		"shareThisTicket": "Egyszeri megosztási jegy",
 		"sendThisTicket": "A fogadófélnek ezt a jegyet add át",
 		"keepAppOpen": "Tartsd megnyitva ezt az ablakot, míg a többiek letölti a fájl(okat)",
@@ -59,8 +60,14 @@
 		"browseFile": "Fájl tallózása",
 		"browseFolder": "Könyvtár tallózása",
 		"browseText": "Szöveg",
+		"pairDevice": "Eszköz párosítása",
 		"addMoreFiles": "További fájlok hozzáadása",
 		"addMoreFolders": "További mappák hozzáadása",
+		"addFile": "Fájl hozzáadása",
+		"addFolder": "Mappa hozzáadása",
+		"addText": "Szöveg hozzáadása",
+		"addMore": "További hozzáadása",
+		"clearSelection": "Kijelölés törlése",
 		"multipleItemsSelected": "{{firstName}} és még {{count}}",
 		"removeFromSelection": "Eltávolítás a kijelölésből",
 		"itemCount": "{{count}} elem",
@@ -88,7 +95,6 @@
 			"longTextAsFile": "Ez a szöveg hosszú, ezért üzenet helyett .txt fájlként érkezik meg.",
 			"addFailed": "A szöveget nem sikerült hozzáadni. Próbálja újra."
 		},
-		"addMore": "További hozzáadása",
 		"categories": {
 			"folders": "Mappák",
 			"photos": "Fotók",
@@ -99,6 +105,12 @@
 			"other": "Egyéb"
 		},
 		"copyToClipboard": "Vágólapra másolás",
+		"shareReceiveLink": "Fogadási link megosztása",
+		"copyReceiveLink": "Fogadási link másolása",
+		"showReceiveQr": "Fogadási QR-kód megjelenítése",
+		"receiveQrTitle": "Fogadási QR",
+		"scanToReceive": "Olvasd be a fogadáshoz",
+		"shareMessageIntro": "Privát átvitel - DashBeammel küldve",
 		"description": "Leírás (opcionális)",
 		"broadcastMode": {
 			"index": "Nyilvános",
@@ -111,96 +123,72 @@
 				"description": "Csak az töltheti le a fájl(oka)t akivel megosztod a jegyet."
 			}
 		},
-		"addFile": "Fájl hozzáadása",
-		"addFolder": "Mappa hozzáadása",
-		"addText": "Szöveg hozzáadása",
-		"clearSelection": "Kijelölés törlése",
-		"exitSharing": "Megosztás befejezése",
-		"pairDevice": "Eszköz párosítása",
 		"pairedDevices": {
 			"connectedTitle": "Csatlakoztatott eszközök",
-			"deviceOffline": "Az eszköz offline - használj helyette kézi jegyet.",
-			"deviceUnreachable": "Ez az eszköz továbbra is párosítva van. Próbáld újra, amikor online, vagy használj kézi jegyet. Mindkét eszközön kompatibilis relay-beállítások lehetnek szükségesek.",
-			"failed": "Újra",
-			"inviteFailed": "Az eszköz elérhetetlen",
-			"inviteSent": "Meghívó elküldve",
-			"inviteSentDesc": "A címzett elfogadhatja a letöltés indításához.",
-			"inviteSentTo": "Meghívó elküldve: {{name}}",
+			"yourDevicesTitle": "Küldés párosított eszközre",
 			"pair": "Párosítás",
 			"send": "Küldés",
 			"sending": "Küldés…",
 			"sent": "Elküldve",
-			"statusOffline": "Offline",
+			"failed": "Újra",
+			"inviteSent": "Meghívó elküldve",
+			"inviteSentTo": "Meghívó elküldve: {{name}}",
+			"inviteSentDesc": "A címzett elfogadhatja a letöltés indításához.",
+			"inviteDeclined": "{{name}} elutasította a meghívásodat",
+			"inviteDeclinedDesc": "Újra elküldheted, amikor készen áll.",
+			"inviteFailed": "Az eszköz elérhetetlen",
+			"deviceOffline": "Az eszköz offline - használj helyette kézi jegyet.",
+			"deviceUnreachable": "Ez az eszköz továbbra is párosítva van. Próbáld újra, amikor online, vagy használj kézi jegyet. Mindkét eszközön kompatibilis relay-beállítások lehetnek szükségesek.",
 			"statusOnline": "Online",
-			"statusRePairRequired": "Újrapárosítás szükséges",
+			"statusOffline": "Offline",
+			"statusConnecting": "Csatlakozás...",
 			"statusUnpaired": "Nincs párosítva",
-			"unknownPeer": "Ismeretlen eszköz",
-			"yourDevicesTitle": "Küldés párosított eszközre"
+			"statusRePairRequired": "Újrapárosítás szükséges",
+			"unknownPeer": "Ismeretlen eszköz"
 		},
 		"sharingActive": {
+			"devicesButton": "Send to a device",
+			"or": "vagy",
 			"devices": {
-				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
-				"emptyTitle": "Még nincs párosított eszköz",
-				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
-				"manageInSettings": "Eszközök párosítása a Beállításokban",
-				"nodeUnavailable": "Az eszközre küldés jelenleg nem elérhető. A másik lapon továbbra is használhatod az egyszeri átvitelt.",
-				"searchNoResults": "Egy párosított eszköz sem felel meg a keresésnek.",
-				"searchPlaceholder": "Párosított eszközök keresése",
 				"title": "Send to a device",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"pairedSection": "Paired",
 				"nearbySection": "Nearby - Pair & Send",
-				"nearbyEmpty": "No devices nearby."
+				"nearbyEmpty": "No devices nearby.",
+				"emptyTitle": "Még nincs párosított eszköz",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
+				"nodeUnavailable": "Az eszközre küldés jelenleg nem elérhető. A másik lapon továbbra is használhatod az egyszeri átvitelt.",
+				"manageInSettings": "Eszközök párosítása a Beállításokban",
+				"searchPlaceholder": "Párosított eszközök keresése",
+				"searchNoResults": "Egy párosított eszköz sem felel meg a keresésnek."
 			},
-			"devicesButton": "Send to a device",
 			"link": {
+				"waiting": "Várakozás, hogy valaki használja a linkedet",
 				"hint": "Bárki, aki rendelkezik ezzel a linkkel, fogadhatja a fájljaidat.",
-				"transferInProgress": "Átvitel folyamatban - nyisd meg az egyszeri átvitelt a részletekért.",
-				"waiting": "Várakozás, hogy valaki használja a linkedet"
-			},
-			"or": "vagy"
+				"transferInProgress": "Átvitel folyamatban - nyisd meg az egyszeri átvitelt a részletekért."
+			}
 		}
 	},
 	"receiver": {
 		"title": "Fájlok fogadása",
-		"subtitle": "Fájlok és könyvtárak letöltése a küldőtől titkosított közvetlen kapcsolaton keresztül az interneten át.",
-		"saveToFolder": "Mentési könyvtár:",
-		"noFolderSelected": "Nincs könyvtár kiválasztva",
-		"conflictsMore": "... és még {{count}}",
-		"pasteTicket": "Illeszd be ide a jegyed:",
-		"ticketPlaceholder": "szerezz egy fogadó jegyet",
-		"howToReceive": "Hogyan fogadj fájlokat",
-		"instruction1": "A küldő fél elérhető kell legyen és meg kell osztania a fájlt.",
-		"instruction2": "Kérd el a jegyet a küldőtől.",
-		"instruction3": "Illeszd be a szövegmezőbe.",
-		"instruction4": "Kattints a Letöltésre a fogadás megkezdéséhez.",
-		"instruction5": "A fájlok a kiválasztott könyvtárba lesznek mentve.",
-		"keepAppOpen": "Tartsd nyitva ezt az ablakot letöltés közben.",
-		"connectingToSender": "Csatlakozás a küldő félhez",
-		"previewMultipleItems": "{{name}} ... és még {{count}}",
-		"multipleFilesFound": "Több fájl található",
-		"expandPreviewList": "Fájllista megjelenítése",
-		"collapsePreviewList": "Fájllista elrejtése",
-		"downloadingInProgress": "Letöltés folyamatban",
-		"downloadCompleted": "Sikeres letöltés",
-		"downloadCompletedWithConflicts": "Letöltés kész, névütközések feloldva",
-		"downloadedFile": "Letöltött fájl",
-		"stopReceiving": "Fogadás leállítása",
-		"download": "Letöltés",
-		"acceptInvite": "Elfogadás",
-		"browserDownloadsFallback": "Böngésző letöltési mappa",
-		"browserDownloadsHint": "Ez a böngésző nem tud mentési mappát választani. A fájlok az alapértelmezett letöltési helyre kerülnek.",
-		"declineInvite": "Elutasítás",
-		"openReceiveTabHint": "Nyisd meg egyszer a Fogadás lapot, majd próbáld újra.",
-		"pairedInvite": {
-			"changeFolder": "Mappa módosítása",
-			"saveTo": "Mentés ide"
-		},
-		"receiveBusyDescription": "Várj, amíg a jelenlegi letöltés befejeződik, mielőtt elfogadsz egy másik fájlt.",
-		"receiveBusyTitle": "Letöltés már folyamatban",
+		"receiveFromPairedTitle": "Bejövő fájl párosított eszközről",
 		"receiveFromPairedDescription": "{{sender}} {{count}} fájlt szeretne küldeni neked ({{size}}). Fogadd el a letöltés indításához.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} {{count}} fájlt szeretne küldeni neked. Fogadd el a letöltés indításához.",
-		"receiveFromPairedTitle": "Bejövő fájl párosított eszközről",
-		"saveLocation": "Mentési hely:",
+		"acceptInvite": "Elfogadás",
+		"declineInvite": "Elutasítás",
+		"pairedInvite": {
+			"saveTo": "Mentés ide",
+			"changeFolder": "Mappa módosítása"
+		},
+		"receiveFromNearbyTitle": "Bejövő fájl egy közeli eszközről",
+		"receiveFromNearbyDescription": "{{sender}} (nem ellenőrzött) {{count}} fájlt szeretne küldeni neked ({{size}}).",
+		"receiveFromNearbyDescriptionNoSize": "{{sender}} (nem ellenőrzött) {{count}} fájlt szeretne küldeni neked.",
+		"nearbyInvite": {
+			"unverifiedSender": "Nem ellenőrzött - még nincs párosítva ezzel az eszközzel",
+			"fingerprintLabel": "Ellenőrző kód",
+			"fingerprintHint": "Elfogadás előtt ellenőrizd, hogy ez a kód egyezik azzal, amit {{sender}} lát a képernyőjén.",
+			"fingerprintUnavailable": "Nem sikerült ellenőrző kódot számítani ehhez az eszközhöz, így nem lehet biztonságosan megerősíteni. Utasítsd el, és kérd meg a küldőt, hogy próbálja újra."
+		},
 		"nearbyPairRequest": {
 			"title": "Pairing request",
 			"description": "{{sender}} wants to pair with this device.",
@@ -227,7 +215,42 @@
 			"saveFailed": "Az üzenetet nem sikerült menteni",
 			"close": "Bezárás",
 			"next": "Következő (még {{count}})"
-		}
+		},
+		"receiveBusyTitle": "Letöltés már folyamatban",
+		"receiveBusyDescription": "Várj, amíg a jelenlegi letöltés befejeződik, mielőtt elfogadsz egy másik fájlt.",
+		"openReceiveTabHint": "Nyisd meg egyszer a Fogadás lapot, majd próbáld újra.",
+		"subtitle": "Fájlok és könyvtárak letöltése a küldőtől titkosított közvetlen kapcsolaton keresztül az interneten át.",
+		"saveToFolder": "Mentési könyvtár:",
+		"saveLocation": "Mentési hely:",
+		"noFolderSelected": "Nincs könyvtár kiválasztva",
+		"browserDownloadsFallback": "Böngésző letöltési mappa",
+		"browserDownloadsHint": "Ez a böngésző nem tud mentési mappát választani. A fájlok az alapértelmezett letöltési helyre kerülnek.",
+		"appDownloadsDefault": "Alkalmazás letöltései (alapértelmezett)",
+		"appDownloadsHint": "A fájlok az alkalmazáson belül mentődnek, hacsak nem választasz mappát. Válassz mappát, hogy könnyen megtaláld őket.",
+		"downloadFallbackTitle": "Az alkalmazás letöltési mappájának használata",
+		"downloadFallbackDescription": "A fájlok az alkalmazás letöltési mappájába mentődtek: {{path}}",
+		"downloadFallbackSafDescription": "Nem sikerült írni a kiválasztott mappába. A fájlok az alkalmazás letöltési mappájában maradtak: {{path}}",
+		"conflictsMore": "... és még {{count}}",
+		"pasteTicket": "Illeszd be ide a jegyed:",
+		"ticketPlaceholder": "szerezz egy fogadó jegyet",
+		"howToReceive": "Hogyan fogadj fájlokat",
+		"instruction1": "A küldő fél elérhető kell legyen és meg kell osztania a fájlt.",
+		"instruction2": "Kérd el a jegyet a küldőtől.",
+		"instruction3": "Illeszd be a szövegmezőbe.",
+		"instruction4": "Kattints a Letöltésre a fogadás megkezdéséhez.",
+		"instruction5": "A fájlok a kiválasztott könyvtárba lesznek mentve.",
+		"keepAppOpen": "Tartsd nyitva ezt az ablakot letöltés közben.",
+		"connectingToSender": "Csatlakozás a küldő félhez",
+		"previewMultipleItems": "{{name}} ... és még {{count}}",
+		"multipleFilesFound": "Több fájl található",
+		"expandPreviewList": "Fájllista megjelenítése",
+		"collapsePreviewList": "Fájllista elrejtése",
+		"downloadingInProgress": "Letöltés folyamatban",
+		"downloadCompleted": "Sikeres letöltés",
+		"downloadCompletedWithConflicts": "Letöltés kész, névütközések feloldva",
+		"downloadedFile": "Letöltött fájl",
+		"stopReceiving": "Fogadás leállítása",
+		"download": "Letöltés"
 	},
 	"transfer": {
 		"progress": "Átvitel állapota",
@@ -271,17 +294,22 @@
 		"receiveFailed": "Sikertelen fogadás",
 		"receiveFailedDesc": "Fájl fogadása sikertelen",
 		"openFolderFailed": "Könyvtár megnyitása nem sikerült",
-		"openFolderFailedDesc": "Nem sikerült megnyitni a fogadó könyvtárat"
+		"openFolderFailedDesc": "Nem sikerült megnyitni a fogadó könyvtárat",
+		"openFolderUnavailableDesc": "A fájlok az alkalmazás privát mappájába mentődtek, amely nem nyitható meg fájlkezelőben. Fogadás előtt válassz letöltési mappát, hogy itt meg tudd nyitni."
 	},
 	"settings": {
 		"title": "Beállítások",
 		"navItems": {
 			"appearance": "Téma és nyelv",
+			"changelog": "Változásnapló",
 			"general": "Általános",
-			"network": "Hálózat",
-			"notification": "Értesítések",
 			"devices": "Eszközök",
-			"infra": "Infra"
+			"infra": "Infra",
+			"network": "Hálózat"
+		},
+		"changelog": {
+			"current": "Aktuális",
+			"empty": "Ehhez a verzióhoz nincs kiadási megjegyzés."
 		},
 		"theme": {
 			"description": "Válassza ki a kívánt témát",
@@ -303,21 +331,31 @@
 			},
 			"systembar": {
 				"title": "Rendszertálca",
-				"minimizeToTray": {
-					"label": "Kis méret a rendszertálcán",
-					"description": "Bezáráskor minimalizálás a kilépés helyett"
-				},
-				"showProgressOnIcon": {
-					"label": "Átvitel előrehaladása az ikonon",
-					"description": "Előrehaladás jelzése az alkalmazás ikonján"
-				},
 				"runOnSystemStartup": {
 					"label": "Indítás a rendszerrel",
 					"description": "Az alkalmazás automatikus indítása a rendszer indulásakor"
 				},
+				"runOnSystemStartupFailed": "Nem sikerült módosítani az indítási beállítást",
+				"minimizeToTray": {
+					"label": "Kis méret a rendszertálcán",
+					"description": "Bezáráskor minimalizálás a kilépés helyett"
+				},
+				"trayOpen": "Megnyitás",
+				"trayQuit": "Kilépés",
+				"trayNoDevices": "Nincsenek párosított eszközök",
+				"trayDevicesOnline": "{{online}}/{{total}} eszköz online",
+				"trayDeviceOnline": "{{name}} - Online",
+				"showProgressOnIcon": {
+					"label": "Átvitel előrehaladása az ikonon",
+					"description": "Előrehaladás jelzése az alkalmazás ikonján"
+				},
 				"contextMenu": {
 					"label": "Intéző helyi menü",
-					"description": "„Küldés az DashBeam-val” hozzáadása a Windows Intéző helyi menüjéhez"
+					"description": "„Küldés az DashBeam-val” hozzáadása a Windows Intéző helyi menüjéhez",
+					"linux": {
+						"label": "Fájlok jobb klikk menüje",
+						"description": "A 'Küldés DashBeammel' hozzáadása a Szkriptek menühöz a GNOME Fájlokban (Nautilus) jobb klikkeléskor"
+					}
 				}
 			},
 			"broadcast": {
@@ -326,6 +364,114 @@
 					"label": "Közvetítés kapcsoló megjelenítése megosztás közben",
 					"description": "Közvetítés kapcsolót jelenít meg a megosztás képernyőn, hogy több fogadó egyszerre tölthesse le ugyanazokat a fájlokat."
 				}
+			},
+			"relayStatus": {
+				"title": "Relay",
+				"showToggle": {
+					"label": "Relay állapot megjelenítése a láblécben",
+					"description": "Relay jelző megjelenítése a láblécben, amely mutatja, melyik relayhez csatlakozol és mi a címe."
+				}
+			},
+			"notifications": {
+				"title": "Értesítések",
+				"label": "Rendszerértesítések megjelenítése",
+				"description": "Értesítést kapsz párosítási kérésekről, bejövő fájlokról és befejezett letöltésekről, amikor a DashBeam nincs előtted"
+			},
+			"debugMode": {
+				"label": "Hibakeresési naplózás",
+				"description": "Részletes diagnosztika rögzítése az átvitelekről, kapcsolatokról, relayekről és párosításról, hogy csatolhasd egy hibajelentéshez. Alapértelmezés szerint ki van kapcsolva, és 7 nap után magától kikapcsol.",
+				"restartTitle": "Újraindítás szükséges",
+				"restartDescription": "A módosítás érvénybe lépéséhez indítsd újra a DashBeamet.",
+				"pendingOn": "A hibakeresési naplózás a DashBeam újraindítása után indul.",
+				"pendingOff": "A hibakeresési naplózás a DashBeam újraindítása után leáll.",
+				"save": "Diagnosztika mentése…",
+				"savedTitle": "Diagnosztika mentve",
+				"savedDescription": "Csatold ezt a fájlt a hibajelentésedhez. Előbb nézd át, mert IP-címeket, eszközazonosítókat, az eszközöd nevét és a megosztott fájljaid neveit tartalmazza.",
+				"clear": "Naplók törlése",
+				"clearedTitle": "Naplók törölve"
+			}
+		},
+		"devices": {
+			"title": "Párosított eszközök",
+			"description": "Párosítsd az eszközeidet egyszer, majd küldj fájlokat jegyek másolása nélkül.",
+			"desktopOnly": "Az eszközpárosítás az asztali és az Android alkalmazásban érhető el.",
+			"nodeUnavailableTitle": "Az eszközpárosítás nem elérhető",
+			"nodeUnavailableHint": "A kézi jegyek és fájlmegosztás továbbra is normálisan működik.",
+			"relayChangePairedHint": "A párosított eszközök a listán maradnak. A párosított küldés nem biztos, hogy működik, amíg mindkét eszköz el nem éri egymást az új hálózati beállításokkal.",
+			"thisDevice": "Ez az eszköz",
+			"thisDeviceHint": "A párosított eszközök számára megjelenő név. Az operációs rendszer és az eszköztípus automatikusan felismerésre kerül.",
+			"deviceName": "Eszköz neve",
+			"deviceNamePlaceholder": "pl. Tony MacBookja",
+			"rename": "Átnevezés",
+			"trust": "Megbízás",
+			"trustAria": "Megbízás: {{name}}",
+			"trustFailed": "Nem sikerült módosítani a megbízást",
+			"trustConfirmTitle": "Megbízol ebben: {{name}}?",
+			"trustConfirmBody": "Ha megbízol ebben az eszközben, az bármilyen fájlt elhelyezhet ezen a rendszeren anélkül, hogy előbb megkérdezne - beleértve a káros fájlokat is. Csak olyan eszközben bízz meg, amely a tiéd vagy amelyet te irányítasz.",
+			"trustConfirmAction": "Megbízás az eszközben",
+			"renameThisDevice": "Ennek az eszköznek az átnevezése",
+			"renameThisDeviceHint": "Válassz olyan nevet, amellyel felismered ezt a számítógépet párosításkor.",
+			"renameDevice": "Párosított eszköz átnevezése",
+			"renameDeviceHint": "Ez csak ezen az eszközön változtatja meg a nevet - a másik oldalon nem.",
+			"saveName": "Név mentése",
+			"nameSaved": "Eszköz neve mentve",
+			"nameSaveFailed": "Nem sikerült menteni az eszköz nevét",
+			"pairNewDevice": "Új eszköz párosítása",
+			"showQrCode": "Párosítási kód megjelenítése",
+			"enterCode": "Párosítási kód megadása",
+			"hostHint": "Olvasd be vagy másold ezt a kódot a párosítani kívánt eszközön. Bezárhatod ezt az ablakot - a párosítás a lejáratig nyitva marad.",
+			"hostExpiresIn": "Lejár {{seconds}} mp múlva.",
+			"hostStillOpen": "Várakozás eszköz csatlakozására - párosítás nyitva {{seconds}} mp-ig.",
+			"hostOpenedToast": "Párosítás nyitva {{seconds}} mp-ig",
+			"hostClosedToast": "A párosítási ablak bezárult",
+			"copyOpensPairingHint": "Másold ki a kódot a párosítás 3 percre történő megnyitásához. Illeszd be a másik eszközön.",
+			"cancelPairing": "Párosítás megszakítása",
+			"joinHint": "Illeszd be a párosítási kódot a másik eszközről.",
+			"codePlaceholder": "Illeszd be a párosítási kódot",
+			"pairingCode": "Párosítási kód",
+			"pairDevice": "Párosítás",
+			"pairing": "Párosítás…",
+			"noPairedDevices": "Még nincs párosított eszköz",
+			"noPairedDevicesHint": "Párosíts egy másik telefont vagy számítógépet, hogy minden alkalommal jegy megosztása nélkül küldhess fájlokat.",
+			"searchPlaceholder": "Párosított eszközök keresése",
+			"searchNoResults": "Egy párosított eszköz sem felel meg a keresésnek.",
+			"devicePaired": "Eszköz párosítva",
+			"pairFailed": "A párosítás sikertelen",
+			"deviceRemoved": "Eszköz eltávolítva",
+			"removeFailed": "Nem sikerült eltávolítani az eszközt",
+			"removeDevice": "Eszköz eltávolítása",
+			"removingDevice": "Eszköz eltávolítása…",
+			"removeConfirmTitle": "Eltávolítod: {{name}}?",
+			"removeConfirmBody": "Ez az eszköz párosítása megszűnik. Új kóddal újra párosítanod kell, mielőtt fájlokat küldhetnétek egymásnak.",
+			"removeConfirmAction": "Eszköz eltávolítása",
+			"statusOnline": "Online",
+			"statusOffline": "Offline",
+			"statusConnecting": "Csatlakozás...",
+			"statusUnpaired": "Nincs párosítva",
+			"statusRePairRequired": "Újrapárosítás szükséges",
+			"unpairedHint": "Ez az eszköz megszüntette a párosítást. Távolítsd el a listádról.",
+			"deviceUnpairedToast": "{{name}} megszüntette ennek az eszköznek a párosítását",
+			"copied": "Párosítási kód másolva",
+			"nearby": {
+				"heading": "Közeli eszközök",
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"empty": "Nem található közeli eszköz.",
+				"unverified": "Nem ellenőrzött",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request",
+				"inviteFailed": "Nem sikerült elérni ezt az eszközt",
+				"unavailableTitle": "A közeli eszközök nem érhetők el",
+				"discoverabilityPairedOnlyHint": "A közeli eszközök láthatják, hogy ez az eszköz létezik, de a nevét nem.",
+				"discoverabilityOffHint": "Ez az eszköz nem jelenik meg a helyi hálózaton. Másokat továbbra is megtalálhatsz és küldhetsz nekik.",
+				"discoverabilityTitle": "A láthatóságod",
+				"discoverabilityDescription": "Szabályozd, hogyan találhatják meg más eszközök ezt az eszközt a helyi hálózatodon.",
+				"discoverabilityEveryone": "Mindenki",
+				"discoverabilityEveryoneDesc": "Az eszközöd és a neve látható minden közeli eszköz számára a helyi hálózaton.",
+				"discoverabilityPairedOnly": "Csak párosítottak",
+				"discoverabilityPairedOnlyDesc": "A közeli eszközök láthatják, hogy ez az eszköz létezik, de a nevét nem.",
+				"discoverabilityOff": "Ki",
+				"discoverabilityOffDesc": "Ez az eszköz nem jelenik meg a helyi hálózaton. Másokat továbbra is megtalálhatsz és küldhetsz nekik."
 			}
 		},
 		"network": {
@@ -336,6 +482,7 @@
 				"modeDefaultDesc": "Az alapértelmezett nyilvános iroh relay-ket használja. A legtöbb felhasználónak ideális.",
 				"modeCustom": "Egyéni (self-hosted)",
 				"modeCustomDesc": "Saját relay szerverek használata. Lásd",
+				"docsLink": "infra/relay",
 				"modeDisabled": "Letiltva",
 				"modeDisabledDesc": "Ne használjon relay-t. Csak közvetlen kapcsolatok; szigorú NAT mögött sikertelen lehet.",
 				"urlsLabel": "Relay URL-ek",
@@ -353,6 +500,12 @@
 				"authTokenDescription": "Szükséges, ha a relay access.shared_token-t használ a konfigurációban.",
 				"showAuthToken": "Megjelenítés",
 				"hideAuthToken": "Elrejtés",
+				"fallbackLabel": "Tartalék szabályzat",
+				"fallbackDescription": "Válaszd ki, mi történjen, ha az egyéni relay elérhetetlen.",
+				"fallbackStrict": "Maradj az egyéni relay-knél",
+				"fallbackStrictDesc": "Az átvitel meghiúsul a nyilvános relay-kre váltás helyett. Privát környezetekhez ideális.",
+				"fallbackPublic": "Szükség esetén nyilvános relay használata",
+				"fallbackPublicDesc": "Váltás nyilvános iroh relay-kre, ha az egyéni relay-k elérhetetlenek.",
 				"privacyNote": "Teljesen privát beállításhoz konfigurálja ugyanazokat a relay URL-eket a küldő és fogadó eszközökön.",
 				"testConnection": "Kapcsolat tesztelése",
 				"verifySuccess": "Relay kapcsolat OK",
@@ -366,15 +519,8 @@
 				"confirmDisableDescription": "Úgy döntött, hogy letiltja a relay-eket. A fájlátvitelek meghiúsulhatnak, ha a helyi hálózatán kívüli valakivel próbál fájlokat megosztani. A relay-ek segítenek az eszközöknek megtalálni egymást és kapcsolódni nehéz hálózati körülmények között, és az átvitelei mindig végpontok közötti titkosítással védettek maradnak.",
 				"confirmCustomTitle": "Egyéni relay-eket használ?",
 				"confirmCustomDescription": "Úgy döntött, hogy saját, önállóan üzemeltetett relay-eket használ. Ha az egyéni relay-ei nem elérhetők, az átvitelek automatikusan visszaállnak a nyilvános relay-ekre, és értesítést kap. A relay-ek csak abban segítenek, hogy az eszközei nehéz hálózati körülmények között is kapcsolódjanak, és az átvitelei mindig végpontok közötti titkosítással védettek maradnak.",
-				"confirmContinue": "Folytatás",
 				"confirmCustomDescriptionWithPolicy": "Saját, self-hosted relay használatát választottad. Ha elérhetetlenek, az DashBeam a Relay beállításokban kiválasztott tartalék szabályzatot követi. A relay csak a nehéz hálózati körülmények közötti kapcsolódásban segít, az átvitelek mindig end-to-end titkosítottak maradnak.",
-				"fallbackDescription": "Válaszd ki, mi történjen, ha az egyéni relay elérhetetlen.",
-				"fallbackLabel": "Tartalék szabályzat",
-				"fallbackPublic": "Szükség esetén nyilvános relay használata",
-				"fallbackPublicDesc": "Váltás nyilvános iroh relay-kre, ha az egyéni relay-k elérhetetlenek.",
-				"fallbackStrict": "Maradj az egyéni relay-knél",
-				"fallbackStrictDesc": "Az átvitel meghiúsul a nyilvános relay-kre váltás helyett. Privát környezetekhez ideális.",
-				"docsLink": "infra/relay"
+				"confirmContinue": "Folytatás"
 			},
 			"discovery": {
 				"title": "Discovery szerver",
@@ -401,60 +547,6 @@
 				"confirmCustomDescription": "Egyedi, saját üzemeltetésű discovery szervert választottál. A küldőnek és a fogadónak ugyanazt a discovery URL-t (és ugyanazt a DNS origint, ha meg van adva) kell használnia, hogy az eszközök nyilvános kulcs alapján megtalálják egymást. A discovery csak az végpontok megtalálását segíti; az átvitelek végpontok közötti titkosítással maradnak.",
 				"confirmContinue": "Folytatás"
 			}
-		},
-		"devices": {
-			"cancelPairing": "Párosítás megszakítása",
-			"codePlaceholder": "Illeszd be a párosítási kódot",
-			"copied": "Párosítási kód másolva",
-			"description": "Párosítsd az eszközeidet egyszer, majd küldj fájlokat jegyek másolása nélkül.",
-			"desktopOnly": "Az eszközpárosítás az asztali és az Android alkalmazásban érhető el.",
-			"deviceName": "Eszköz neve",
-			"deviceNamePlaceholder": "pl. Tony MacBookja",
-			"devicePaired": "Eszköz párosítva",
-			"deviceRemoved": "Eszköz eltávolítva",
-			"deviceUnpairedToast": "{{name}} megszüntette ennek az eszköznek a párosítását",
-			"enterCode": "Párosítási kód megadása",
-			"hostExpiresIn": "Lejár {{seconds}} mp múlva.",
-			"hostHint": "Olvasd be vagy másold ezt a kódot a párosítani kívánt eszközön. Bezárhatod ezt az ablakot - a párosítás a lejáratig nyitva marad.",
-			"hostStillOpen": "Várakozás eszköz csatlakozására - párosítás nyitva {{seconds}} mp-ig.",
-			"joinHint": "Illeszd be a párosítási kódot a másik eszközről.",
-			"nameSaveFailed": "Nem sikerült menteni az eszköz nevét",
-			"nameSaved": "Eszköz neve mentve",
-			"noPairedDevices": "Még nincs párosított eszköz",
-			"noPairedDevicesHint": "Párosíts egy másik telefont vagy számítógépet, hogy minden alkalommal jegy megosztása nélkül küldhess fájlokat.",
-			"nodeUnavailableHint": "A kézi jegyek és fájlmegosztás továbbra is normálisan működik.",
-			"nodeUnavailableTitle": "Az eszközpárosítás nem elérhető",
-			"pairDevice": "Párosítás",
-			"pairFailed": "A párosítás sikertelen",
-			"pairNewDevice": "Új eszköz párosítása",
-			"pairing": "Párosítás…",
-			"pairingCode": "Párosítási kód",
-			"relayChangePairedHint": "A párosított eszközök a listán maradnak. A párosított küldés nem biztos, hogy működik, amíg mindkét eszköz el nem éri egymást az új hálózati beállításokkal.",
-			"removeDevice": "Eszköz eltávolítása",
-			"removeFailed": "Nem sikerült eltávolítani az eszközt",
-			"rename": "Átnevezés",
-			"renameDevice": "Párosított eszköz átnevezése",
-			"renameDeviceHint": "Ez csak ezen az eszközön változtatja meg a nevet - a másik oldalon nem.",
-			"renameThisDevice": "Ennek az eszköznek az átnevezése",
-			"renameThisDeviceHint": "Válassz olyan nevet, amellyel felismered ezt a számítógépet párosításkor.",
-			"saveName": "Név mentése",
-			"searchNoResults": "Egy párosított eszköz sem felel meg a keresésnek.",
-			"searchPlaceholder": "Párosított eszközök keresése",
-			"showQrCode": "Párosítási kód megjelenítése",
-			"statusOffline": "Offline",
-			"statusOnline": "Online",
-			"statusRePairRequired": "Újrapárosítás szükséges",
-			"statusUnpaired": "Nincs párosítva",
-			"thisDevice": "Ez az eszköz",
-			"thisDeviceHint": "A párosított eszközök számára megjelenő név. Az operációs rendszer és az eszköztípus automatikusan felismerésre kerül.",
-			"title": "Párosított eszközök",
-			"unpairedHint": "Ez az eszköz megszüntette a párosítást. Távolítsd el a listádról.",
-			"nearby": {
-				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
-				"pair": "Pair",
-				"pairing": "Pairing…",
-				"pairDeclined": "{{name}} declined the pairing request"
-			}
 		}
 	},
 	"updater": {
@@ -469,10 +561,52 @@
 		"checkFailed": "Ellenőrzés sikertelen",
 		"checkFailedDesc": "A frissítések ellenőrzése nem sikerült",
 		"installFailed": "Telepítés sikertelen",
-		"installFailedDesc": "A frissítés telepítése nem sikerült"
+		"installFailedDesc": "A frissítés telepítése nem sikerült",
+		"portableTitle": "Hordozható verzió",
+		"portableDescription": "A hordozható ZIP verziót futtatod. Az automatikus frissítés nem érhető el - frissítéshez töltsd le a legújabb hordozható verziót a GitHub Releases oldalról.",
+		"downloadingTitle": "A(z) {{version}} verzió letöltése",
+		"installingTitle": "Frissítés telepítése…",
+		"readyTitle": "A(z) {{version}} verzió készen áll",
+		"restartNow": "Újraindítás most",
+		"restarting": "Újraindítás…",
+		"restartAnyway": "Újraindítás mindenképp",
+		"restartBusyDescription": "Átvitel van folyamatban. Az újraindítás most megszakítja.",
+		"restartFailed": "Az újraindítás sikertelen",
+		"restartFailedDesc": "Nem sikerült újraindítani. A frissítés befejezéséhez lépj ki, majd nyisd meg újra a DashBeamet.",
+		"cancel": "Mégsem",
+		"dismiss": "Elvetés",
+		"download": "Letöltés",
+		"sideloadHint": "Az új APK letöltésével telepít a kiadási oldalról.",
+		"restartToUpdate": "Újraindítás a frissítéshez",
+		"updateFailedReason": "A frissítés sikertelen: {{reason}}",
+		"downloadManually": "Letöltés kézzel",
+		"whatsNew": "Újdonságok",
+		"whatsNewTitle": "Újdonságok a(z) {{version}} verzióban",
+		"whatsNewUnavailable": "A kiadási megjegyzéseket nem sikerült betölteni. A GitHubon elolvashatod őket.",
+		"viewOnGithub": "Megtekintés a GitHubon",
+		"close": "Bezárás",
+		"lastChecked": "Utolsó ellenőrzés: {{time}}"
 	},
 	"android": {
 		"preparingFile": "Fájl előkészítése..."
+	},
+	"notifications": {
+		"pairRequestTitle": "{{sender}} párosítani szeretne",
+		"pairRequestBody": "Nyisd meg a DashBeamet az elfogadáshoz vagy elutasításhoz",
+		"inviteTitle": "{{sender}} fájlokat küld neked",
+		"nearbyInviteTitle": "A közelben lévő {{sender}} fájlokat szeretne küldeni neked",
+		"messageTitle": "{{sender}} üzenetet küldött Önnek",
+		"nearbyMessageTitle": "A közelben lévő {{sender}} üzenetet szeretne küldeni Önnek",
+		"messageBody": "Nyissa meg a DashBeamet az elolvasásához",
+		"autoAcceptTitle": "Fogadás innen: {{sender}}",
+		"autoAcceptBody": "{{count}} fájl · {{size}} · automatikusan elfogadva",
+		"autoAcceptBodyNoSize": "{{count}} fájl · automatikusan elfogadva",
+		"inviteBody": "{{count}} fájl · {{size}}",
+		"inviteBodyNoSize": "{{count}} fájl",
+		"declinedTitle": "{{sender}} elutasította",
+		"declinedBody": "A kérésedet nem fogadták el",
+		"pairedTitle": "Eszköz párosítva",
+		"pairedBody": "{{name}} most már párosítva van"
 	},
 	"footer": {
 		"relay": {
@@ -501,7 +635,78 @@
 			"disabledNote": "A relayek ki vannak kapcsolva. Csak közvetlen kapcsolatok, így szigorú tűzfalak vagy NAT-ok esetén az átvitel meghiúsulhat."
 		}
 	},
-	"comingSoon": "Hamarosan",
+	"pairing": {
+		"verification": {
+			"title": "Erősítsd meg, hogy te vagy",
+			"description": "Várakozás arra, hogy {{name}} elfogadja.",
+			"unavailable": "Nem sikerült ellenőrző kódot számítani ehhez az eszközhöz. {{name}} nem fogja tudni megerősíteni, hogy te vagy.",
+			"close": "Bezárás"
+		}
+	},
+	"history": {
+		"title": "Előzmények",
+		"clearAll": "Összes törlése",
+		"clearAllConfirmTitle": "Törlöd az összes előzményt?",
+		"clearAllConfirmBody": "Ez eltávolít minden átvitelt erről a listáról, és felszabadítja a megmaradt részleges letöltéseket. A már fogadott fájljaidat nem törli.",
+		"clearAllDone": "Előzmények törölve",
+		"clearAllFailed": "Nem sikerült törölni az előzményeket",
+		"removeFailed": "Nem sikerült eltávolítani ezt az átvitelt",
+		"filters": {
+			"all": "Összes",
+			"completed": "Befejezett",
+			"failed": "Sikertelen",
+			"cancelled": "Megszakított",
+			"interrupted": "Félbeszakadt",
+			"count": "{{count}} megjelenítve"
+		},
+		"status": {
+			"inProgress": "Folyamatban",
+			"completed": "Befejezve",
+			"failed": "Sikertelen",
+			"cancelled": "Megszakítva",
+			"interrupted": "Félbeszakadt"
+		},
+		"empty": {
+			"title": "Itt még nincs semmi",
+			"filtered": "Egyetlen átvitel sem felel meg ennek a szűrőnek.",
+			"description": "Az általad küldött és fogadott fájlok itt lesznek felsorolva."
+		},
+		"row": {
+			"items": "{{count}} elem",
+			"devices": "{{count}} eszköz",
+			"directionSent": "Elküldve",
+			"directionReceived": "Fogadva",
+			"unknownItem": "Ismeretlen elem",
+			"message": "Üzenet",
+			"unknownDevice": "Ismeretlen eszköz",
+			"duration": "Eltelt idő",
+			"speed": "Sebesség",
+			"savedTo": "Mentés helye",
+			"error": "Mi ment rosszul",
+			"toggleDetails": "Részletek megjelenítése",
+			"conflicts": "{{count}} fájl átnevezésre került a meglévők felülírásának elkerülése érdekében.",
+			"remove": "Eltávolítás az előzményekből",
+			"removeConfirmTitle": "Eltávolítod ezt az átvitelt?",
+			"removeConfirmBody": "Ez eltávolítja a bejegyzést az előzményeidből. A már fogadott fájlok ezen az eszközön maradnak.",
+			"removeConfirmBodyResumable": "Ez eltávolítja a bejegyzést az előzményeidből, és felszabadítja a megmaradt részleges adatok {{size}} mennyiségét, így ez az átvitel többé nem folytatható. A már fogadott fájlok ezen az eszközön maradnak.",
+			"open": "Megnyitás",
+			"openFailed": "Nem sikerült megnyitni ezt az átvitelt",
+			"missingTitle": "A fájlok már nincsenek ott",
+			"missingBody": "Ebből az átvitelből semmi sem maradt itt: {{path}}. Az átvitel befejezése után áthelyezték vagy törölték.",
+			"unknownDestination": "a célhelye"
+		},
+		"temp": {
+			"cleared": "Hely felszabadítva",
+			"clearFailed": "Nem sikerült felszabadítani ezt a helyet",
+			"clearSized": "{{size}} felszabadítása"
+		},
+		"settings": {
+			"title": "Átviteli előzmények",
+			"description": "Tarts nyilvántartást arról, mit küldesz és fogadsz ezen az eszközön.",
+			"toggle": "Átvitelek rögzítése",
+			"toggleHint": "Ennek kikapcsolása leállítja az új bejegyzéseket. A már rögzítettek megmaradnak, amíg nem törlöd őket."
+		}
+	},
 	"supportPrompt": {
 		"title": "Tetszik a DashBeam?",
 		"transferStats": "Ez az átvitel {{size}} adatot mozgatott {{speed}} sebességgel.",
@@ -513,15 +718,5 @@
 		"survey": "Segíts formálni a DashBeam Prót: 1 perces kérdőív",
 		"maybeLater": "Talán később",
 		"dontAskAgain": "Ne kérdezd többet"
-	},
-	"notifications": {
-		"messageTitle": "{{sender}} üzenetet küldött Önnek",
-		"nearbyMessageTitle": "A közelben lévő {{sender}} üzenetet szeretne küldeni Önnek",
-		"messageBody": "Nyissa meg a DashBeamet az elolvasásához"
-	},
-	"history": {
-		"row": {
-			"message": "Üzenet"
-		}
 	}
 }
