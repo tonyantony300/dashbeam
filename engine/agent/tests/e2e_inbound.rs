@@ -9,7 +9,8 @@ use agent::config::{AgentConfig, AuthorizedPeer, DiscoverabilitySetting};
 use agent::registry::{Direction, TransferRecord, TransferStatus};
 use agent::service::{AgentOptions, AgentService};
 use engine::{
-    Discoverability, EventEmitter, IdentityOptions, NodeService, SendOptions, SendResult,
+    AddrInfoOptions, Discoverability, EventEmitter, IdentityOptions, NodeService, SendOptions,
+    SendResult,
 };
 
 const DEADLINE: Duration = Duration::from_secs(90);
@@ -162,7 +163,13 @@ async fn share(dir: &Path, name: &str, contents: &[u8]) -> SendResult {
         kind: None,
         text_preview: None,
     };
-    engine::start_share_items(vec![path], SendOptions::default(), &None, Some(metadata))
+    // Full dial info, as the app and agent send: an id-only ticket depends on
+    // DNS discovery, which CI runners can't always reach.
+    let options = SendOptions {
+        ticket_type: AddrInfoOptions::RelayAndAddresses,
+        ..SendOptions::default()
+    };
+    engine::start_share_items(vec![path], options, &None, Some(metadata))
         .await
         .expect("share")
 }

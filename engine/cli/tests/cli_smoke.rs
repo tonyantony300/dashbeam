@@ -226,6 +226,9 @@ fn autostart_during_node_shutdown_window_succeeds() {
         let reply = lines.next_line().await.unwrap().unwrap();
         assert!(reply.contains("\"ok\""), "{reply}");
     });
+    // On Windows the `tasklist` probe is slow enough that the node may have
+    // finished exiting; the autostart below must succeed either way.
+    #[cfg(unix)]
     assert!(alive(old_pid), "old node should still be shutting down");
 
     let started = Instant::now();
