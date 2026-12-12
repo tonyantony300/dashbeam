@@ -335,8 +335,28 @@ impl HistoryRecordingEmitter {
         }
     }
 
+    /// Updates the partial-store path once the receive engine picks the actual
+    /// staging directory (for instance, when it falls back to or resumes from
+    /// the temp dir).
+    fn note_resumable_store_path(&self, path: String) {
+        self.lock_context().resumable_store_path = Some(path.clone());
+        let Some(id) = self.lock_row().id.clone() else {
+            return;
+        };
+        if let Err(e) = self.store.update(&id, |record| {
+            record.resumable_store_path = Some(path);
+        }) {
+            tracing::warn!("failed to record transfer staging path: {e}");
+        }
+    }
+
     fn note_event(&self, event_name: &str, payload: Option<&str>) {
         match event_name {
+            "receive-staging-path" => {
+                if let Some(path) = payload {
+                    self.note_resumable_store_path(path.to_string());
+                }
+            }
             "transfer-started" | "receive-started" => self.open_row(),
             "transfer-completed" | "receive-completed" => {
                 let facts = payload.map(CompletionFacts::parse).unwrap_or_default();
@@ -372,6 +392,9 @@ impl EventEmitter for HistoryRecordingEmitter {
 
     fn emit_event_with_payload(&self, event_name: &str, payload: &str) -> Result<(), String> {
         self.note_event(event_name, Some(payload));
+        if event_name == "receive-staging-path" {
+            return Ok(());
+        }
         self.inner.emit_event_with_payload(event_name, payload)
     }
 }
@@ -1005,5 +1028,32 @@ mod tests {
         emitter.note_destination("Download/DashBeam".to_string(), None);
 
         assert_eq!(events.times_seen(HISTORY_UPDATED_EVENT), 0);
+    }
+
+    #[test]
+    fn receive_staging_path_overrides_the_initial_resumable_store_path() {
+        let dir = TempDir::new().expect("tempdir");
+        let (store, emitter) = recorder(
+            &dir,
+            TransferDirection::Receive,
+            receive_context("/dest/.dashbeam-recv-hash"),
+        );
+
+        emitter
+            .emit_event_with_payload("receive-staging-path", "/temp/.dashbeam-recv-hash")
+            .expect("emit");
+        emitter.emit_event("receive-started").expect("emit");
+        emitter.finalize(
+            TransferStatus::Failed,
+            CompletionFacts::default(),
+            Some("boom".into()),
+        );
+
+        let rows = store.list().expect("list");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].resumable_store_path.as_deref(),
+            Some("/temp/.dashbeam-recv-hash")
+        );
     }
 }
