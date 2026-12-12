@@ -1,0 +1,199 @@
+name: CLI build
+
+# Builds the headless `dashbeam` CLI for every desktop platform. Pull requests
+# that touch the engine build it to catch breakage; `publish.yml` calls it with
+# the release version and attaches the archives to the release.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp (the release tag without the v). Empty keeps the manifest's.
+        type: string
+        default: ''
+      sign:
+        description: Sign and notarize the macOS binary.
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/cli-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: CLI · ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static musl binaries run on any distro, whatever its glibc.
+          - label: Linux x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-musl
+          - label: Linux aarch64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-musl
+          - label: macOS universal
+            os: macos-latest
+            target: universal-apple-darwin
+          - label: Windows x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - label: Windows aarch64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+
+      - name: Stamp version
+        if: inputs.version
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pkg set version="${{ inputs.version }}"
+          node scripts/sync-version.js
+          node scripts/validate-version.js
+
+      # Pin encodes toolchain 1.91.0; `toolchain:` is not a valid input on this action form.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@3056ad9b1fc916cb9a55f7f72ae4a848b7d50249 # 1.91.0
+        with:
+          targets: "${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}"
+
+      # rust-toolchain.toml's `1.91` is a separate rustup toolchain from the
+      # action's `1.91.0`, so add the targets to the one cargo will use.
+      - name: Add Rust targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target }}" in
+            universal-apple-darwin) rustup target add aarch64-apple-darwin x86_64-apple-darwin ;;
+            *) rustup target add "${{ matrix.target }}" ;;
+          esac
+          rustup target list --installed
+
+      - name: Install musl tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          workspaces: './engine -> target'
+          key: cli-${{ matrix.target }}
+
+      - name: Build
+        shell: bash
+        env:
+          # C dependencies (ring, blake3) must target musl too.
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: |
+          set -euo pipefail
+          build() {
+            cargo build --release --locked --manifest-path engine/Cargo.toml -p dashbeam-cli --target "$1"
+          }
+          mkdir -p dist
+          case "${{ matrix.target }}" in
+            universal-apple-darwin)
+              build aarch64-apple-darwin
+              build x86_64-apple-darwin
+              lipo -create -output dist/dashbeam \
+                engine/target/aarch64-apple-darwin/release/dashbeam \
+                engine/target/x86_64-apple-darwin/release/dashbeam
+              ;;
+            *windows*)
+              build "${{ matrix.target }}"
+              cp "engine/target/${{ matrix.target }}/release/dashbeam.exe" dist/
+              ;;
+            *)
+              build "${{ matrix.target }}"
+              cp "engine/target/${{ matrix.target }}/release/dashbeam" dist/
+              ;;
+          esac
+
+      - name: Check the binary
+        if: matrix.target != 'aarch64-pc-windows-msvc'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target }}" in
+            *linux-musl)
+              file dist/dashbeam
+              file dist/dashbeam | grep -q 'statically linked' || { echo "ERROR: not a static binary"; exit 1; }
+              ;;
+            universal-apple-darwin)
+              lipo -info dist/dashbeam
+              ;;
+          esac
+          BIN=dist/dashbeam
+          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          "$BIN" --version
+
+      - name: Sign and notarize (macOS)
+        if: inputs.sign && runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_SIGNING_IDENTITY: 'Developer ID Application: Tony Antony (9H7RVQAP36)'
+        run: |
+          set -euo pipefail
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || { echo "ERROR: $v is not set"; exit 1; }
+          done
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          KEYCHAIN_PATH=$RUNNER_TEMP/cli-signing.keychain-db
+          echo -n "$APPLE_CERTIFICATE" | base64 --decode > "$CERTIFICATE_PATH"
+          security create-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains | sed 's/["]//g')
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" dist/dashbeam
+          codesign --verify --strict --verbose=2 dist/dashbeam
+          # A bare binary can't be stapled; Gatekeeper looks the ticket up online.
+          ditto -c -k dist/dashbeam "$RUNNER_TEMP/dashbeam-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/dashbeam-notarize.zip" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' engine/cli/Cargo.toml | head -1)
+          NAME="dashbeam-cli_${VERSION}_${{ matrix.target }}"
+          cp engine/cli/README.md LICENSE dist/
+          mkdir -p out
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            (cd dist && 7z a -tzip "../out/${NAME}.zip" .)
+            ASSET="out/${NAME}.zip"
+          else
+            tar -C dist -czf "out/${NAME}.tar.gz" .
+            ASSET="out/${NAME}.tar.gz"
+          fi
+          # Git Bash on Windows has sha256sum but no shasum; macOS has shasum.
+          if command -v sha256sum >/dev/null; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
+          (cd out && $SUM "$(basename "$ASSET")" > "$(basename "$ASSET").sha256")
+          ls -la out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error

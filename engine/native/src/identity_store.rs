@@ -32,15 +32,23 @@ pub fn identity_key_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_or_create_secret(data_dir: &Path) -> Result<SecretLoadOutcome> {
+    load_or_create_secret_with(data_dir, true)
+}
+
+/// `honor_env == false` ignores `IROH_SECRET`, so the identity comes only
+/// from `identity.key` (the headless agent never borrows another identity).
+pub fn load_or_create_secret_with(data_dir: &Path, honor_env: bool) -> Result<SecretLoadOutcome> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("create {}", data_dir.display()))?;
 
-    if let Ok(hex) = std::env::var("IROH_SECRET") {
-        let secret = parse_secret_hex(&hex)?;
+    if honor_env {
+        if let Ok(hex) = std::env::var("IROH_SECRET") {
+            let secret = parse_secret_hex(&hex)?;
 
-        return Ok(SecretLoadOutcome {
-            secret,
-            source: SecretSource::EnvVar,
-        });
+            return Ok(SecretLoadOutcome {
+                secret,
+                source: SecretSource::EnvVar,
+            });
+        }
     }
 
     let file_path = identity_key_path(data_dir);

@@ -15,6 +15,9 @@ const androidConfigPath = path.join(
 	'../src-tauri/tauri.android.conf.json'
 )
 const cargoTomlPath = path.join(__dirname, '../src-tauri/Cargo.toml')
+// The headless CLI (`dashbeam --version`) ships with the same version.
+const cliCargoTomlPath = path.join(__dirname, '../engine/cli/Cargo.toml')
+const engineLockPath = path.join(__dirname, '../engine/Cargo.lock')
 const readmePath = path.join(__dirname, '../README.md')
 const translatedReadmeDir = path.join(__dirname, '../docs/readme')
 
@@ -51,6 +54,21 @@ fs.writeFileSync(
 let cargoToml = fs.readFileSync(cargoTomlPath, 'utf8')
 cargoToml = cargoToml.replace(/^version = "[\d.]+"/m, `version = "${version}"`)
 fs.writeFileSync(cargoTomlPath, cargoToml)
+
+let cliCargoToml = fs.readFileSync(cliCargoTomlPath, 'utf8')
+cliCargoToml = cliCargoToml.replace(
+	/^version = "[\d.]+"/m,
+	`version = "${version}"`
+)
+fs.writeFileSync(cliCargoTomlPath, cliCargoToml)
+
+// Keep the lockfile entry in step, so `--locked` builds accept the bump.
+let engineLock = fs.readFileSync(engineLockPath, 'utf8')
+engineLock = engineLock.replace(
+	/(name = "dashbeam-cli"\nversion = ")[^"]+(")/,
+	`$1${version}$2`
+)
+fs.writeFileSync(engineLockPath, engineLock)
 
 // Root README plus the translations in docs/readme/.
 const readmePaths = [

@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use iroh::endpoint::{
-    presets, AfterHandshakeOutcome, Connection, Endpoint, EndpointHooks, RelayMode, Side,
+    presets, AfterHandshakeOutcome, Connection, Endpoint, EndpointHooks, RecvStream, RelayMode,
+    SendStream, Side,
 };
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::address_lookup::pkarr::{PkarrPublisher, PkarrResolver};
@@ -25,7 +26,8 @@ use tokio::task::JoinHandle;
 use tracing::debug;
 
 use crate::device_identity::{
-    load_or_create_identity, DeviceIdentity, DeviceInfo, PairedDeviceInfo, PairedDeviceStore,
+    load_or_create_identity_with, DeviceIdentity, DeviceInfo, IdentityOptions, PairedDeviceInfo,
+    PairedDeviceStore,
 };
 use crate::lan_discovery::{LanDiscovery, LanEvent};
 use crate::nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
@@ -37,6 +39,8 @@ use crate::runtime::NodeRuntime;
 #[derive(Debug)]
 pub(crate) struct AccessState {
     pub(crate) allowed: HashSet<EndpointId>,
+    /// Peers that may pair even when no pairing host is open.
+    pub(crate) authorized: HashSet<EndpointId>,
     pub(crate) pairing_host_open: bool,
     pub(crate) discoverability: Discoverability,
 }
@@ -68,6 +72,7 @@ async fn has_direct_path(conn: &Connection) -> bool {
 struct PairedOnlyHook {
     access: Arc<RwLock<AccessState>>,
     blocked: Arc<RwLock<HashSet<String>>>,
+    pending_nearby_invites: Arc<RwLock<HashMap<String, PendingNearbyInvite>>>,
 }
 
 impl EndpointHooks for PairedOnlyHook {
@@ -87,16 +92,29 @@ impl EndpointHooks for PairedOnlyHook {
                 reason: b"blocked peer".to_vec(),
             };
         }
-        let (allowed, pairing_host_open, discoverability) = {
+        let (allowed, authorized, pairing_host_open, discoverability) = {
             let access = self.access.read().await;
             (
                 access.allowed.contains(&remote),
+                access.authorized.contains(&remote),
                 access.pairing_host_open,
                 access.discoverability,
             )
         };
-        if pairing_host_open || allowed {
+        if pairing_host_open || allowed || authorized {
 
+            return AfterHandshakeOutcome::accept();
+        }
+
+        // A peer we sent a nearby invite or pair request to is answering it.
+        // Admitted at any discoverability, else a `PairedOnly` sender (the
+        // agent default) rejects the accept and pairing stays one-sided.
+        if self
+            .pending_nearby_invites
+            .read()
+            .await
+            .contains_key(&remote.to_string())
+        {
             return AfterHandshakeOutcome::accept();
         }
 
@@ -169,14 +187,15 @@ impl ControlProtocol {
         }
 
         if !pairing_host_open {
-            // Accepted only because we're discoverable: serve the reduced
-            // unpaired message set (identity probes, unpaired invites).
+            // Accepted only because we're discoverable (or the peer is
+            // authorized): serve the reduced unpaired message set (identity
+            // probes, unpaired invites, an authorized peer's join).
             return self.handle_control_session(conn, false).await;
         }
 
         let keying = export_connection_keying_material(&conn).context("export keying material")?;
 
-        let (mut send, mut recv) = match conn.accept_bi().await {
+        let (send, recv) = match conn.accept_bi().await {
             Ok(streams) => {
 
                 streams
@@ -185,6 +204,24 @@ impl ControlProtocol {
                 return Err(err).context("accept bi stream for control session");
             }
         };
+
+        self.handle_pairing_session(conn, keying, send, recv, None).await
+    }
+
+    /// Host side of the pairing handshake on one bi stream. `first` is a
+    /// message already read from `recv`: an authorized peer's `PairingInfo`,
+    /// routed here from the unpaired session when no pairing host is open.
+    async fn handle_pairing_session(
+        &self,
+        conn: Connection,
+        keying: Vec<u8>,
+        mut send: SendStream,
+        mut recv: RecvStream,
+        mut first: Option<ControlMessage>,
+    ) -> anyhow::Result<()> {
+        let remote = conn.remote_id();
+        // An authorized join must not close a host the user opened.
+        let via_authorized = first.is_some();
 
         let our_info = ControlMessage::PairingInfo {
             endpoint_id: self.ctx.identity.endpoint_id(),
@@ -204,7 +241,11 @@ impl ControlProtocol {
         let session_id = uuid::Uuid::new_v4().to_string();
 
         loop {
-            let msg = match read_message(&mut recv).await {
+            let read = match first.take() {
+                Some(m) => Ok(m),
+                None => read_message(&mut recv).await,
+            };
+            let msg = match read {
                 Ok(m) => m,
                 Err(_err) => {
                     break;
@@ -391,7 +432,7 @@ impl ControlProtocol {
                 .ctx
                 .pairing_host_persistent
                 .load(Ordering::SeqCst);
-            if !persistent {
+            if !persistent && !via_authorized {
                 self.ctx.access.write().await.pairing_host_open = false;
 
             }
@@ -457,6 +498,17 @@ impl ControlProtocol {
                     continue;
                 }
             };
+
+            // An authorized peer joining by code while no pairing host is
+            // open: hand this stream to the pairing handshake.
+            if !peer_is_paired
+                && matches!(msg, ControlMessage::PairingInfo { .. })
+                && self.is_authorized(&remote).await
+            {
+                return self
+                    .handle_pairing_session(conn, keying, send, recv, Some(msg))
+                    .await;
+            }
 
             // Re-read the allowlist before refusing: nearby pairing commits on
             // a sibling connection, so this session can be accepted before the
@@ -537,6 +589,10 @@ impl ControlProtocol {
                 .paired_connections
                 .unregister_inbound(&endpoint_id, &conn)
                 .await;
+            let _ = self
+                .ctx
+                .paired_store
+                .touch(&endpoint_id, protocol::identity::unix_now_ms());
         }
 
         Ok(())
@@ -763,6 +819,10 @@ impl ControlProtocol {
         self.ctx.access.read().await.allowed.contains(remote)
     }
 
+    async fn is_authorized(&self, remote: &EndpointId) -> bool {
+        self.ctx.access.read().await.authorized.contains(remote)
+    }
+
     async fn allow_peer(&self, remote: EndpointId) {
         let mut access = self.ctx.access.write().await;
         access.allowed.insert(remote);
@@ -829,8 +889,26 @@ impl NodeService {
         discoverability: Discoverability,
         app_handle: AppHandle,
     ) -> anyhow::Result<Self> {
+        Self::start_with(
+            data_dir,
+            relay_mode,
+            discovery_mode,
+            discoverability,
+            app_handle,
+            IdentityOptions::default(),
+        )
+        .await
+    }
 
-        let identity = Arc::new(load_or_create_identity(data_dir)?);
+    pub async fn start_with(
+        data_dir: &Path,
+        relay_mode: RelayMode,
+        discovery_mode: DiscoveryModeOption,
+        discoverability: Discoverability,
+        app_handle: AppHandle,
+        identity_options: IdentityOptions,
+    ) -> anyhow::Result<Self> {
+        let identity = Arc::new(load_or_create_identity_with(data_dir, &identity_options)?);
         let paired_store = Arc::new(PairedDeviceStore::new(data_dir));
         let allowed = load_allowed_from_store(&paired_store)?;
 
@@ -857,6 +935,7 @@ impl NodeService {
 
         let access = Arc::new(RwLock::new(AccessState {
             allowed: allowed.clone(),
+            authorized: HashSet::new(),
             pairing_host_open: false,
             discoverability,
         }));
@@ -1184,6 +1263,17 @@ impl NodeService {
         Ok(())
     }
 
+    /// Replace the set of peers allowed to pair without an open pairing host.
+    /// Rejects the whole update if any id is invalid.
+    pub async fn set_authorized_peers(&self, ids: Vec<String>) -> anyhow::Result<()> {
+        let set = ids
+            .iter()
+            .map(|id| EndpointId::from_str(id).with_context(|| format!("invalid endpoint id: {id}")))
+            .collect::<anyhow::Result<HashSet<_>>>()?;
+        self.access.write().await.authorized = set;
+        Ok(())
+    }
+
     /// Immediate pairing code from local identity. Never waits on presence or
     /// relay probes — optional custom-relay hint is best-effort via try_lock.
     pub fn pairing_ticket(&self) -> anyhow::Result<String> {
@@ -1347,18 +1437,14 @@ impl NodeService {
         Ok(true)
     }
 
-    /// Delivers a single `Invite` to `remote_endpoint_id`. Shared by the paired
-    /// and nearby invite paths — only their preconditions differ.
-    /// `use_cached_session` is false for a peer we've never talked to.
-    async fn deliver_invite(
+    /// A control connection to `remote_endpoint_id`: the cached presence
+    /// session when `use_cached_session`, else a fresh dial. `None` when the
+    /// peer can't be reached.
+    async fn control_conn(
         &self,
         remote_endpoint_id: &str,
-        blob_ticket: &str,
-        file_count: u32,
-        total_size: u64,
-        message_preview: Option<&str>,
         use_cached_session: bool,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<Option<Connection>> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
         let stored_relay = self
             .paired_store
@@ -1407,13 +1493,34 @@ impl NodeService {
                         conn
                     }
                     Ok(Err(_err)) => {
-                        return Ok(false);
+                        return Ok(None);
                     }
                     Err(_) => {
-                        return Ok(false);
+                        return Ok(None);
                     }
                 }
             }
+        };
+        Ok(Some(conn))
+    }
+
+    /// Delivers a single `Invite` to `remote_endpoint_id`. Shared by the paired
+    /// and nearby invite paths — only their preconditions differ.
+    /// `use_cached_session` is false for a peer we've never talked to.
+    async fn deliver_invite(
+        &self,
+        remote_endpoint_id: &str,
+        blob_ticket: &str,
+        file_count: u32,
+        total_size: u64,
+        message_preview: Option<&str>,
+        use_cached_session: bool,
+    ) -> anyhow::Result<bool> {
+        let Some(conn) = self
+            .control_conn(remote_endpoint_id, use_cached_session)
+            .await?
+        else {
+            return Ok(false);
         };
 
         let (mut send, _recv) = match conn.open_bi().await {
@@ -2276,6 +2383,7 @@ async fn build_runtime(
     let hook = PairedOnlyHook {
         access: access.clone(),
         blocked,
+        pending_nearby_invites: pending_nearby_invites.clone(),
     };
 
     // The control endpoint must publish (so paired peers find us) and resolve

@@ -618,6 +618,62 @@ jobs:
               "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${RENAME}" >/dev/null
           done
 
+  cli-build:
+    name: CLI
+    needs: prepare-release
+    uses: ./.github/workflows/cli-build.yml
+    with:
+      version: ${{ needs.prepare-release.outputs.version }}
+      sign: true
+    secrets: inherit
+
+  # The headless CLI ships as plain archives next to the desktop builds; it
+  # has no updater, so it stays out of latest.json.
+  publish-cli:
+    name: Upload CLI archives
+    needs: [prepare-release, cli-build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: cli-*
+          path: cli
+          merge-multiple: true
+
+      - name: Upload CLI archives to GitHub release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_ID" ]; then
+            echo "ERROR: release id missing (prepare-release should have created it)"
+            exit 1
+          fi
+          shopt -s nullglob
+          files=(cli/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "ERROR: no CLI archives were built"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            NAME=$(basename "$f")
+            echo "Uploading $NAME"
+            ASSET_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              --jq ".[] | select(.name == \"${NAME}\") | .id // empty")
+            if [ -n "$ASSET_ID" ]; then
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" >/dev/null
+            fi
+            gh api --method POST \
+              -H "Content-Type: application/octet-stream" \
+              --input "$f" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${NAME}" >/dev/null
+          done
+
   deploy-web:
     name: Deploy web app
     needs: prepare-release
@@ -677,7 +733,7 @@ jobs:
 
   finalize-release:
     name: Finalize draft release
-    needs: [prepare-release, publish-tauri, android-release-apks, deploy-web]
+    needs: [prepare-release, publish-tauri, android-release-apks, publish-cli, deploy-web]
     permissions:
       contents: write
     runs-on: ubuntu-latest
