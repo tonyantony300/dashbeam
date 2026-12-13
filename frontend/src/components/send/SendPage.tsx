@@ -761,12 +761,12 @@ export function SendPage({
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
-			<div className="flex min-h-0 flex-1 flex-col px-4 pt-[calc(1rem+var(--safe-area-top))] sm:px-8 sm:pt-6 lg:pt-0">
+			<div className="flex flex-1 flex-col px-4 pt-[calc(1rem+var(--safe-area-top))] sm:px-8 sm:pt-6 lg:min-h-0 lg:pt-0">
 				<div className="shrink-0 lg:flex lg:h-[72px] lg:items-center">
 					{title}
 				</div>
-				<div className="grid min-h-0 flex-1 grid-cols-1 gap-8 pt-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:pt-2">
-					<section className="flex min-h-0 flex-col gap-5">
+				<div className="grid flex-1 grid-cols-1 gap-8 pt-5 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_320px] lg:pt-2">
+					<section className="flex flex-col gap-5 lg:min-h-0">
 						<div className="flex shrink-0 flex-col gap-2.5">
 							<AddTray
 								isDragActive={drag.isDragActive}
