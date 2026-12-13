@@ -127,6 +127,22 @@ impl Messages {
         out
     }
 
+    /// Puts messages handed out by [`Self::wait_unread`] back to unread, for a
+    /// reply that never reached its caller.
+    pub fn mark_unread(&self, seqs: impl IntoIterator<Item = u64>) {
+        let seqs: std::collections::HashSet<u64> = seqs.into_iter().collect();
+        if seqs.is_empty() {
+            return;
+        }
+        let mut st = self.lock();
+        for m in st.messages.iter_mut().filter(|m| seqs.contains(&m.seq)) {
+            m.read = false;
+        }
+        drop(st);
+        // Wake waiters so another caller can take them.
+        self.inner.seq_tx.send_modify(|_| {});
+    }
+
     /// Waits up to `timeout` for unread inbound messages and returns them all,
     /// marked read. Empty when none arrived in time.
     pub async fn wait_unread(&self, timeout: Duration) -> Vec<Message> {

@@ -48,8 +48,24 @@ mod imp {
     }
 
     impl Listener {
+        /// Only clients running as this user: the socket's `0600` mode is
+        /// set just after bind, so the mode alone leaves a short window.
         pub async fn accept(&self) -> std::io::Result<Stream> {
-            self.0.accept().await.map(|(s, _)| s)
+            // SAFETY: geteuid has no preconditions and cannot fail.
+            let me = unsafe { libc::geteuid() };
+            loop {
+                let (s, _) = self.0.accept().await?;
+                match s.peer_cred() {
+                    Ok(cred) if cred.uid() == me => return Ok(s),
+                    Ok(cred) => {
+                        tracing::warn!(
+                            uid = cred.uid(),
+                            "refused a node socket client from another user"
+                        )
+                    }
+                    Err(e) => tracing::warn!("refused a node socket client: {e}"),
+                }
+            }
         }
     }
 

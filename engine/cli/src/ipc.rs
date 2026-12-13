@@ -367,8 +367,12 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
         let _ = write_reply(&mut w, &Reply::Error(msg)).await;
         return;
     }
-    let info = serde_json::to_value(ctx.info()).unwrap_or(Value::Null);
-    if write_reply(&mut w, &Reply::Ok(info)).await.is_err() {
+    let reply = match serde_json::to_value(ctx.info()) {
+        Ok(info) => Reply::Ok(info),
+        Err(e) => Reply::Error(format!("could not describe this node: {e}")),
+    };
+    let failed = matches!(reply, Reply::Error(_));
+    if write_reply(&mut w, &reply).await.is_err() || failed {
         return;
     }
 
@@ -386,6 +390,12 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
                 continue;
             }
         };
+        if let Request::WaitMessages { timeout_secs } = req {
+            if !wait_messages(&ctx, &mut lines, &mut w, timeout_secs).await {
+                return;
+            }
+            continue;
+        }
         let shutdown = matches!(req, Request::Shutdown);
         let reply = match dispatch(&ctx, req).await {
             Ok(v) => Reply::Ok(v),
@@ -401,6 +411,33 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
             return;
         }
     }
+}
+
+/// `WaitMessages`, which hands each message out once: a client that hangs
+/// up while waiting takes nothing, and a batch whose reply can't be written
+/// goes back to unread. Returns `false` when the connection is done.
+async fn wait_messages(
+    ctx: &Ctx,
+    lines: &mut Lines<BufReader<transport::ReadHalf>>,
+    w: &mut transport::WriteHalf,
+    timeout_secs: u64,
+) -> bool {
+    let messages = ctx.svc.messages();
+    let got = tokio::select! {
+        got = messages.wait_unread(capped(timeout_secs)) => got,
+        // Requests on a connection run in order, so the client sends nothing
+        // more until it has the reply: anything read here means it left.
+        _ = lines.next_line() => return false,
+    };
+    let reply = match serde_json::to_value(&got) {
+        Ok(v) => Reply::Ok(v),
+        Err(e) => Reply::Error(format!("{e:#}")),
+    };
+    if write_reply(w, &reply).await.is_err() {
+        messages.mark_unread(got.iter().map(|m| m.seq));
+        return false;
+    }
+    true
 }
 
 fn require_absolute(cwd: &Path) -> Result<()> {
