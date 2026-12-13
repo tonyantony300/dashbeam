@@ -130,7 +130,8 @@ jobs:
           case "${{ matrix.target }}" in
             *linux-musl)
               file dist/dashbeam
-              file dist/dashbeam | grep -q 'statically linked' || { echo "ERROR: not a static binary"; exit 1; }
+              # x86_64 builds report "static-pie linked", aarch64 "statically linked".
+              file dist/dashbeam | grep -qE 'static(ally|-pie) linked' || { echo "ERROR: not a static binary"; exit 1; }
               ;;
             universal-apple-darwin)
               lipo -info dist/dashbeam

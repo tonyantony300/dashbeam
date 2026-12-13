@@ -174,6 +174,22 @@ async fn share(dir: &Path, name: &str, contents: &[u8]) -> SendResult {
         .expect("share")
 }
 
+/// A nearby pair request, retried until delivered: right after the agent
+/// starts, its address may not be discoverable yet.
+async fn request_pair(sender: &Sender, agent_id: &str) {
+    let end = tokio::time::Instant::now() + DEADLINE;
+    loop {
+        if let Ok(true) = sender.node.request_nearby_pair(agent_id).await {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < end,
+            "pair request never delivered"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 async fn invite(sender: &Sender, agent: &AgentService, ticket: &str, size: u64) {
     let to = agent.identity().endpoint_id;
     let end = tokio::time::Instant::now() + DEADLINE;
@@ -454,12 +470,7 @@ async fn preapproved_nearby_pair_request_is_accepted() {
     let agent_id = agent.identity().endpoint_id;
 
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
-    let delivered = sender
-        .node
-        .request_nearby_pair(&agent_id)
-        .await
-        .expect("pair request");
-    assert!(delivered);
+    request_pair(&sender, &agent_id).await;
 
     let id = sender.id();
     wait_for("both sides to pair", || {
@@ -562,12 +573,7 @@ async fn flag_does_not_accept_nearby_pair_request() {
     let agent_id = agent.identity().endpoint_id;
 
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
-    let delivered = sender
-        .node
-        .request_nearby_pair(&agent_id)
-        .await
-        .expect("pair request");
-    assert!(delivered);
+    request_pair(&sender, &agent_id).await;
 
     wait_for("the sender to see the decline", || declined(&sender)).await;
     assert!(agent.list_devices().unwrap().is_empty());
