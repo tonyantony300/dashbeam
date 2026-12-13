@@ -31,12 +31,21 @@ iroh = { version = "1.7.0", features = ["platform-verifier"] }
 # Nostr events are BIP-340 Schnorr over secp256k1. Native-only: the web build
 # has no Nostr discovery, so the wasm target does not pay for it.
 k256 = { version = "0.14", default-features = false, features = ["schnorr", "alloc"] }
+# Nostr relay transport. Already resolved via iroh; the platform verifier keeps
+# relay TLS trusting the same roots iroh uses.
+tokio-websockets = { version = "0.13", default-features = false, features = [
+    "client",
+    "rustls-platform-verifier",
+] }
 # Direct dep only for the dyn ServerCertVerifier types iroh's TLS config takes; one
 # rustls 0.23.x resolves for both, so no exact pin is needed.
 # Floor, not a pin: rustls < 0.23.46 has RUSTSEC-2026-0346 to -0349.
 # default-features = false avoids an extra aws-lc-sys build; ring comes via iroh.
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
 tokio = { version = "1.34.0", features = ["full"] }
+
+[dev-dependencies]
+tokio-websockets = { version = "0.13", default-features = false, features = ["server"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.3", features = ["wasm_js"] }

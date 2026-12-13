@@ -6,15 +6,18 @@
 //! availability, not integrity — every record is verified against the published
 //! endpoint key before it is used.
 //!
-//! Split in two layers:
+//! Layers, bottom up:
 //!
 //! - [`record`]: the payload and its signature. The signature is what makes a
 //!   record trustworthy; a valid Nostr event signature only proves *who wrote
 //!   the event*, so anyone can mint a keypair and claim someone else's endpoint
 //!   id. The payload is signed by the iroh endpoint key and verified against the
 //!   id being resolved.
-//! - `event` / `keys` (later): the Nostr envelope (kind 30078, NIP-01 id,
-//!   BIP-340 signature) and the derived per-device Nostr key.
+//! - [`event`] / [`keys`]: the Nostr envelope (kind 30078, NIP-01 id, BIP-340
+//!   signature) and the derived per-device Nostr key.
+//! - [`wire`]: a minimal relay client (one connection per operation).
+//! - [`lookup`]: the iroh [`AddressLookup`](iroh::address_lookup::AddressLookup)
+//!   that ties them together.
 //!
 //! The relay never learns the endpoint id from the record: the `d` tag is
 //! [`discovery_tag`], a namespaced hash, and the raw id is not repeated in the
@@ -26,7 +29,13 @@ pub mod record;
 #[cfg(not(target_arch = "wasm32"))]
 mod event;
 #[cfg(not(target_arch = "wasm32"))]
-mod keys;
+pub mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lookup;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub mod testing;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wire;
 
 pub use record::{
     accept_record, discovery_tag, sign_record, verify_record, EndpointRecord, MAX_ADDRS,
@@ -38,6 +47,8 @@ pub use record::{
 pub use event::{build_record_event, NostrEvent};
 #[cfg(not(target_arch = "wasm32"))]
 pub use keys::NostrKey;
+#[cfg(not(target_arch = "wasm32"))]
+pub use lookup::{parse_relays, spawn_republisher, NostrLookup, NostrLookupBuilder};
 
 /// Addressable (NIP-78) parameterized replaceable event kind.
 pub const KIND_ENDPOINT_RECORD: u64 = 30078;
@@ -48,3 +59,10 @@ pub const TAG_D: &str = "d";
 pub const TAG_EXPIRATION: &str = "expiration";
 /// Hex ed25519 signature over the record's signed message.
 pub const TAG_SIGNATURE: &str = "sig";
+
+/// How long a published record claims to be valid for.
+pub const RECORD_TTL_SECS: u64 = 3_600;
+
+/// Republish interval. Comfortably inside [`RECORD_TTL_SECS`] so a record never
+/// lapses while the device is up.
+pub const REPUBLISH_SECS: u64 = 1_800;
