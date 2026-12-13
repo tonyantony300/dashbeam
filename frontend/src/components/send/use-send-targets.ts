@@ -1,10 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { getPairedSendCounts } from '@/lib/paired-send-counts'
-import {
-	isPairedDeviceActive,
-	type PairedDevice,
-	sortPairedDevicesForList,
-} from '@/lib/pairing-api'
+import { isPairedDeviceActive, type PairedDevice } from '@/lib/pairing-api'
 import { IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import { startNearbyListeners, useNearbyStore } from '@/store/nearby-store'
@@ -19,14 +14,27 @@ export type TargetRow = {
 	deviceType: string | null
 	status: 'online' | 'offline' | 'nearby'
 	available: boolean
+	/** When this device last sent to it, if ever. */
+	lastSentAt?: number
 }
+
+export type TargetSort = 'recent' | 'name'
 
 export function sameTarget(a: SendTarget | null, b: SendTarget | null) {
 	return !!a && !!b && a.kind === b.kind && a.endpointId === b.endpointId
 }
 
-/** Paired devices first (online, then most used), then unpaired nearby ones. */
-export function useSendTargets(pairedDevices: PairedDevice[], active: boolean) {
+/**
+ * One "Devices" list: paired devices and identified nearby ones. Sorted by
+ * last send (never-sent last, by name) or by name. Presence doesn't move a
+ * row: offline ones stay in place, dimmed.
+ */
+export function useSendTargets(
+	pairedDevices: PairedDevice[],
+	active: boolean,
+	lastSent: Record<string, number> = {},
+	sort: TargetSort = 'recent'
+) {
 	const nearbyDevices = useNearbyStore((s) => s.devices)
 	const hydrateNearby = useNearbyStore((s) => s.hydrate)
 
@@ -48,12 +56,10 @@ export function useSendTargets(pairedDevices: PairedDevice[], active: boolean) {
 	}, [active, hydrateNearby])
 
 	return useMemo<TargetRow[]>(() => {
-		const sorted = sortPairedDevicesForList(
-			pairedDevices,
-			getPairedSendCounts()
+		const pairedIds = new Set(
+			pairedDevices.map((d) => d.endpoint_id.toLowerCase())
 		)
-		const pairedIds = new Set(sorted.map((d) => d.endpoint_id.toLowerCase()))
-		const rows: TargetRow[] = sorted.map((device) => {
+		const rows: TargetRow[] = pairedDevices.map((device) => {
 			const usable = isPairedDeviceActive(device) && device.online
 			return {
 				target: { kind: 'paired', endpointId: device.endpoint_id },
@@ -61,6 +67,7 @@ export function useSendTargets(pairedDevices: PairedDevice[], active: boolean) {
 				deviceType: device.device_type,
 				status: usable ? 'online' : 'offline',
 				available: usable,
+				lastSentAt: lastSent[device.endpoint_id.toLowerCase()],
 			}
 		})
 		for (const device of nearbyDevices) {
@@ -76,8 +83,15 @@ export function useSendTargets(pairedDevices: PairedDevice[], active: boolean) {
 				deviceType: device.deviceType,
 				status: 'nearby',
 				available: true,
+				lastSentAt: lastSent[device.endpointId.toLowerCase()],
 			})
 		}
-		return rows
-	}, [pairedDevices, nearbyDevices])
+		return rows.sort((a, b) => {
+			if (sort === 'recent') {
+				const diff = (b.lastSentAt ?? 0) - (a.lastSentAt ?? 0)
+				if (diff !== 0) return diff
+			}
+			return a.name.localeCompare(b.name)
+		})
+	}, [pairedDevices, nearbyDevices, lastSent, sort])
 }

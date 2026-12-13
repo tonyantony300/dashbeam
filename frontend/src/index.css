@@ -1337,3 +1337,16 @@ textarea {
 	color: transparent;
 	animation: var(--animate-shimmer);
 }
+
+/* A list that scrolls in place, fading out at the bottom edge (Send lists). */
+@utility scroll-fade {
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ds-line-strong) transparent;
+	-webkit-mask-image: linear-gradient(
+		to bottom,
+		#000 calc(100% - 32px),
+		transparent
+	);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
