@@ -2,6 +2,7 @@ pub mod control;
 pub mod discovery;
 pub mod identity;
 pub mod nearby;
+pub mod nostr;
 pub mod pairing;
 pub mod pairing_auth;
 pub mod progress;
@@ -44,6 +45,9 @@ pub use discovery::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use discovery::verify_discovery;
+pub use nostr::{
+    accept_record, discovery_tag, sign_record, verify_record, EndpointRecord, KIND_ENDPOINT_RECORD,
+};
 pub use tls_config::{uses_custom_infra, with_system_ca_if_custom};
 pub use control::{read_message, write_message};
 pub use send::{run_share_on_endpoint, run_share_session, MetadataProtocol, ShareSessionOutcome, METADATA_ALPN};
