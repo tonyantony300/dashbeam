@@ -23,11 +23,21 @@
 
 pub mod record;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod event;
+#[cfg(not(target_arch = "wasm32"))]
+mod keys;
+
 pub use record::{
     accept_record, discovery_tag, sign_record, verify_record, EndpointRecord, MAX_ADDRS,
     MAX_CLOCK_SKEW_SECS, MAX_CONTENT_BYTES, MAX_TTL_SECS, RECORD_SIGNATURE_DOMAIN, RECORD_VERSION,
     TAG_NAMESPACE,
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use event::{build_record_event, NostrEvent};
+#[cfg(not(target_arch = "wasm32"))]
+pub use keys::NostrKey;
 
 /// Addressable (NIP-78) parameterized replaceable event kind.
 pub const KIND_ENDPOINT_RECORD: u64 = 30078;
