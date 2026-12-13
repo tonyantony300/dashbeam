@@ -88,7 +88,7 @@ The MCP tool list in `engine/cli/src/mcp.rs` is the security boundary for agents
 
 Every transfer is one `TransferRecord` in the registry. It gets **exactly one terminal update**, written by whoever owns it at that moment; progress updates go through `update_live`, which does nothing once a record is terminal. Serialized records carry `transfer_id` (same as `id`) and an RFC 3339 `expires_at` alongside `expires_at_ms`.
 
-Statuses: `queued`, `starting`, `waiting_for_accept`, `waiting_for_download`, `transferring` (live) and `delivered`, `received`, `declined`, `expired`, `unreachable`, `failed`, `cancelled` (terminal).
+Statuses: `queued`, `starting`, `waiting_for_accept`, `waiting_for_download`, `waiting_for_device`, `transferring` (live) and `delivered`, `received`, `declined`, `expired`, `unreachable`, `failed`, `cancelled` (terminal).
 
 ### Send to a paired device (`send_to_device`)
 
@@ -96,13 +96,16 @@ Statuses: `queued`, `starting`, `waiting_for_accept`, `waiting_for_download`, `t
 queued ─▶ starting ─▶ waiting_for_accept ─▶ transferring ─▶ delivered
   (busy)      │         (untrusted on       (accepted or    │
               │          our side)          bytes moving)   ├▶ declined
-              ├▶ unreachable (invite not delivered)         ├▶ expired  (no answer in invite_timeout_secs)
+              ├▶ waiting_for_device ─▶ (retries the invite)  ├▶ expired  (no answer in invite_timeout_secs)
+              ├▶ unreachable (still offline after offline_hold_secs)
               └▶ failed                                     ├▶ failed   (accepted, then no data for that long)
                                                             └▶ cancelled
 ```
 
 - The call returns at once with the record; `wait_for_transfer` (or `send --wait`) gives the outcome.
-- **One outstanding invite per device.** The wire's invite response has no invite id, so the agent can only tell answers apart by device. Each device gets a lane that runs its sends in order; different devices run in parallel. After an `expired` send, the lane waits 5 s before the next one so a late answer is not taken as the next send's answer.
+- **One outstanding invite per device.** The wire's invite response has no invite id, so the agent can only tell answers apart by device. Each device gets a lane that runs its sends in order; different devices run in parallel. After an `expired` or `cancelled` send, the lane waits 5 s before the next one so a late answer is not taken as the next send's answer.
+- **Offline devices.** If the invite can't be delivered, the send holds as `waiting_for_device` (with `expires_at`) and retries when the device's presence comes back, or every 60 s, for up to `offline_hold_secs` (default 1 h; 0 fails at once). The share stays open meanwhile, so files are not re-hashed.
+- `delivered` means a receiver pulled the whole payload; a download aborted part way does not count.
 - If the receiver finishes downloading, the send is `delivered` no matter what else ended the wait (cancel, shutdown, a late decline).
 
 ### Receive from a paired device
@@ -123,15 +126,14 @@ For agents outside your paired network. `share_ticket` returns a sendme-compatib
 
 ## Messages
 
-`send_message` sends a `Text` control message (64 KiB max) to an actively paired device over its control connection; it fails if the device is unreachable, and there is no ack. The engine emits `paired-text-received` for a `Text` from a paired peer only (unpaired peers can't send one), and the event loop stores it as an unread inbound `Message`. `wait_unread` returns all unread messages and marks them read, so each is handed to exactly one caller.
+Messages use the app's text format: `send_message` stages the text (64 KiB max) as a `.txt` and sends it like a one-file share whose invite is marked `kind = "text"` with a `text_preview`. It returns the outbound `Message` at once; its `transfer_id` is a normal send record (so offline holds, accept and decline apply). A trusted device receives it directly; others see it in `list_incoming` with `text_preview` and must accept. On the receiving side a text download goes into the messages, not to a file, and its transfer record has `message: true` (left out of `wait_incoming`). `wait_unread` returns all unread messages and marks them read, so each is handed to exactly one caller.
 
 ## Engine changes this crate relies on
 
 Made in `engine/native` for the agent; the desktop app keeps its old behavior through the default options.
 
-- `IdentityOptions { use_keychain, honor_env_secret, device_type, default_display_name }` with `load_or_create_identity_with` and `NodeService::start_with`.
+- `IdentityOptions { honor_env_secret, device_type, default_display_name }` with `load_or_create_identity_with` and `NodeService::start_with`.
 - `NodeService::set_authorized_peers`: authorized peers can pair by code or Nearby request without an open pairing host.
-- `NodeService::send_text_to_paired` and the `paired-text-received` event (`ControlMessage::Text`); the desktop app ignores the event.
 - The facade (`engine/src/lib.rs`) re-exports `default_display_name`.
 
 ## Tests

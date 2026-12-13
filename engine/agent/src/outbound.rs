@@ -22,8 +22,8 @@ use tokio::time::Instant;
 
 /// How often a waiting send checks `completed_peers()` and progress.
 const POLL: Duration = Duration::from_millis(500);
-/// After an `Expired` send, the device's next send waits this long so a late
-/// answer to the expired invite is dropped instead of taken as its answer.
+/// After an `Expired` or `Cancelled` send, the device's next send waits this
+/// long so a late answer to that invite is dropped instead of taken as its answer.
 const STALE_RESPONSE_GRACE: Duration = Duration::from_secs(5);
 /// While a send holds for an offline device, it also retries this often in
 /// case a presence update is missed.
@@ -596,15 +596,17 @@ impl AgentService {
                 }
             }
             if activity {
-                engaged = true;
-                deadline = Instant::now() + timeout;
-                if status != TransferStatus::Transferring {
+                // The answer expiry no longer applies once the receiver engages,
+                // even when trust already showed the send as transferring.
+                if !engaged || status != TransferStatus::Transferring {
                     status = TransferStatus::Transferring;
                     self.registry().update_live(&job.id, |r| {
                         r.status = TransferStatus::Transferring;
                         r.expires_at_ms = None;
                     });
                 }
+                engaged = true;
+                deadline = Instant::now() + timeout;
             }
         }
     }
@@ -646,8 +648,13 @@ async fn run_lane(
         if let Some(path) = staged {
             engine::text_item::remove_text_item(&path);
         }
-        if status == Some(TransferStatus::Expired) {
-            // No response channel is registered meanwhile, so answers are dropped.
+        // An expired or cancelled offer may still be answered by the receiver;
+        // the wire answer carries no invite id, so wait it out before the next
+        // send. No response channel is registered meanwhile, so answers are dropped.
+        if matches!(
+            status,
+            Some(TransferStatus::Expired | TransferStatus::Cancelled)
+        ) {
             tokio::select! {
                 biased;
                 _ = stop.wait_for(|s| *s) => return,

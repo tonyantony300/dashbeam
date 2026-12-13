@@ -37,6 +37,14 @@ impl Cancels {
         self.slots().insert(id.to_string(), Slot::Pending);
     }
 
+    /// Registers a transfer that is already running, in one step, so no
+    /// cancel can land between registering and starting it.
+    pub(crate) fn register_running(&self, id: &str) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        self.slots().insert(id.to_string(), Slot::Running(tx));
+        rx
+    }
+
     /// Pending → Running. `None` if it was cancelled before it started. The
     /// receiver fires (or errors, if the slot is dropped) on cancel only.
     pub(crate) fn start(&self, id: &str) -> Option<oneshot::Receiver<()>> {

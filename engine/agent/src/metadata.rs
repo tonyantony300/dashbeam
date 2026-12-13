@@ -26,6 +26,8 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
     let mut out = Vec::with_capacity(paths.len());
     let mut file_names = Vec::with_capacity(paths.len());
     let (mut file_count, mut total_size) = (0u64, 0u64);
+    // The importer shares each real path once, so count it once too.
+    let mut seen = std::collections::HashSet::new();
     for p in paths {
         let abs = std::path::absolute(cwd.join(p))
             .with_context(|| format!("resolve path {}", p.display()))?;
@@ -36,6 +38,9 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
             }
             Err(e) => return Err(e).with_context(|| format!("read {}", abs.display())),
         };
+        if !seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.clone())) {
+            continue;
+        }
         if meta.is_dir() {
             let (n, bytes) = walk(&abs)?;
             file_count += n;
@@ -76,7 +81,8 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
     })
 }
 
-/// `(regular files, bytes)` under `dir`. Symlinked dirs are not followed (no cycles).
+/// `(regular files, bytes)` under `dir`, by the importer's rules: symlinks
+/// inside the folder and partial-download stores are not shared, so not counted.
 fn walk(dir: &Path) -> Result<(u64, u64)> {
     let (mut count, mut bytes) = (0, 0);
     let mut stack = vec![dir.to_path_buf()];
@@ -85,15 +91,12 @@ fn walk(dir: &Path) -> Result<(u64, u64)> {
             let entry = entry.with_context(|| format!("read {}", d.display()))?;
             let ty = entry.file_type()?;
             if ty.is_dir() {
-                stack.push(entry.path());
-            } else if ty.is_file() || ty.is_symlink() {
-                match std::fs::metadata(entry.path()) {
-                    Ok(m) if m.is_file() => {
-                        count += 1;
-                        bytes += m.len();
-                    }
-                    _ => {}
+                if engine::partial_store_hash(&entry.path()).is_none() {
+                    stack.push(entry.path());
                 }
+            } else if ty.is_file() {
+                count += 1;
+                bytes += entry.metadata()?.len();
             }
         }
     }
@@ -156,6 +159,23 @@ mod tests {
         assert_eq!(p.metadata.file_name, "2 items");
         assert_eq!((p.metadata.item_count, p.metadata.size), (2, 22));
         assert!(p.metadata.thumbnail.is_none() && p.metadata.items.is_none());
+    }
+
+    /// Counts what the importer shares: each path once, no partial stores.
+    #[test]
+    fn counts_match_what_is_shared() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("docs");
+        let store = root.join(format!(".dashbeam-recv-{}", "a".repeat(64)));
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(root.join("a.txt"), b"12345").unwrap();
+        std::fs::write(store.join("blob"), [0u8; 100]).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("a.txt"), root.join("b.txt")).unwrap();
+
+        let p = prepare_paths(&[root.clone(), root.clone()], dir.path()).unwrap();
+        assert_eq!((p.file_count, p.total_size), (1, 5));
+        assert_eq!(p.file_names, vec!["docs".to_string()]);
     }
 
     #[cfg(unix)]

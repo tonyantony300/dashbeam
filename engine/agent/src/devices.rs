@@ -37,6 +37,25 @@ impl fmt::Display for ResolveError {
     }
 }
 
+impl ResolveError {
+    /// The same message for a list of nearby (unpaired) devices.
+    pub fn for_nearby(&self) -> String {
+        match self {
+            Self::NotFound { query } => format!("no nearby device matches \"{query}\""),
+            Self::Ambiguous { query, candidates } => {
+                let mut msg = format!(
+                    "\"{query}\" matches {} nearby devices; use an endpoint id:",
+                    candidates.len()
+                );
+                for (name, id) in candidates {
+                    msg.push_str(&format!("\n  {name} ({id})"));
+                }
+                msg
+            }
+        }
+    }
+}
+
 impl std::error::Error for ResolveError {}
 
 /// Exact endpoint id, then case-insensitive display name, then a unique

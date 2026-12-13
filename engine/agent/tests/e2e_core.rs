@@ -98,5 +98,7 @@ async fn agent_start_rejects_invalid_authorized_peer() {
         approver: Arc::new(DenyAll),
     })
     .await;
-    assert!(res.is_err());
+    let err = format!("{:#}", res.err().expect("startup must fail"));
+    assert!(err.contains("apply pairing.authorized"), "{err}");
+    assert!(err.contains("not-an-id"), "{err}");
 }

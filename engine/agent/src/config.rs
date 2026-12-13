@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -70,15 +70,37 @@ impl Default for AgentConfig {
     }
 }
 
+/// Longest accepted duration (30 days), so deadline arithmetic never overflows.
+pub const MAX_DURATION_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// Rejects a duration setting outside `min..=MAX_DURATION_SECS`.
+pub fn check_secs(field: &str, secs: u64, min: u64) -> Result<()> {
+    if secs < min || secs > MAX_DURATION_SECS {
+        bail!("{field} must be between {min} and {MAX_DURATION_SECS} seconds, got {secs}");
+    }
+    Ok(())
+}
+
 impl AgentConfig {
     /// Load `<data_dir>/config.toml`; a missing file yields defaults.
     pub fn load(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join("config.toml");
-        match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).with_context(|| format!("parse {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
-        }
+        let config: Self = match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s).with_context(|| format!("parse {}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+        };
+        config
+            .validate()
+            .with_context(|| format!("invalid {}", path.display()))?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        check_secs("invite_timeout_secs", self.invite_timeout_secs, 1)?;
+        check_secs("offline_hold_secs", self.offline_hold_secs, 0)?;
+        check_secs("ticket_ttl_secs", self.ticket_ttl_secs, 1)?;
+        Ok(())
     }
 
     /// A relative `receive_dir` is relative to the data dir, never the
@@ -105,6 +127,24 @@ mod tests {
         assert_eq!(c.discoverability, DiscoverabilitySetting::PairedOnly);
         assert_eq!(c.max_ticket_receive_bytes, None);
         assert_eq!(c.receive_dir(d.path()), d.path().join("received"));
+    }
+
+    #[test]
+    fn config_rejects_out_of_range_durations() {
+        let d = tempfile::tempdir().unwrap();
+        for bad in [
+            "invite_timeout_secs = 18446744073709551615",
+            "invite_timeout_secs = 0",
+            "offline_hold_secs = 9999999999",
+            "ticket_ttl_secs = 0",
+        ] {
+            std::fs::write(d.path().join("config.toml"), bad).unwrap();
+            let err = format!("{:#}", AgentConfig::load(d.path()).unwrap_err());
+            let field = bad.split(' ').next().unwrap();
+            assert!(err.contains(field), "{bad}: {err}");
+        }
+        std::fs::write(d.path().join("config.toml"), "offline_hold_secs = 0").unwrap();
+        assert_eq!(AgentConfig::load(d.path()).unwrap().offline_hold_secs, 0);
     }
 
     #[test]

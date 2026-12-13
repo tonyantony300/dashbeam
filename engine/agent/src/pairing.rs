@@ -36,49 +36,37 @@ impl AgentService {
             .collect()
     }
 
-    /// Records the currently paired ids as the baseline for `apply_authorized_trust`.
-    pub(crate) fn snapshot_paired(&self) {
-        let ids = self.paired_ids();
-        *self.paired_seen.lock().expect("paired seen lock") = ids;
-    }
-
-    /// Drops ids that are no longer paired so a later re-pair counts as new.
+    /// Drops ids that are no longer actively paired so a later re-pair counts as new.
     pub(crate) fn prune_paired_seen(&self) {
-        let now = self.paired_ids();
-        self.paired_seen
-            .lock()
-            .expect("paired seen lock")
-            .retain(|id| now.contains(id));
+        let mut seen = self.paired_seen.lock().expect("paired seen lock");
+        // Unreadable store: keep the baseline rather than forget a manual untrust.
+        if let Some(now) = active_paired_ids(&self.node()) {
+            seen.retain(|id| now.contains(id));
+        }
     }
 
-    fn paired_ids(&self) -> HashSet<String> {
-        self.list_devices()
-            .map(|ds| {
-                ds.into_iter()
-                    .map(|d| d.endpoint_id.to_lowercase())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Trusts peers that became paired since the last snapshot and have an
-    /// authorized `trust = true` entry. Earlier pairings are never re-trusted,
-    /// so a manual untrust sticks.
+    /// Trusts peers that became actively paired since the last pass and have
+    /// an authorized `trust = true` entry. Earlier pairings are never
+    /// re-trusted, so a manual untrust sticks. Holds the baseline lock across
+    /// the writes, which [`Self::trust`] also takes, so a manual decision is
+    /// never overwritten by a pass that started before it.
     pub(crate) fn apply_authorized_trust(&self) {
-        let new: Vec<String> = {
-            let mut seen = self.paired_seen.lock().expect("paired seen lock");
-            let now = self.paired_ids();
-            let new = now.difference(&seen).cloned().collect();
-            *seen = now;
-            new
+        let mut seen = self.paired_seen.lock().expect("paired seen lock");
+        let Some(now) = active_paired_ids(&self.node()) else {
+            tracing::warn!("could not read paired devices; authorized trust not applied");
+            return;
         };
+        let new: HashSet<String> = now.difference(&seen).cloned().collect();
+        *seen = now;
         for p in self.config().pairing.authorized.iter().filter(|p| p.trust) {
             let id = p.endpoint_id.to_lowercase();
             if !new.contains(&id) {
                 continue;
             }
             if let Err(e) = self.node().trust_paired(&id, true) {
-                tracing::warn!(peer = %id, error = %e, "apply authorized trust failed");
+                tracing::warn!(peer = %id, error = %e, "apply authorized trust failed; will retry");
+                // Not counted as seen, so the next pass tries again.
+                seen.remove(&id);
             }
         }
     }
@@ -102,6 +90,9 @@ impl AgentService {
 
     /// Opens the pairing host (optionally for `ttl_secs`) and returns the code.
     pub async fn host_pairing(&self, ttl_secs: Option<u64>) -> Result<String> {
+        if let Some(ttl) = ttl_secs {
+            crate::config::check_secs("ttl", ttl, 1)?;
+        }
         self.node().start_pairing_host(ttl_secs).await
     }
 
@@ -128,7 +119,7 @@ impl AgentService {
             ResolveError::NotFound { query } => {
                 anyhow!("no nearby device matches \"{query}\"")
             }
-            other => anyhow!(other.to_string().replace("paired", "nearby")),
+            other => anyhow!(other.for_nearby()),
         })?;
         let id = nearby[i].endpoint_id.clone();
         self.node().request_nearby_pair(&id).await
@@ -136,6 +127,8 @@ impl AgentService {
 
     pub fn trust(&self, query: &str, trusted: bool) -> Result<PairedDeviceInfo> {
         let d = self.resolve_paired(query)?;
+        // Serialized with `apply_authorized_trust`.
+        let _seen = self.paired_seen.lock().expect("paired seen lock");
         self.node().trust_paired(&d.endpoint_id, trusted)
     }
 
@@ -170,11 +163,29 @@ impl AgentService {
         Ok(resolve_device(&self.list_devices()?, query)?)
     }
 
+    /// Actively paired: a row kept after the other side unpaired doesn't count.
     fn is_paired(&self, endpoint_id: &str) -> bool {
         self.list_devices().is_ok_and(|ds| {
-            ds.iter()
-                .any(|d| d.endpoint_id.eq_ignore_ascii_case(endpoint_id))
+            ds.iter().any(|d| {
+                d.pairing_status.is_active() && d.endpoint_id.eq_ignore_ascii_case(endpoint_id)
+            })
         })
+    }
+}
+
+/// Lowercase ids of actively paired devices; `None` if the store can't be read.
+pub(crate) fn active_paired_ids(node: &engine::NodeService) -> Option<HashSet<String>> {
+    match node.list_paired() {
+        Ok(ds) => Some(
+            ds.into_iter()
+                .filter(|d| d.pairing_status.is_active())
+                .map(|d| d.endpoint_id.to_lowercase())
+                .collect(),
+        ),
+        Err(e) => {
+            tracing::warn!("could not read paired devices: {e:#}");
+            None
+        }
     }
 }
 

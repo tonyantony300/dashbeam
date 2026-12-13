@@ -42,7 +42,9 @@ impl AgentService {
         cwd: PathBuf,
         ttl_secs: Option<u64>,
     ) -> Result<TransferRecord> {
-        let ttl = Duration::from_secs(ttl_secs.unwrap_or(self.config().ticket_ttl_secs));
+        let ttl_secs = ttl_secs.unwrap_or(self.config().ticket_ttl_secs);
+        crate::config::check_secs("ttl", ttl_secs, 1)?;
+        let ttl = Duration::from_secs(ttl_secs);
         let prepared = tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd))
             .await
             .context("prepare paths")??;
@@ -69,6 +71,9 @@ impl AgentService {
             expires_at_ms: None,
             message: false,
         });
+        // Cancellable from the moment the record is visible; a cancel during
+        // setup is acted on once the share exists.
+        let mut cancel = self.cancels.register_running(&rec.id);
         let progress = Arc::new(SendProgress::new(self.registry().clone(), rec.id.clone()));
         let app: engine::AppHandle = Some(progress.clone());
         let share = match engine::start_share_items(
@@ -81,6 +86,7 @@ impl AgentService {
         {
             Ok(s) => s,
             Err(e) => {
+                self.cancels.finish(&rec.id);
                 let msg = format!("could not start the share: {e:#}");
                 self.registry().update(&rec.id, |r| {
                     r.status = TransferStatus::Failed;
@@ -89,12 +95,13 @@ impl AgentService {
                 bail!(msg);
             }
         };
-
-        self.cancels.register(&rec.id);
-        let cancel = self
-            .cancels
-            .start(&rec.id)
-            .expect("slot was just registered");
+        if cancel.try_recv().is_ok() {
+            crate::outbound::stop_share(share).await;
+            return self
+                .registry()
+                .update(&rec.id, |r| r.status = TransferStatus::Cancelled)
+                .context("record was just inserted");
+        }
         let expires = engine::unix_now_ms() + ttl.as_millis() as u64;
         let ticket = share.ticket.to_string();
         let live = self

@@ -77,6 +77,7 @@ pub fn agent_identity_options() -> IdentityOptions {
 
 impl AgentService {
     pub async fn start(opts: AgentOptions) -> Result<Arc<Self>> {
+        opts.config.validate()?;
         // The agent never uses IROH_SECRET; drop it so ephemeral share sessions
         // (which read it via protocol::get_or_create_secret) can't either.
         if std::env::var_os("IROH_SECRET").is_some() {
@@ -117,6 +118,13 @@ impl AgentService {
         .await
         .context("start agent node")?;
         let node = Arc::new(node);
+        // Existing pairings, taken before authorized joins are enabled and
+        // before any pairing event is handled: only later pairings get
+        // configured trust, so a manual untrust survives restarts.
+        let Some(paired_baseline) = crate::pairing::active_paired_ids(&node) else {
+            let _ = node.shutdown().await;
+            bail!("could not read paired devices");
+        };
 
         if let Err(e) = apply_config(&node, &opts.config).await {
             let _ = node.shutdown().await;
@@ -147,7 +155,7 @@ impl AgentService {
             event_loop: Mutex::new(None),
             auto_worker: Mutex::new(None),
             pairing_tasks: Mutex::new(Vec::new()),
-            paired_seen: Mutex::new(Default::default()),
+            paired_seen: Mutex::new(paired_baseline),
             shut_down: AtomicBool::new(false),
         });
         let handle = tokio::spawn(run_event_loop(Arc::downgrade(&svc), events_rx, stop_rx));
@@ -159,7 +167,6 @@ impl AgentService {
         ));
         *svc.auto_worker.lock().expect("auto worker lock") = Some(worker);
 
-        svc.snapshot_paired();
         *svc.pairing_tasks.lock().expect("pairing tasks lock") = svc.spawn_authorized_pairing();
 
         let me = svc.identity();

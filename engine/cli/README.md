@@ -70,7 +70,7 @@ dashbeam cancel <transfer_id>
 
 A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 
-Received files go to `<receive_dir>/<sender name>/`, never overwrite existing files, and are never opened or executed.
+Files from a paired device go to `<receive_dir>/<sender name>/` (the name made filesystem-safe), and ticket downloads to `<receive_dir>/tickets/<transfer id>/`. Received files never overwrite existing ones and are never opened or executed.
 
 ## Messages
 

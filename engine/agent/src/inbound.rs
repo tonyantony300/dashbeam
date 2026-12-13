@@ -196,14 +196,18 @@ impl AgentService {
         let deadline = Instant::now() + timeout;
         let mut rx = self.registry().subscribe();
         loop {
+            // Both reads stop at one seq, so the cursor never passes an item
+            // that changed between them; it is reported on the next call.
+            let bound = *rx.borrow_and_update();
             let (transfers, _) = self
                 .registry()
                 .wait_inbound_completed(after_seq, Duration::ZERO)
                 .await;
+            let transfers: Vec<_> = transfers.into_iter().filter(|r| r.seq <= bound).collect();
             let pending: Vec<_> = self
                 .list_incoming()
                 .into_iter()
-                .filter(|i| i.seq > after_seq)
+                .filter(|i| i.seq > after_seq && i.seq <= bound)
                 .collect();
             if !transfers.is_empty() || !pending.is_empty() {
                 let next_seq = transfers
@@ -270,6 +274,10 @@ impl AgentService {
                 );
             }
             let entry = &mut q[0];
+            // Past its deadline the driver declines it; a late answer must not win.
+            if Instant::now() >= entry.deadline {
+                bail!("invite {invite_id} has expired");
+            }
             let answer = make(entry.nearby)?;
             let tx = entry
                 .answer_tx
