@@ -46,7 +46,7 @@ const versions = {
 	})(),
 	'engine/Cargo.lock (dashbeam-cli)': (() => {
 		const lock = fs.readFileSync(engineLockPath, 'utf8')
-		const match = lock.match(/name = "dashbeam-cli"\nversion = "([\d.]+)"/)
+		const match = lock.match(/name = "dashbeam-cli"\r?\nversion = "([\d.]+)"/)
 		return match ? match[1] : null
 	})(),
 	'README.md badge': (() => {

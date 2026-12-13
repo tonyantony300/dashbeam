@@ -663,7 +663,7 @@ jobs:
           for f in "${files[@]}"; do
             NAME=$(basename "$f")
             echo "Uploading $NAME"
-            ASSET_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+            ASSET_ID=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
               --jq ".[] | select(.name == \"${NAME}\") | .id // empty")
             if [ -n "$ASSET_ID" ]; then
               gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" >/dev/null

@@ -63,11 +63,13 @@ cliCargoToml = cliCargoToml.replace(
 fs.writeFileSync(cliCargoTomlPath, cliCargoToml)
 
 // Keep the lockfile entry in step, so `--locked` builds accept the bump.
+const cliLockEntry = /(name = "dashbeam-cli"\r?\nversion = ")[^"]+(")/
 let engineLock = fs.readFileSync(engineLockPath, 'utf8')
-engineLock = engineLock.replace(
-	/(name = "dashbeam-cli"\nversion = ")[^"]+(")/,
-	`$1${version}$2`
-)
+if (!cliLockEntry.test(engineLock)) {
+	console.error('engine/Cargo.lock has no dashbeam-cli entry')
+	process.exit(1)
+}
+engineLock = engineLock.replace(cliLockEntry, `$1${version}$2`)
 fs.writeFileSync(engineLockPath, engineLock)
 
 // Root README plus the translations in docs/readme/.
