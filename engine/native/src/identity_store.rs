@@ -86,11 +86,32 @@ fn write_identity_file(path: &Path, secret: &SecretKey) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("key.tmp");
-    std::fs::write(&tmp, secret.to_bytes()).with_context(|| format!("write {}", tmp.display()))?;
+    write_private(&tmp, &secret.to_bytes()).with_context(|| format!("write {}", tmp.display()))?;
     restrict_permissions(&tmp)?;
     std::fs::rename(&tmp, path).with_context(|| format!("rename {}", path.display()))?;
     restrict_permissions(path)?;
     Ok(())
+}
+
+/// Creates the file owner-only before any key bytes land in it, whatever the
+/// umask or the parent directory's mode.
+#[cfg(unix)]
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::remove_file(path);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    std::fs::write(path, bytes)
 }
 
 #[cfg(unix)]

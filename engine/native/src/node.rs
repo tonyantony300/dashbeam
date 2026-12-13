@@ -220,8 +220,9 @@ impl ControlProtocol {
         mut first: Option<ControlMessage>,
     ) -> anyhow::Result<()> {
         let remote = conn.remote_id();
-        // An authorized join must not close a host the user opened.
-        let via_authorized = first.is_some();
+        // An authorized join must not close a host the user opened, whether it
+        // was routed here or arrived while that host was open.
+        let via_authorized = first.is_some() || self.is_authorized(&remote).await;
 
         let our_info = ControlMessage::PairingInfo {
             endpoint_id: self.ctx.identity.endpoint_id(),
@@ -263,7 +264,9 @@ impl ControlProtocol {
 
                         continue;
                     };
-                    if !verify_challenge(&peer_id, &keying, &signature) {
+                    // The identity saved must be the one on this connection,
+                    // which is the one the allowlist will admit.
+                    if peer_id != remote || !verify_challenge(&peer_id, &keying, &signature) {
 
                         continue;
                     }
