@@ -880,14 +880,10 @@ export function useSender(): UseSenderReturn {
 			})
 			return false
 		}
-		if (pairedInviteStatus[endpointId] === 'sending') return false
-		const anotherInviteInFlight = Object.entries(pairedInviteStatus).some(
-			([id, status]) =>
-				id !== endpointId && (status === 'sending' || status === 'sent')
-		)
-		if (anotherInviteInFlight || pairedInviteStatus[endpointId] === 'sent') {
-			return false
-		}
+		// Only this device's own invite blocks it: one share can go to several
+		// devices (Send to 2 devices, Also send to …).
+		const ownStatus = pairedInviteStatus[endpointId]
+		if (ownStatus === 'sending' || ownStatus === 'sent') return false
 
 		const device =
 			pairedDevices.find((d) => d.endpoint_id === endpointId) ?? null
@@ -951,14 +947,10 @@ export function useSender(): UseSenderReturn {
 			})
 			return false
 		}
-		if (pairedInviteStatus[endpointId] === 'sending') return false
-		const anotherInviteInFlight = Object.entries(pairedInviteStatus).some(
-			([id, status]) =>
-				id !== endpointId && (status === 'sending' || status === 'sent')
-		)
-		if (anotherInviteInFlight || pairedInviteStatus[endpointId] === 'sent') {
-			return false
-		}
+		// Only this device's own invite blocks it: one share can go to several
+		// devices (Send to 2 devices, Also send to …).
+		const ownStatus = pairedInviteStatus[endpointId]
+		if (ownStatus === 'sending' || ownStatus === 'sent') return false
 
 		const nearbyDevices = useNearbyStore.getState().devices
 		const nearby = nearbyDevices.find((d) => d.endpointId === endpointId)

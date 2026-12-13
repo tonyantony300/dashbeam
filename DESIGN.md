@@ -133,10 +133,11 @@ Each canvas component maps to one React component. The exact CSS lives in
 
 | Component | Code | Spec |
 |---|---|---|
-| **Button** | `components/ui/button.tsx` | 36px, radius sm, 14/500, padding 0 14, gap 8. Tones: primary (foreground fill, primary-foreground text, hover opacity .88), secondary (surface fill, foreground), ghost (transparent, foreground-secondary, hover surface), danger (danger-soft fill, danger text). Size sm: 30px, 13px text, radius xs. Icon slot 16px. One primary per view. The send button label is always just "Send". |
+| **Button** | `components/ui/button.tsx` | 36px, radius sm, 14/500, padding 0 14, gap 8. Tones: primary (foreground fill, primary-foreground text, hover opacity .88), secondary (surface fill, foreground), ghost (transparent, foreground-secondary, hover surface), danger (danger-soft fill, danger text). Size sm: 30px, 13px text, radius xs. Icon slot 16px. One primary per view. The Send button names its target ("Send to Pixel 8", "Send to 2 devices"). |
 | **IconButton** | `components/ds/icon-button.tsx` | 32px square, radius sm. Ghost (foreground-tertiary, hover surface + foreground) for row actions; secondary (surface) for toolbars. |
 | **SplitButton** | `components/ds/split-button.tsx` | Foreground primary joined to a caret that opens a small menu (each option: label + one-line desc). Mobile Receive only: Accept + [Accept once, Trust & accept]. |
 | **Badge** | `components/ds/badge.tsx` | 22px pill, 12/500 tabular, padding 0 8, gap 5. Tones neutral (surface / foreground-secondary), success, info, warning, danger (soft fill + strong text). Optional leading 6px dot or 12px icon. In-progress badges lead with a spinner, done badges with `CircleCheckFill`, Failed with `CircleExclamationFill`. |
+| **Checkbox** | `components/ds/checkbox.tsx` (`CheckMark`) | 20px square, radius 6, line-strong border on raised; on = foreground fill with a primary-foreground `Check`. Sits in a ListRow trail; the row carries `role="checkbox"`. |
 | **Tile** | `components/ds/tile.tsx` | 36px (lg 48px) square, radius md (lg 14), surface fill, foreground icon 18px. Status tone tints fill + icon. Optional presence dot 10px bottom-right with a 2px ground ring: online = presence, offline = line-strong. |
 | **FileType** | `components/reui/file-type.tsx` | reUI File Type look: 28×34 page with folded corner, extension on a foreground tag. No per-type colours. Folders use Tile + `Folder`. |
 | **ListRow** | `components/ds/list-row.tsx` | The one row pattern. min-height 56, padding 8 12, gap 12, radius md. Lead (Tile / FileType) · title (label) over desc (desc, truncates) · optional `below` (Progress, 6px top) · trailing (badge, actions). `trail="status"` reserves 88px so badges line up. States: selected (surface fill, title 600, lead tile turns raised), dim (lead + text at 50%, offline). Hover = surface. |
@@ -168,7 +169,7 @@ pieces in `components/ds/`.
 
 | Width | Shell |
 |---|---|
-| ≥ 1024px | **Rail** (60px) + page. Send and Receive: main column + 320px side panel (sidebar fill, left border, padding 24 20). Settings: Rail + SectionNav (240px) + content. |
+| ≥ 1024px | **Rail** (60px) + page. Send: main column + 320px Devices column on ground. Receive: main column + 320px side panel (sidebar fill, left border, padding 24 20). Settings: Rail + SectionNav (240px) + content. |
 | 640–1023px | Rail + page. Side panels move under the main column as cards; Settings keeps SectionNav. |
 | < 640px | No rail. **TabBar** pinned to the bottom. One column, padding 16, title row 36px. Settings becomes a list (SectionNav as a page), each section opens as its own screen with a back button. |
 
@@ -179,30 +180,40 @@ are built in the same change.
 
 Frame ids are on https://doop.design/c/Y7rvzKe9dC (open a frame with `?frame=<id>`).
 
-### Send (option C, "live transfers")
+### Send (approved 2026-12-11: "PR 377 + C")
 
-Frames: `_03X5XHLS1` ready, `qpbL7rhP2c` empty, `VoyYRSeiQI` dark, `0S4L8l5kXM` two devices,
-`ofA8srGGP0` transfers grouping, `Br9vmUuxx4` failed cases, `uqHhI5FJh_` / `4aB1QM0MR3` send text.
-Mobile: `Q1vJ3-L79o` ready, `egNI7lHA7h` empty, `9hBL682tHL` transfers, `BwtYw3oMEk` failed.
-(A newer link-first proposal is on row y −900: `Zop4E54x02`, `FcF2hLQjgU`, `s6ZcnWgo8u`, `luvA2oD_qp`.)
+Frame: `-W1NrdF_Ac` (ready_for_dev, Desktop page y −3000). Related: `SJGXLKlqPQ` sending to 2,
+`KqD9Hnwftn` done with 1 failed. Mobile: `rxD3i7JMNI` ready, `GQSyoocUA9` long device list (their
+grouped device lists are superseded by the single "Devices" list below). The older Send C,
+link-first and PR 377 frames are on the "Archive · Send" page. The app shell stays the Rail
+(Jaden, 2026-12-13), not the wide sidebar the frame shows.
 
-- Main column (padding 24 32, gap 28): title "Send" + info Badge with spinner ("1 sending").
+- Title row 72px: "Send" + success Badge with `BroadcastSignal` ("1 link live") while a link is
+  up, info Badge with spinner ("1 sending") while devices are being sent to.
+- Main column + 320px Devices column, gap 32, on ground (no panel fill or border).
 - **Add tray**: dashed 1.5px line-strong border, radius lg, `ArrowUpFromSquare` + "Drop here, or add"
-  on the left; secondary sm buttons Files / Folder / Text on the right. Hover darkens the dash.
-  Mobile: the three buttons fill the tray equally.
-- **To send card** (radius xl, raised, line border, padding 12 16 16): heading "To send" + ghost
-  "Clear"; wrapping StagedChips; footer above a divider: stats caption "3 items · 36 MB" on the
-  left, primary **Send** on the right. Never "Send to X" text. Mobile adds a "SEND TO" overline and
-  a TargetChip row inside the card.
-- **Transfers** (SectionHeader "Transfers · Today" + ghost "All history"): ListRows with FileType
-  lead, `trail="status"`. Sending = info badge with spinner + Progress below + stop IconButton.
-  Sent / Delivered = success badge + more menu. Failed = danger badge, reason in the desc, retry
-  IconButton. One row per send action, titled "first item + N more"; 2+ devices = parent row with
-  "1 of 2 sent" and a RecipientRow per device.
-- **Send to panel** (320px): heading, device ListRows (selected = surface + check, offline = dim,
-  desc "Online", "Busy · receiving", "Nearby · not paired", "Offline"), ghost "Pair a device".
-  Bottom card: Tile `QrCode` + "Share link" / "For anyone, no pairing" + secondary full-width
-  "Create ticket" with `Link` icon.
+  on the left; secondary sm Files / Folder / Text on the right. Mobile: the three buttons fill it.
+- **Items card** (radius xl, raised, line border): header "10 items" (label 600) + size caption +
+  ghost "Clear"; then ListRows (FileType lead, size desc, ghost `Xmark` remove) that scroll in
+  place at 270px with a bottom fade (`scroll-fade`). Folders: "Folder · size"; text:
+  "Message · N characters", click to edit.
+- **Transfers**: SectionHeader "Transfers · N today" + ghost "All history". The list scrolls in
+  place on desktop. One row per send, "first item + N more". 2+ devices = parent row (info Tile
+  `ArrowUpRight`, "To 2 devices · 4 items · 1.6 GB", info badge "0 of 2 sent", stop) with an
+  indented RecipientRow per device (Asking…, Waiting for accept, Receiving, Sent, Declined,
+  Not reachable). Sent = success badge; failed = danger badge.
+- **Devices column**: search Input + secondary 40px `Plus` icon button (tooltip "Pair a device").
+  "Devices N" + "Recently used ⌄" sort menu (Recently used / Name). One list, no groups: rows say
+  "Online · last sent 15:02" / "never sent" / "Nearby · not paired"; offline rows stay in place,
+  dimmed. Each row has a Checkbox (20px, foreground fill when on); ticked rows stay in place.
+  Pinned at the bottom: primary full-width "Send to X" / "Send to N devices" (plain "Send",
+  disabled, when nothing is ticked; "Also send to X" while a share is live), then secondary
+  full-width "Send with a link or QR" (`Link`).
+- Mobile: one column: tray, items card, Devices (search when more than 6), ListRows "Pair a
+  device" and "Send with a link or QR" with a chevron, Transfers; the Send button sits pinned
+  above the TabBar.
+- Engine limits: one share at a time. Several devices = invites to one share in broadcast mode,
+  stopped once every device finished or dropped out. Offline devices can't be ticked yet.
 
 ### Receive (option A, "inbox feed")
 
