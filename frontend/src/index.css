@@ -1376,6 +1376,7 @@ textarea {
 }
 .ds-settings [data-slot="switch"][data-checked] {
 	background: var(--ds-success);
+}
 
 /* A list that scrolls in place, fading out at the bottom edge (Send lists). */
 @utility scroll-fade {
