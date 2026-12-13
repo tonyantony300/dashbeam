@@ -359,7 +359,7 @@ async fn show_provide_progress_with_logging(
     mut recv: mpsc::Receiver<iroh_blobs::provider::events::ProviderMessage>,
     app_handle: AppHandle,
     total_collection_size: u64,
-    completed_requests: Arc<AtomicUsize>,
+    delivered_peers: Arc<AtomicUsize>,
 ) -> anyhow::Result<()> {
     use n0_future::FuturesUnordered;
     use std::sync::atomic::Ordering;
@@ -367,6 +367,9 @@ async fn show_provide_progress_with_logging(
     use tokio::sync::Mutex;
 
     let mut tasks = FuturesUnordered::new();
+    // Finished requests, aborted ones included: drives the session's own
+    // completed/failed events. `delivered_peers` counts full payloads only.
+    let completed_requests = Arc::new(AtomicUsize::new(0));
 
     let session: Arc<Mutex<SessionProgress>> =
         Arc::new(Mutex::new(SessionProgress::new(total_collection_size)));
@@ -419,6 +422,7 @@ async fn show_provide_progress_with_logging(
                         let session_task = session.clone();
                         let active_requests_task = active_requests.clone();
                         let completed_requests_task = completed_requests.clone();
+                        let delivered_peers_task = delivered_peers.clone();
                         let has_emitted_started_task = has_emitted_started.clone();
                         let has_emitted_completed_task = has_emitted_completed.clone();
                         let last_request_time_task = last_request_time.clone();
@@ -512,6 +516,7 @@ async fn show_provide_progress_with_logging(
                                                 continue;
                                             }
 
+                                            delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                             let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                             let active = active_requests_task.load(Ordering::SeqCst);
 
@@ -570,6 +575,9 @@ async fn show_provide_progress_with_logging(
                                                     bytes_sent,
                                                     total_collection_size_task,
                                                 );
+                                                if credited {
+                                                    delivered_peers_task.fetch_add(1, Ordering::SeqCst);
+                                                }
                                                 session.ledger.retire(key, credited);
                                                 session.ledger.active_requests()
                                             };
@@ -609,6 +617,7 @@ async fn show_provide_progress_with_logging(
                                     return;
                                 }
 
+                                delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                 let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                 let active = active_requests_task.load(Ordering::SeqCst);
 
