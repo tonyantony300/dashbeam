@@ -40,9 +40,21 @@ pub struct FakeRelay {
     pub url: String,
     events: Arc<Mutex<Vec<StoredEvent>>>,
     frames: Arc<Mutex<Vec<Value>>>,
+    /// Client connections currently accepted, so a test can tell a cancelled
+    /// lookup from one that is merely slow.
+    live: Arc<std::sync::atomic::AtomicUsize>,
     #[allow(dead_code)]
     behaviour: Behaviour,
     _handle: tokio::task::JoinHandle<()>,
+}
+
+/// Marks a client connection live until `serve` returns, on every path.
+struct LiveGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl FakeRelay {
@@ -57,18 +69,24 @@ impl FakeRelay {
         let url = format!("ws://{addr}");
         let events: Arc<Mutex<Vec<StoredEvent>>> = Default::default();
         let frames: Arc<Mutex<Vec<Value>>> = Default::default();
+        let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let events_for_task = events.clone();
         let frames_for_task = frames.clone();
+        let live_for_task = live.clone();
         let handle = tokio::spawn(async move {
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
                 };
+                // Counted per accepted socket, decremented by `serve` on the
+                // way out: a client that drops its side must show up here.
+                live_for_task.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 tokio::spawn(serve(
                     socket,
                     behaviour,
                     events_for_task.clone(),
                     frames_for_task.clone(),
+                    live_for_task.clone(),
                 ));
             }
         });
@@ -76,6 +94,7 @@ impl FakeRelay {
             url,
             events,
             frames,
+            live,
             behaviour,
             _handle: handle,
         }
@@ -89,6 +108,23 @@ impl FakeRelay {
     /// Every frame the client sent, parsed as JSON.
     pub fn frames(&self) -> Vec<Value> {
         self.frames.lock().unwrap().clone()
+    }
+
+    /// Connections the client has open right now.
+    pub fn live_connections(&self) -> usize {
+        self.live.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Waits until the client has no open connection, or `timeout` passes.
+    pub async fn wait_for_no_connections(&self, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while tokio::time::Instant::now() < deadline {
+            if self.live_connections() == 0 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.live_connections() == 0
     }
 
     /// Waits until at least `n` events have been accepted.
@@ -136,7 +172,11 @@ async fn serve(
     behaviour: Behaviour,
     events: Arc<Mutex<Vec<StoredEvent>>>,
     frames: Arc<Mutex<Vec<Value>>>,
+    live: Arc<std::sync::atomic::AtomicUsize>,
 ) {
+    // Held for the whole task, including the handshake: a socket that never
+    // completes it still counts as open.
+    let _live = LiveGuard(live);
     let Ok((_request, mut ws)) = ServerBuilder::new().accept(socket).await else {
         return;
     };

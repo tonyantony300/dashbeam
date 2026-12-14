@@ -425,8 +425,10 @@ async fn rejecting_relay_does_not_break_publish_or_resolve() {
     assert!(resolve_first(&reader, secret.public()).await.is_some());
 }
 
+/// Dropping the stream must close the relay connection it opened, not leave a
+/// worker on a silent relay holding its socket until its own timeout.
 #[tokio::test]
-async fn dropping_the_stream_stops_the_lookup() {
+async fn dropping_the_stream_closes_the_relay_connection() {
     let relay = FakeRelay::spawn_with(Behaviour {
         silent: true,
         ..Default::default()
@@ -434,12 +436,29 @@ async fn dropping_the_stream_stops_the_lookup() {
     .await;
     let reader = lookup_for(&SecretKey::from([39u8; 32]), &[&relay.url], false);
     let id = SecretKey::from([40u8; 32]).public();
-    {
-        let stream = reader.resolve(id).expect("stream");
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        drop(stream);
+    let stream = reader.resolve(id).expect("stream");
+
+    // Prove the worker really reached the relay before the drop: a `REQ` frame
+    // is the relay's acknowledgement that a connection was live.
+    let deadline = time::Instant::now() + WAIT;
+    while !relay.frames().iter().any(|frame| frame[0] == "REQ") {
+        assert!(
+            time::Instant::now() < deadline,
+            "the lookup never sent a REQ"
+        );
+        time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(relay.frames().iter().any(|f| f[0] == "REQ"));
+    assert_eq!(relay.live_connections(), 1);
+
+    drop(stream);
+    // The ordinary query timeout is 6 s; a cancelled worker must beat it by a
+    // wide margin.
+    assert!(
+        relay.wait_for_no_connections(Duration::from_secs(2)).await,
+        "dropping the stream must close the relay connection"
+    );
+
+    // And the lookup still works afterwards: a miss is not cached.
     assert!(resolve_first(&reader, id).await.is_none());
 }
 
@@ -467,7 +486,10 @@ async fn empty_endpoint_data_is_never_published() {
     assert!(relay.frames().is_empty(), "{:?}", relay.frames());
 }
 
-#[tokio::test]
+/// A burst must reach the relays as exactly one `EVENT`, including a change
+/// that lands after the debounce timer has started. Counts frames rather than
+/// stored events, which a republish replaces in place.
+#[tokio::test(start_paused = true)]
 async fn burst_of_address_changes_publishes_once() {
     let relay = FakeRelay::spawn().await;
     let secret = SecretKey::from([43u8; 32]);
@@ -475,10 +497,25 @@ async fn burst_of_address_changes_publishes_once() {
     for ip in ["192.0.2.1:1", "192.0.2.2:2", "192.0.2.3:3"] {
         lookup.publish(&data_with(Some("https://relay.example.com"), Some(ip)));
     }
-    assert!(relay.wait_for_events(1, WAIT).await);
-    // Debounce window is 2s; the burst must collapse into a single event.
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(relay.stored().len(), 1, "{:?}", relay.stored());
+    assert!(
+        wait_for_event_frames(&relay, 1, WAIT).await,
+        "first publish"
+    );
+
+    // A late change inside the debounce window: it must join the same publish.
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.4:4"),
+    ));
+    // Twice the debounce, so any second publish it could have scheduled has
+    // had its turn.
+    time::sleep(PUBLISH_DEBOUNCE * 2).await;
+    assert_eq!(
+        event_frames(&relay),
+        1,
+        "the burst must collapse into one publish: {:?}",
+        relay.frames()
+    );
 }
 
 #[tokio::test]

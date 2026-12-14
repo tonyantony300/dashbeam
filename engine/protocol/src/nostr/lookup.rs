@@ -300,8 +300,10 @@ impl NostrLookup {
                 // Wake on the next address change, the next republish, or the
                 // lookup being dropped.
                 let until_republish = republish_at.saturating_duration_since(time::Instant::now());
-                let triggered = time::timeout(until_republish, dirty.notified()).await;
-                if triggered.is_ok() {
+                if time::timeout(until_republish, dirty.notified())
+                    .await
+                    .is_ok()
+                {
                     // Address changed: coalesce the burst before publishing.
                     // A drop notification wakes us too, so leave now rather
                     // than sleeping the debounce out after a reconfigure. Only
@@ -374,20 +376,30 @@ impl NostrLookup {
         if self.inner.relays.is_empty() {
             return None;
         }
+        let relays = self.inner.relays.clone();
 
-        let (tx, mut rx) = mpsc::channel::<Option<EndpointRecord>>(MAX_RELAYS);
-        for url in self.inner.relays.iter() {
-            let url = url.clone();
-            let tag = tag.clone();
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let best = query_one_relay(url.as_str(), &endpoint_id, &tag).await;
-                let _ = tx.send(best).await;
-            });
-        }
-        drop(tx);
-
+        // One deadline for the parent and every worker. A worker must not hold
+        // its socket for a fresh RELAY_TIMEOUT after the parent has stopped
+        // listening; each step gets whatever budget is left.
         let deadline = time::Instant::now() + RELAY_TIMEOUT + GRACE;
+        let (tx, mut rx) = mpsc::channel::<Option<EndpointRecord>>(MAX_RELAYS);
+        // All workers stop when this function returns, however it returns:
+        // dropping a stream used to leave a silent relay's socket open until
+        // its own timeout ran out.
+        let _workers = AbortOnDropHandle::new(tokio::spawn(async move {
+            let mut workers = tokio::task::JoinSet::new();
+            for url in relays {
+                let tag = tag.clone();
+                let tx = tx.clone();
+                workers.spawn(async move {
+                    let best = query_one_relay(url.as_str(), &endpoint_id, &tag, deadline).await;
+                    let _ = tx.send(best).await;
+                });
+            }
+            drop(tx);
+            while workers.join_next().await.is_some() {}
+        }));
+
         let mut best: Option<EndpointRecord> = None;
         let mut grace_deadline: Option<time::Instant> = None;
         loop {
@@ -462,8 +474,21 @@ struct CachedItem {
 }
 
 /// Queries one relay and returns its newest accepted record for `endpoint_id`.
-async fn query_one_relay(url: &str, endpoint_id: &EndpointId, tag: &str) -> Option<EndpointRecord> {
-    let mut client = match RelayClient::connect(url, RELAY_TIMEOUT).await {
+///
+/// Connect and query share the caller's `deadline`, so a relay that connects
+/// quickly and then goes silent cannot outlive the window the parent listens
+/// for, and one that connects slowly is not then given a second full budget.
+async fn query_one_relay(
+    url: &str,
+    endpoint_id: &EndpointId,
+    tag: &str,
+    deadline: time::Instant,
+) -> Option<EndpointRecord> {
+    let budget = deadline.saturating_duration_since(time::Instant::now());
+    if budget.is_zero() {
+        return None;
+    }
+    let mut client = match RelayClient::connect(url, budget).await {
         Ok(client) => client,
         Err(err) => {
             debug!("nostr resolve: could not reach {url}: {err:#}");
@@ -471,7 +496,8 @@ async fn query_one_relay(url: &str, endpoint_id: &EndpointId, tag: &str) -> Opti
         }
     };
     let filter = Filter::for_tag(KIND_ENDPOINT_RECORD, tag);
-    let events = match client.query(&filter, RELAY_TIMEOUT).await {
+    let budget = deadline.saturating_duration_since(time::Instant::now());
+    let events = match client.query(&filter, budget).await {
         Ok(events) => events,
         Err(err) => {
             debug!("nostr resolve on {url} failed: {err:#}");
