@@ -176,6 +176,8 @@ pub async fn run_share_session<S>(
     blobs: BlobsProtocol,
     temp_tag: TempTag,
     size: u64,
+    // What a full download sends: `size` with repeated content counted once.
+    payload_size: u64,
     metadata: Option<FileMetadata>,
     ticket_type: AddrInfoOptions,
     app_handle: &AppHandle,
@@ -191,7 +193,7 @@ where
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
-        size,
+        payload_size,
         completed_peers.clone(),
     ));
 
@@ -234,6 +236,7 @@ pub async fn run_share_on_endpoint(
     endpoint: &Endpoint,
     temp_tag: TempTag,
     size: u64,
+    payload_size: u64,
     ticket_type: AddrInfoOptions,
     app_handle: &AppHandle,
     entry_type: String,
@@ -245,7 +248,7 @@ pub async fn run_share_on_endpoint(
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
-        size,
+        payload_size,
         completed_peers.clone(),
     ));
 
@@ -282,6 +285,13 @@ fn is_sizes_probe_request(ranges: &iroh_blobs::protocol::ChunkRangesSeq) -> bool
     ranges == &ChunkRangesSeq::verified_child_sizes()
         || ranges
             == &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk()])
+}
+
+/// Bytes a full download moves: each distinct content once. Identical files
+/// share one blob, so this is less than their total size when some repeat.
+pub fn unique_payload_size(blobs: impl IntoIterator<Item = (iroh_blobs::Hash, u64)>) -> u64 {
+    let distinct: std::collections::HashMap<_, _> = blobs.into_iter().collect();
+    distinct.values().sum()
 }
 
 /// Only treat a request as the final payload transfer once nearly all bytes were sent.
@@ -691,8 +701,15 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, transfer_payload_complete};
+    use super::{is_sizes_probe_request, transfer_payload_complete, unique_payload_size};
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
+
+    #[test]
+    fn unique_payload_counts_repeated_content_once() {
+        let (a, b) = (iroh_blobs::Hash::new(b"a"), iroh_blobs::Hash::new(b"b"));
+        assert_eq!(unique_payload_size([(a, 100), (a, 100), (b, 30)]), 130);
+        assert_eq!(unique_payload_size([]), 0);
+    }
 
     #[test]
     fn sizes_probe_detection() {
