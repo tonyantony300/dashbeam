@@ -700,6 +700,48 @@ async fn paired_only_requester_receives_the_accept() {
     .await;
 }
 
+/// Forget drops an outstanding pair request, so an answer that arrives after
+/// it can't pair the devices (or get past `PairedOnly`) again.
+#[tokio::test]
+async fn forget_cancels_an_outstanding_pair_request() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    alice.set_discoverability(Discoverability::PairedOnly).await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+    assert!(
+        alice
+            .request_nearby_pair(&bob.endpoint_id())
+            .await
+            .expect("pair request should be delivered"),
+        "pair request must report delivered"
+    );
+    common::wait_until(
+        "bob to observe alice's pair request",
+        Duration::from_secs(15),
+        || bob.events.has_event("nearby-pair-request-received"),
+    )
+    .await;
+
+    alice
+        .forget_paired(&bob.endpoint_id())
+        .await
+        .expect("forget should succeed");
+    bob.accept_nearby_invite(&alice.endpoint_id())
+        .await
+        .expect("accept should succeed");
+
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(
+        paired_status(&alice, &bob.endpoint_id()).is_none(),
+        "a pair request answered after Forget must not pair"
+    );
+    assert!(!alice.events.has_event("paired-invite-response"));
+}
+
 /// Accepting a nearby pair request must leave a durable pairing on BOTH sides.
 ///
 /// Regression: refreshing `paired_connections` before delivering the accept

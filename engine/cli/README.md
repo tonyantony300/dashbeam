@@ -92,6 +92,7 @@ Limits:
 - `dashbeam receive` and `receive_ticket` return as soon as the download starts. Use `--wait` or `wait_for_transfer` for the outcome.
 - After a send to a device ends `expired`, a late answer to that invite may be attributed to the next send to the same device. The node waits 5 s before starting that next send to make this unlikely.
 - Paths are resolved when a send is queued: a symlink sends the file it pointed to then, even if it is retargeted while the send waits.
+- A nearby pair request (`dashbeam pair <device>`) stays open for 10 minutes; accepting it later, or after `dashbeam forget`, does not pair.
 - `max_ticket_receive_bytes` checks the size the sender's metadata reports, before downloading. That size is not verified, and a plain `sendme` ticket carries no metadata, so with the limit set such tickets are rejected.
 
 ## MCP for AI agents

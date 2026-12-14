@@ -3,7 +3,7 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iroh::endpoint::{
@@ -48,6 +48,10 @@ pub(crate) struct AccessState {
 /// Grace period for an unpaired peer's direct path to appear — the handshake
 /// can complete over the relay before hole punching validates a direct path.
 const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
+
+/// How long an unanswered nearby invite or pair request is honoured: the
+/// peer may connect and its answer can pair us until then.
+const NEARBY_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 
 /// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
 const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);
@@ -113,7 +117,8 @@ impl EndpointHooks for PairedOnlyHook {
             .pending_nearby_invites
             .read()
             .await
-            .contains_key(&remote.to_string())
+            .get(&remote.to_string())
+            .is_some_and(PendingNearbyInvite::is_fresh)
         {
             return AfterHandshakeOutcome::accept();
         }
@@ -162,6 +167,44 @@ struct PendingNearbyInvite {
     display_name: String,
     device_type: String,
     os: String,
+    sent_at: Instant,
+}
+
+impl PendingNearbyInvite {
+    fn new(endpoint_id: &str, device: Option<NearbyDevice>) -> Self {
+        let short_id = || endpoint_id.chars().take(8).collect();
+        match device.filter(|d| d.identified) {
+            Some(d) => Self {
+                display_name: d.display_name.unwrap_or_else(short_id),
+                device_type: d
+                    .device_type
+                    .unwrap_or_else(protocol::identity::default_device_type),
+                os: d.os.unwrap_or_default(),
+                sent_at: Instant::now(),
+            },
+            None => Self {
+                display_name: short_id(),
+                device_type: protocol::identity::default_device_type(),
+                os: String::new(),
+                sent_at: Instant::now(),
+            },
+        }
+    }
+
+    fn is_fresh(&self) -> bool {
+        self.sent_at.elapsed() < NEARBY_INVITE_TTL
+    }
+}
+
+/// Records an invite sent to `endpoint_id`, dropping expired ones.
+async fn remember_nearby_invite(
+    pending: &RwLock<HashMap<String, PendingNearbyInvite>>,
+    endpoint_id: &str,
+    invite: PendingNearbyInvite,
+) {
+    let mut map = pending.write().await;
+    map.retain(|_, p| p.is_fresh());
+    map.insert(endpoint_id.to_string(), invite);
 }
 
 #[derive(Clone)]
@@ -668,7 +711,7 @@ impl ControlProtocol {
                         .write()
                         .await
                         .remove(&remote.to_string());
-                    let Some(pending) = pending else {
+                    let Some(pending) = pending.filter(PendingNearbyInvite::is_fresh) else {
                         tracing::debug!(
                             "ignoring InviteResponse from unpaired {remote} with no outstanding nearby invite"
                         );
@@ -1259,6 +1302,11 @@ impl NodeService {
             self.access.write().await.allowed.remove(&id);
 
         }
+        // An invite answered after Forget must not pair us again.
+        self.pending_nearby_invites
+            .write()
+            .await
+            .remove(endpoint_id);
         self.paired_store.forget(endpoint_id)?;
         self.paired_connections.forget(endpoint_id).await;
         set_presence(
@@ -1387,26 +1435,12 @@ impl NodeService {
         // Track the invite so the peer's `InviteResponse` is recognized as a
         // real answer and carries enough identity for mutual pairing.
         // Snapshotted now — the Nearby entry may have expired by then.
-        let pending = match nearby_device.filter(|d| d.identified) {
-            Some(d) => PendingNearbyInvite {
-                display_name: d
-                    .display_name
-                    .unwrap_or_else(|| endpoint_id.chars().take(8).collect()),
-                device_type: d
-                    .device_type
-                    .unwrap_or_else(protocol::identity::default_device_type),
-                os: d.os.unwrap_or_default(),
-            },
-            None => PendingNearbyInvite {
-                display_name: endpoint_id.chars().take(8).collect(),
-                device_type: protocol::identity::default_device_type(),
-                os: String::new(),
-            },
-        };
-        self.pending_nearby_invites
-            .write()
-            .await
-            .insert(endpoint_id.to_string(), pending);
+        remember_nearby_invite(
+            &self.pending_nearby_invites,
+            endpoint_id,
+            PendingNearbyInvite::new(endpoint_id, nearby_device),
+        )
+        .await;
 
         Ok(true)
     }
@@ -1429,26 +1463,12 @@ impl NodeService {
             return Ok(false);
         }
 
-        let pending = match nearby_device.filter(|d| d.identified) {
-            Some(d) => PendingNearbyInvite {
-                display_name: d
-                    .display_name
-                    .unwrap_or_else(|| endpoint_id.chars().take(8).collect()),
-                device_type: d
-                    .device_type
-                    .unwrap_or_else(protocol::identity::default_device_type),
-                os: d.os.unwrap_or_default(),
-            },
-            None => PendingNearbyInvite {
-                display_name: endpoint_id.chars().take(8).collect(),
-                device_type: protocol::identity::default_device_type(),
-                os: String::new(),
-            },
-        };
-        self.pending_nearby_invites
-            .write()
-            .await
-            .insert(endpoint_id.to_string(), pending);
+        remember_nearby_invite(
+            &self.pending_nearby_invites,
+            endpoint_id,
+            PendingNearbyInvite::new(endpoint_id, nearby_device),
+        )
+        .await;
 
         Ok(true)
     }
@@ -2513,6 +2533,37 @@ mod tests {
             device_type: "laptop".to_string(),
             os: "macos".to_string(),
         }
+    }
+
+    fn invite_sent_ago(age: Duration) -> PendingNearbyInvite {
+        let mut invite = PendingNearbyInvite::new("abcdef1234567890", None);
+        invite.sent_at = Instant::now().checked_sub(age).expect("clock far enough along");
+        invite
+    }
+
+    #[test]
+    fn nearby_invite_expires_after_its_ttl() {
+        let invite = PendingNearbyInvite::new("abcdef1234567890", None);
+        assert!(invite.is_fresh());
+        assert_eq!(invite.display_name, "abcdef12");
+        assert!(!invite_sent_ago(NEARBY_INVITE_TTL).is_fresh());
+    }
+
+    #[tokio::test]
+    async fn remembering_an_invite_drops_expired_ones() {
+        let pending = RwLock::new(HashMap::new());
+        pending
+            .write()
+            .await
+            .insert("old".to_string(), invite_sent_ago(NEARBY_INVITE_TTL));
+        pending
+            .write()
+            .await
+            .insert("recent".to_string(), invite_sent_ago(Duration::from_secs(1)));
+        remember_nearby_invite(&pending, "new", PendingNearbyInvite::new("new", None)).await;
+        let mut keys: Vec<_> = pending.read().await.keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["new", "recent"]);
     }
 
     #[test]
