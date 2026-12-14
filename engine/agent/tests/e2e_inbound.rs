@@ -368,6 +368,37 @@ async fn untrusted_invite_decline_sends_declined() {
     sender.node.shutdown().await.unwrap();
 }
 
+/// Forgetting a device while its invite waits means the invite can't be accepted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn invite_from_a_forgotten_device_cannot_be_accepted() {
+    let sender = spawn_sender("Laptop", Discoverability::PairedOnly).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), authorizing(&sender)).await;
+    pair(&sender, &agent, false).await;
+
+    let src = tempfile::tempdir().unwrap();
+    let shared = share(src.path(), "notes.txt", b"nope").await;
+    invite(&sender, &agent, &shared.ticket, 4).await;
+    wait_for("a pending invite", || agent.list_incoming().len() == 1).await;
+    let pending = agent.list_incoming().remove(0);
+
+    agent.forget(&sender.id()).await.unwrap();
+    let err = agent
+        .accept_incoming(&pending.invite_id)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no longer paired"), "{err}");
+    assert!(agent
+        .registry()
+        .list(None, Some(Direction::Inbound))
+        .is_empty());
+
+    drop(shared);
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn untrusted_invite_expires_with_a_decline() {
     let sender = spawn_sender("Laptop", Discoverability::PairedOnly).await;

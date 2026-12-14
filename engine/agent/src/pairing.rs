@@ -164,7 +164,7 @@ impl AgentService {
     }
 
     /// Actively paired: a row kept after the other side unpaired doesn't count.
-    fn is_paired(&self, endpoint_id: &str) -> bool {
+    pub(crate) fn is_paired(&self, endpoint_id: &str) -> bool {
         self.list_devices().is_ok_and(|ds| {
             ds.iter().any(|d| {
                 d.pairing_status.is_active() && d.endpoint_id.eq_ignore_ascii_case(endpoint_id)

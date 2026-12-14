@@ -603,6 +603,10 @@ impl AgentService {
         nearby: bool,
     ) -> Result<TransferRecord> {
         let id = info.endpoint_id.clone();
+        // Forgotten while the invite waited: accepting would download from it anyway.
+        if !nearby && !self.is_paired(&id) {
+            bail!("{} is no longer paired; its invite can't be accepted", info.sender_name);
+        }
         if nearby {
             self.node()
                 .accept_nearby_invite(&id)
