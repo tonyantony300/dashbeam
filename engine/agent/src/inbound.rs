@@ -790,7 +790,8 @@ impl AgentService {
     /// `as_message` (the sender's claimed name), valid message text goes to
     /// the messages instead of a file; anything else is saved as a file.
     /// `chosen`: the caller picked `output_dir` (a shell's current folder or
-    /// `--out`). If it already has files, hidden top-level items are refused.
+    /// `--out`). If it already has files, the sender may not add hidden
+    /// top-level items or merge into its existing folders.
     pub(crate) async fn receive_into(
         &self,
         rec_id: String,
@@ -799,7 +800,7 @@ impl AgentService {
         as_message: Option<String>,
         chosen: bool,
     ) {
-        let no_hidden = chosen && has_entries(&output_dir);
+        let guard = chosen && has_entries(&output_dir);
         // `cancel_transfer` already finalized it.
         let Some(mut cancel_rx) = self.cancels.start(&rec_id) else {
             return;
@@ -825,7 +826,7 @@ impl AgentService {
                 ticket,
                 output_dir,
                 as_message.is_some(),
-                no_hidden,
+                guard,
                 progress.clone(),
                 cancel_rx,
             )
@@ -893,7 +894,7 @@ impl AgentService {
             magic_ipv4_addr: None,
             magic_ipv6_addr: None,
             as_message,
-            no_hidden_top_level: false,
+            guard_existing_folder: false,
         })
     }
 
@@ -902,7 +903,7 @@ impl AgentService {
         ticket: String,
         output_dir: PathBuf,
         as_message: bool,
-        no_hidden_top_level: bool,
+        guard_existing_folder: bool,
         progress: Arc<ReceiveProgress>,
         cancel_rx: oneshot::Receiver<()>,
     ) -> Result<engine::ReceiveResult> {
@@ -918,7 +919,7 @@ impl AgentService {
             }
         }
         let mut options = self.receive_options(Some(output_dir), as_message)?;
-        options.no_hidden_top_level = no_hidden_top_level;
+        options.guard_existing_folder = guard_existing_folder;
         let result = engine::download(ticket, options, Some(progress), cancel_rx).await;
         // A failed download keeps its store to resume from; the prune drops it later.
         if let Some(store) = store.filter(|s| result.is_ok() && !s.exists()) {

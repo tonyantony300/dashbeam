@@ -151,11 +151,9 @@ pub async fn download(
             0
         }
         None => {
-            if options.no_hidden_top_level {
-                if let Some(name) = hidden_top_level(&downloaded.collection) {
-                    anyhow::bail!(
-                        "refusing to save the hidden item {name:?} into a folder that already has files; save it into an empty folder"
-                    );
+            if options.guard_existing_folder {
+                if let Some(refusal) = unsafe_in_existing_folder(&downloaded.collection, &output_dir) {
+                    anyhow::bail!("refusing to save {refusal}; save it into an empty folder");
                 }
             }
             let export_start = std::time::Instant::now();
@@ -274,13 +272,24 @@ async fn remove_store_dir(path: std::path::PathBuf) {
     }
 }
 
-/// The first top-level name in `collection` that starts with `.`.
-fn hidden_top_level(collection: &Collection) -> Option<String> {
-    collection
-        .iter()
-        .filter_map(|(name, _)| name.split('/').next())
-        .find(|top| top.starts_with('.'))
-        .map(str::to_string)
+/// Why `collection` can't be placed into the populated `output_dir`, if it
+/// can't: a hidden top-level item, or a top-level folder that already exists
+/// there (placing would merge into it). New folders and plain files are fine.
+fn unsafe_in_existing_folder(collection: &Collection, output_dir: &Path) -> Option<String> {
+    collection.iter().find_map(|(name, _)| {
+        let (top, rest) = match name.split_once('/') {
+            Some((top, rest)) => (top, Some(rest)),
+            None => (name.as_str(), None),
+        };
+        if top.starts_with('.') {
+            return Some(format!("the hidden item {top:?} into a folder that already has files"));
+        }
+        // `symlink_metadata`, so a link named like the folder counts as existing.
+        if rest.is_some() && std::fs::symlink_metadata(output_dir.join(top)).is_ok() {
+            return Some(format!("into the existing folder {top:?}"));
+        }
+        None
+    })
 }
 
 #[cfg(test)]
@@ -292,22 +301,21 @@ mod tests {
     use tempfile::NamedTempFile;
 
     #[test]
-    fn hidden_top_level_looks_only_at_the_top() {
+    fn existing_folder_guard_refuses_hidden_items_and_merges() {
         let h = iroh_blobs::Hash::new(b"x");
-        let c: Collection = [
-            ("docs/.gitignore".to_string(), h),
-            ("report.pdf".to_string(), h),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(hidden_top_level(&c), None);
-        let c: Collection = [
-            ("a.txt".to_string(), h),
-            (".git/hooks/pre-commit".to_string(), h),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(hidden_top_level(&c).as_deref(), Some(".git"));
+        let out = tempfile::tempdir().unwrap();
+        std::fs::create_dir(out.path().join("project")).unwrap();
+        let check = |names: &[&str]| {
+            let c: Collection = names.iter().map(|n| (n.to_string(), h)).collect();
+            unsafe_in_existing_folder(&c, out.path())
+        };
+        // A new folder (hidden files inside it included) and plain files are fine.
+        assert_eq!(check(&["docs/.gitignore", "report.pdf"]), None);
+        assert_eq!(check(&["project"]), None, "a file named like the folder conflicts, not merges");
+        assert!(check(&["a.txt", ".git/hooks/pre-commit"]).unwrap().contains(".git"));
+        assert!(check(&[".bashrc"]).unwrap().contains(".bashrc"));
+        let merge = check(&["project/.git/hooks/pre-commit"]).unwrap();
+        assert!(merge.contains("existing folder") && merge.contains("project"), "{merge}");
     }
 
     #[tokio::test]
