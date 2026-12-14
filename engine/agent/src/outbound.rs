@@ -404,7 +404,7 @@ impl AgentService {
         let mut hold_until = None;
         let end = loop {
             let end = self
-                .invite_and_wait(job, &share, &progress, &mut responses, cancel)
+                .invite_and_wait(job, &share, &progress, &mut responses, cancel, hold_until)
                 .await;
             if end.status != TransferStatus::Unreachable || hold.is_zero() {
                 break end;
@@ -492,6 +492,7 @@ impl AgentService {
         progress: &SendProgress,
         responses: &mut mpsc::UnboundedReceiver<bool>,
         cancel: &mut oneshot::Receiver<()>,
+        hold_until: Option<Instant>,
     ) -> End {
         let mut stop = self.stop_signal();
         let invite = self.node().invite_paired_device(
@@ -501,6 +502,15 @@ impl AgentService {
             job.prepared.total_size,
             job.message.as_deref(),
         );
+        // A retry during an offline hold must not deliver after the hold ends.
+        let invite = async {
+            match hold_until {
+                Some(until) => tokio::time::timeout_at(until, invite)
+                    .await
+                    .unwrap_or(Ok(false)),
+                None => invite.await,
+            }
+        };
         let delivered = tokio::select! {
             biased;
             _ = &mut *cancel => return End::ok(TransferStatus::Cancelled),
