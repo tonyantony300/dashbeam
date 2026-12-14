@@ -11,7 +11,7 @@ use agent::messages::Message;
 use agent::registry::{Direction, TransferRecord, TransferStatus};
 use agent::{AgentOptions, AgentService};
 use anyhow::{bail, Context, Result};
-use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use engine::{DeviceInfo, PairedDeviceInfo};
 use serde::Serialize;
 use serde_json::Value;
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Default lifetime of `pair --host`.
+/// Default lifetime of the code `dashbeam pair` shows.
 const DEFAULT_PAIR_HOST_TTL: u64 = 300;
 
 #[derive(Debug, Parser)]
@@ -77,13 +77,16 @@ pub enum Cmd {
         #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
-    /// Share files behind a one-time ticket (prints the ticket).
+    /// Share files behind a one-time ticket, and wait until it is downloaded.
     Share {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
         /// Ticket lifetime in seconds (default: config `ticket_ttl_secs`).
         #[arg(long, value_name = "S")]
         ttl: Option<u64>,
+        /// Print the ticket and return instead of waiting for the download.
+        #[arg(long)]
+        no_wait: bool,
     },
     /// Download a ticket into the receive dir.
     Receive {
@@ -105,7 +108,7 @@ pub enum Cmd {
         #[command(subcommand)]
         action: Option<InboxAction>,
     },
-    /// Cancel a queued or running transfer.
+    /// Cancel a queued or running transfer (its id, or the start of it).
     Cancel { transfer_id: String },
     /// Text messages with paired devices.
     #[command(visible_alias = "message")]
@@ -138,27 +141,34 @@ pub struct UpArgs {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("mode").required(true).args(["host", "join", "device"])))]
 pub struct PairArgs {
-    /// Open pairing and print a code for the other device to join.
-    #[arg(long)]
-    pub host: bool,
-    /// Join the device that printed CODE.
-    #[arg(long, value_name = "CODE")]
-    pub join: Option<String>,
-    /// Send a pair request to this nearby device.
-    pub device: Option<String>,
-    /// How long `--host` stays open, in seconds.
-    #[arg(long, value_name = "S", requires = "host")]
+    /// A pairing code to join, or a nearby device to ask. Leave it out to
+    /// show a code for the other device.
+    #[arg(value_name = "CODE|DEVICE")]
+    pub target: Option<String>,
+    /// How long the code stays valid, in seconds.
+    #[arg(long, value_name = "S", conflicts_with_all = ["target", "join"])]
     pub ttl: Option<u64>,
+    /// Same as leaving CODE|DEVICE out.
+    #[arg(long, hide = true, conflicts_with_all = ["target", "join"])]
+    pub host: bool,
+    /// Same as passing the code as CODE|DEVICE.
+    #[arg(long, hide = true, value_name = "CODE", conflicts_with = "target")]
+    pub join: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum InboxAction {
-    /// Accept a pending invite.
-    Accept { invite_id: String },
-    /// Decline a pending invite.
-    Decline { invite_id: String },
+    /// Accept a pending invite and wait for the download. INVITE is its id
+    /// (or the start of it) or the sender's name; optional when only one waits.
+    Accept {
+        invite: Option<String>,
+        /// Return once accepted instead of waiting for the download.
+        #[arg(long)]
+        no_wait: bool,
+    },
+    /// Decline a pending invite (INVITE as for `accept`).
+    Decline { invite: Option<String> },
 }
 
 #[derive(Debug, Subcommand)]
@@ -255,7 +265,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 .await?;
             finish_transfer(&dir, &mut c, rec, no_wait, json, TransferStatus::Delivered).await
         }
-        Cmd::Share { ttl, .. } => {
+        Cmd::Share { ttl, no_wait, .. } => {
             let (paths, cwd) = local_paths.expect("validated above");
             let rec: TransferRecord = node(&dir)
                 .await?
@@ -277,13 +287,18 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 if let Some(exp) = rec.expires_at_ms {
                     let secs = exp.saturating_sub(engine::unix_now_ms()) / 1000;
                     eprintln!(
-                        "one-time ticket for {} (transfer {}), expires in {secs}s; anyone holding it can download once:",
+                        "one-time ticket for {}, valid for {}; anyone holding it can download it once:",
                         safe(&rec.file_names.join(", ")),
-                        rec.id
+                        format_duration(secs)
                     );
                 }
                 println!("{ticket}");
-            })
+            })?;
+            if no_wait {
+                return Ok(0);
+            }
+            let mut c = node(&dir).await?;
+            finish_transfer(&dir, &mut c, rec, false, json, TransferStatus::Delivered).await
         }
         Cmd::Receive {
             ticket, no_wait, ..
@@ -315,10 +330,9 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
             Ok(0)
         }
         Cmd::Cancel { transfer_id } => {
-            let rec: TransferRecord = node(&dir)
-                .await?
-                .call(Request::CancelTransfer { id: transfer_id })
-                .await?;
+            let mut c = node(&dir).await?;
+            let id = resolve_transfer(&mut c, &transfer_id).await?;
+            let rec: TransferRecord = c.call(Request::CancelTransfer { id }).await?;
             emit(json, &rec, || {
                 println!("{} {}", rec.id, status_str(rec.status))
             })
@@ -400,15 +414,7 @@ async fn finish_transfer(
         out.status(&rec);
     }
     let id = rec.id.clone();
-    // One listener for the whole wait, so a Ctrl-C between polls isn't missed.
-    let (int_tx, mut int_rx) = tokio::sync::mpsc::unbounded_channel();
-    let listener = tokio::spawn(async move {
-        while tokio::signal::ctrl_c().await.is_ok() {
-            if int_tx.send(()).is_err() {
-                break;
-            }
-        }
-    });
+    let mut ctrl_c = Interrupts::listen();
     let mut interrupted = false;
     let rec = loop {
         // Short waits, so status and progress show while it runs.
@@ -418,11 +424,10 @@ async fn finish_transfer(
         });
         let w = tokio::select! {
             w = wait => w?,
-            Some(()) = int_rx.recv() => {
+            () = ctrl_c.next() => {
                 if interrupted {
                     out.clear();
                     eprintln!("stopped waiting; check it with `dashbeam transfers`");
-                    listener.abort();
                     return Ok(EXIT_INTERRUPTED);
                 }
                 interrupted = true;
@@ -446,7 +451,6 @@ async fn finish_transfer(
             out.update(&w.record);
         }
     };
-    listener.abort();
     out.clear();
     emit(json, &rec, || {
         println!("{}", status_str(rec.status));
@@ -522,6 +526,9 @@ impl Follow {
             TransferStatus::WaitingForAccept => {
                 eprintln!("waiting for {peer} to accept (Ctrl-C cancels)");
             }
+            TransferStatus::WaitingForDownload => {
+                eprintln!("waiting for it to be downloaded (Ctrl-C revokes the ticket)");
+            }
             // The progress line says it.
             TransferStatus::Transferring if self.progress => {}
             s => match &rec.error {
@@ -569,6 +576,127 @@ impl Follow {
             eprint!("\r{}\r", " ".repeat(self.drawn));
             self.drawn = 0;
         }
+    }
+}
+
+/// Ctrl-C presses, caught by one long-lived listener so none is missed
+/// between polls. Dropping it stops listening.
+struct Interrupts {
+    rx: tokio::sync::mpsc::UnboundedReceiver<()>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Interrupts {
+    fn listen() -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            while tokio::signal::ctrl_c().await.is_ok() {
+                if tx.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { rx, task }
+    }
+
+    /// The next press (never returns if the listener failed).
+    async fn next(&mut self) {
+        if self.rx.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+impl Drop for Interrupts {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Ids as the tables show them; any unique prefix resolves back.
+fn short_id(id: &str) -> &str {
+    id.get(..8).unwrap_or(id)
+}
+
+/// The one candidate `query` names: an exact id, else a unique id prefix.
+fn pick_by_id<'a, T>(
+    items: &'a [T],
+    id: impl Fn(&T) -> &str,
+    query: &str,
+) -> Result<Option<&'a T>, Vec<&'a T>> {
+    let q = query.trim().to_lowercase();
+    if let Some(exact) = items.iter().find(|t| id(t).eq_ignore_ascii_case(&q)) {
+        return Ok(Some(exact));
+    }
+    let hits: Vec<&T> = items
+        .iter()
+        .filter(|t| !q.is_empty() && id(t).to_lowercase().starts_with(&q))
+        .collect();
+    match hits.len() {
+        0 => Ok(None),
+        1 => Ok(Some(hits[0])),
+        _ => Err(hits),
+    }
+}
+
+/// A transfer id from a full id or a unique prefix. Several matches resolve
+/// to the only one still running, if exactly one is.
+async fn resolve_transfer(c: &mut Client, query: &str) -> Result<String> {
+    let list: Vec<TransferRecord> = c
+        .call(Request::ListTransfers {
+            after_seq: None,
+            direction: None,
+        })
+        .await?;
+    match pick_by_id(&list, |r| r.id.as_str(), query) {
+        Ok(Some(r)) => Ok(r.id.clone()),
+        // Unknown here may still be known to the node; let it answer.
+        Ok(None) => Ok(query.trim().to_string()),
+        Err(hits) => {
+            let live: Vec<_> = hits.iter().filter(|r| !r.status.is_terminal()).collect();
+            if let [one] = live.as_slice() {
+                return Ok(one.id.clone());
+            }
+            let ids: Vec<_> = hits.iter().map(|r| r.id.as_str()).collect();
+            bail!("{query:?} matches several transfers: {}", ids.join(", "))
+        }
+    }
+}
+
+/// A pending invite from its id, a unique id prefix or the sender's name;
+/// with no query, the only pending invite.
+async fn resolve_invite(c: &mut Client, query: Option<&str>) -> Result<String> {
+    let pending: Vec<PendingInvite> = c.call(Request::ListIncoming).await?;
+    let list = |ps: &[&PendingInvite]| {
+        ps.iter()
+            .map(|p| format!("  {}  {}", short_id(&p.invite_id), safe(&p.sender_name)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let Some(q) = query else {
+        return match pending.as_slice() {
+            [] => bail!("no pending invites"),
+            [one] => Ok(one.invite_id.clone()),
+            many => bail!(
+                "{} invites are pending; name one:\n{}",
+                many.len(),
+                list(&many.iter().collect::<Vec<_>>())
+            ),
+        };
+    };
+    match pick_by_id(&pending, |p| p.invite_id.as_str(), q) {
+        Ok(Some(p)) => return Ok(p.invite_id.clone()),
+        Err(hits) => bail!("{q:?} matches several invites:\n{}", list(&hits)),
+        Ok(None) => {}
+    }
+    let by_name: Vec<&PendingInvite> = pending
+        .iter()
+        .filter(|p| p.sender_name.trim().eq_ignore_ascii_case(q.trim()))
+        .collect();
+    match by_name.as_slice() {
+        [one] => Ok(one.invite_id.clone()),
+        [] => bail!("no pending invite matches {q:?}; see `dashbeam inbox`"),
+        many => bail!("{q:?} matches several invites:\n{}", list(many)),
     }
 }
 
@@ -817,79 +945,169 @@ async fn status(dir: &Path, json: bool) -> Result<i32> {
 
 // ---------------------------------------------------------------- pairing
 
+/// How long `pair <nearby device>` waits for the other side to accept.
+const NEARBY_PAIR_WAIT: Duration = Duration::from_secs(120);
+
+enum PairMode {
+    Host,
+    Join(String),
+    Nearby(String),
+}
+
+/// A pairing code (JSON, or a bare endpoint id) joins; anything else names a
+/// nearby device. A bare id that a nearby device has is that device.
+async fn pair_mode(c: &mut Client, args: PairArgs) -> Result<PairMode> {
+    if let Some(code) = args.join {
+        return Ok(PairMode::Join(code));
+    }
+    let Some(target) = args.target.filter(|_| !args.host) else {
+        return Ok(PairMode::Host);
+    };
+    let t = target.trim();
+    if engine::PairingTicket::decode(t).is_err() {
+        return Ok(PairMode::Nearby(target));
+    }
+    if !t.starts_with('{') {
+        let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
+        let is_nearby = nearby.iter().any(|d| {
+            d["endpoint_id"]
+                .as_str()
+                .is_some_and(|id| id.eq_ignore_ascii_case(t))
+        });
+        if is_nearby {
+            return Ok(PairMode::Nearby(target));
+        }
+    }
+    Ok(PairMode::Join(target))
+}
+
 async fn pair(dir: &Path, args: PairArgs, json: bool) -> Result<i32> {
     let mut c = node(dir).await?;
     let before: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
-    if args.host {
-        let ttl = args.ttl.unwrap_or(DEFAULT_PAIR_HOST_TTL);
-        let code: String = c
-            .call(Request::HostPairing {
-                ttl_secs: Some(ttl),
-            })
-            .await?;
-        if json {
-            println!("{}", serde_json::to_string(&code)?);
-        } else {
-            eprintln!(
-                "pairing open for {ttl}s; on the other device run `dashbeam pair --join <code>` or enter it in the app:"
-            );
-            println!("{code}");
-            eprintln!("waiting for a device to pair (Ctrl-C to stop waiting)…");
+    let ttl = args.ttl.unwrap_or(DEFAULT_PAIR_HOST_TTL);
+    match pair_mode(&mut c, args).await? {
+        PairMode::Host => {
+            let code: String = c
+                .call(Request::HostPairing {
+                    ttl_secs: Some(ttl),
+                })
+                .await?;
+            if json {
+                println!("{}", serde_json::to_string(&code)?);
+            } else {
+                eprintln!(
+                    "pairing open for {}; on the other device run `dashbeam pair <code>` or enter the code in the app:",
+                    format_duration(ttl)
+                );
+                println!("{code}");
+                eprintln!("waiting for a device to pair (Ctrl-C closes pairing)…");
+            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(ttl);
+            match wait_paired(&mut c, &before, deadline, json).await? {
+                Waited::Paired => Ok(0),
+                Waited::Interrupted => {
+                    // This connection may be mid-request; close on a fresh one.
+                    let _: Value = node(dir).await?.call(Request::StopHostPairing).await?;
+                    eprintln!("pairing closed");
+                    Ok(EXIT_INTERRUPTED)
+                }
+                Waited::TimedOut => {
+                    eprintln!("dashbeam: pairing code expired with no device paired");
+                    Ok(1)
+                }
+            }
         }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(ttl);
-        while tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+        PairMode::Join(code) => {
+            let _: Value = c.call(Request::Join { code }).await?;
             let now: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
             let new = newly_paired(&before, &now);
-            if !new.is_empty() {
-                if !json {
-                    for d in new {
-                        println!(
-                            "paired with {} ({})",
-                            safe(&d.display_name),
-                            safe(&d.endpoint_id)
-                        );
-                    }
+            emit(json, &new, || {
+                if new.is_empty() {
+                    println!("paired");
                 }
-                return Ok(0);
-            }
+                print_paired(&new);
+            })
         }
-        eprintln!("dashbeam: pairing code expired with no device paired");
-        return Ok(1);
-    }
-    if let Some(code) = args.join {
-        let _: Value = c.call(Request::Join { code }).await?;
-        let now: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
-        let new = newly_paired(&before, &now);
-        return emit(json, &new, || {
-            if new.is_empty() {
-                println!("paired");
+        PairMode::Nearby(device) => {
+            let delivered: bool = c
+                .call(Request::PairNearby {
+                    device: device.clone(),
+                })
+                .await?;
+            if !delivered {
+                eprintln!(
+                    "dashbeam: the pair request could not be delivered to {}",
+                    safe(&device)
+                );
+                return Ok(1);
             }
-            for d in &new {
-                println!(
-                    "paired with {} ({})",
-                    safe(&d.display_name),
-                    safe(&d.endpoint_id)
+            if json {
+                println!("{delivered}");
+            } else {
+                eprintln!(
+                    "pair request sent to {}; waiting for it to accept (Ctrl-C stops waiting)…",
+                    safe(&device)
                 );
             }
-        });
+            let deadline = tokio::time::Instant::now() + NEARBY_PAIR_WAIT;
+            match wait_paired(&mut c, &before, deadline, json).await? {
+                Waited::Paired => Ok(0),
+                Waited::Interrupted => Ok(EXIT_INTERRUPTED),
+                Waited::TimedOut => {
+                    eprintln!(
+                        "dashbeam: no answer within {}; the request stays open for 10 min, so check `dashbeam devices` later",
+                        format_duration(NEARBY_PAIR_WAIT.as_secs())
+                    );
+                    Ok(1)
+                }
+            }
+        }
     }
-    let device = args.device.expect("clap requires one mode");
-    let delivered: bool = c
-        .call(Request::PairNearby {
-            device: device.clone(),
-        })
-        .await?;
-    if json {
-        println!("{delivered}");
-    } else if delivered {
-        println!("pair request sent to {device}; accept it on that device");
+}
+
+enum Waited {
+    Paired,
+    Interrupted,
+    TimedOut,
+}
+
+/// Polls until a device not in `before` is paired (and prints it), Ctrl-C,
+/// or `deadline`.
+async fn wait_paired(
+    c: &mut Client,
+    before: &[PairedDeviceInfo],
+    deadline: tokio::time::Instant,
+    json: bool,
+) -> Result<Waited> {
+    let mut ctrl_c = Interrupts::listen();
+    while tokio::time::Instant::now() < deadline {
+        let poll = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            c.call::<Vec<PairedDeviceInfo>>(Request::ListDevices).await
+        };
+        let now = tokio::select! {
+            now = poll => now?,
+            () = ctrl_c.next() => return Ok(Waited::Interrupted),
+        };
+        let new = newly_paired(before, &now);
+        if !new.is_empty() {
+            if !json {
+                print_paired(&new);
+            }
+            return Ok(Waited::Paired);
+        }
     }
-    if !delivered {
-        eprintln!("dashbeam: the pair request could not be delivered to {device}");
-        return Ok(1);
+    Ok(Waited::TimedOut)
+}
+
+fn print_paired(devices: &[&PairedDeviceInfo]) {
+    for d in devices {
+        println!(
+            "paired with {} ({})",
+            safe(&d.display_name),
+            safe(&d.endpoint_id)
+        );
     }
-    Ok(0)
 }
 
 fn newly_paired<'a>(
@@ -937,7 +1155,7 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
                     };
                     println!(
                         "{}  {} ({})  {what}",
-                        p.invite_id,
+                        short_id(&p.invite_id),
                         safe(&p.sender_name),
                         crate::prompt::short_fingerprint(&p.endpoint_id),
                     );
@@ -951,13 +1169,13 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
                 }
             })
         }
-        Some(InboxAction::Accept { invite_id }) => {
+        Some(InboxAction::Accept { invite, no_wait }) => {
+            let invite_id = resolve_invite(&mut c, invite.as_deref()).await?;
             let rec: TransferRecord = c.call(Request::AcceptIncoming { invite_id }).await?;
-            emit(json, &rec, || {
-                println!("{} {}", rec.id, status_str(rec.status))
-            })
+            finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
-        Some(InboxAction::Decline { invite_id }) => {
+        Some(InboxAction::Decline { invite }) => {
+            let invite_id = resolve_invite(&mut c, invite.as_deref()).await?;
             let _: Value = c.call(Request::DeclineIncoming { invite_id }).await?;
             emit(json, &Value::Null, || println!("declined"))
         }
@@ -1091,7 +1309,7 @@ fn print_transfers(list: &[TransferRecord]) {
             .unwrap_or_else(|| "-".into());
         println!(
             "{}  {dir}  {:<20}  {:<16}  {}  ({})",
-            r.id,
+            short_id(&r.id),
             status_str(r.status),
             peer,
             safe(&r.file_names.join(", ")),
@@ -1126,6 +1344,54 @@ mod tests {
         assert!(!no_wait(&["msg", "send", "Phone", "hi", "there"]));
         assert!(no_wait(&["msg", "send", "Phone", "hi", "--no-wait"]));
         assert!(parse(&["send", "Phone", "a.txt", "--wait", "--no-wait"]).is_err());
+    }
+
+    #[test]
+    fn share_and_inbox_accept_wait_unless_told_not_to() {
+        match parse(&["share", "a.txt"]).unwrap() {
+            Cmd::Share { no_wait, .. } => assert!(!no_wait),
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse(&["share", "a.txt", "--no-wait"]).unwrap() {
+            Cmd::Share { no_wait, .. } => assert!(no_wait),
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse(&["inbox", "accept"]).unwrap() {
+            Cmd::Inbox {
+                action: Some(InboxAction::Accept { invite, no_wait }),
+            } => assert!(invite.is_none() && !no_wait),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pair_takes_a_code_a_device_or_nothing() {
+        let args = |a: &[&str]| match parse(a).unwrap() {
+            Cmd::Pair(p) => (p.target, p.host, p.join, p.ttl),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(args(&["pair"]), (None, false, None, None));
+        assert_eq!(args(&["pair", "--ttl", "60"]), (None, false, None, Some(60)));
+        assert_eq!(args(&["pair", "Laptop"]).0.as_deref(), Some("Laptop"));
+        // The old flags still work.
+        assert!(args(&["pair", "--host"]).1);
+        assert_eq!(args(&["pair", "--join", "c"]).2.as_deref(), Some("c"));
+        // A ttl only means something when showing a code.
+        assert!(parse(&["pair", "Laptop", "--ttl", "60"]).is_err());
+        assert!(parse(&["pair", "--host", "Laptop"]).is_err());
+    }
+
+    #[test]
+    fn ids_resolve_from_a_unique_prefix() {
+        let ids = ["7b77f42b-dc4c", "7b70aaaa-0000", "45f1d317-9f33"];
+        let pick = |q: &str| pick_by_id(&ids, |s| s, q);
+        assert_eq!(pick("45f1").unwrap(), Some(&"45f1d317-9f33"));
+        assert_eq!(pick("7B77F42B-DC4C").unwrap(), Some(&"7b77f42b-dc4c"));
+        assert_eq!(pick("nope").unwrap(), None);
+        assert_eq!(pick("7b7").unwrap_err().len(), 2);
+        assert_eq!(pick("").unwrap(), None);
+        assert_eq!(short_id("7b77f42b-dc4c"), "7b77f42b");
+        assert_eq!(short_id("abc"), "abc");
     }
 
     #[test]

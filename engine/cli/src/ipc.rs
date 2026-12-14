@@ -144,6 +144,8 @@ pub enum Request {
         #[serde(default)]
         ttl_secs: Option<u64>,
     },
+    /// -> `null`: closes the window `HostPairing` opened.
+    StopHostPairing,
     /// -> `null`
     Join { code: String },
     /// -> `bool` (whether the request was delivered)
@@ -555,6 +557,10 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         }
         Request::PairingCode => Value::String(svc.pairing_code()?),
         Request::HostPairing { ttl_secs } => Value::String(svc.host_pairing(ttl_secs).await?),
+        Request::StopHostPairing => {
+            svc.stop_host_pairing().await;
+            Value::Null
+        }
         Request::Join { code } => {
             svc.join(&code).await?;
             Value::Null

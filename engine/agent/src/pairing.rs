@@ -96,6 +96,11 @@ impl AgentService {
         self.node().start_pairing_host(ttl_secs).await
     }
 
+    /// Closes a pairing window opened by [`Self::host_pairing`].
+    pub async fn stop_host_pairing(&self) {
+        self.node().stop_pairing_host().await;
+    }
+
     /// Pairs with the host that issued `code`.
     pub async fn join(&self, code: &str) -> Result<()> {
         self.node().join_pairing(code.trim()).await?;

@@ -186,7 +186,7 @@ fn relative_share_path_resolves_against_client_cwd() {
         .current_dir(work.path())
         .arg("--data-dir")
         .arg(node.path())
-        .args(["--json", "share", "note.txt", "--ttl", "60"])
+        .args(["--json", "share", "note.txt", "--ttl", "60", "--no-wait"])
         .stdin(Stdio::null())
         .output()
         .unwrap();

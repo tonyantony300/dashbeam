@@ -29,8 +29,8 @@ dashbeam status
 
 Pairing adds a device to your trusted network. Do it yourself; the agent should not.
 
-- **Code:** on one side run `dashbeam pair --host` (prints a code, `--ttl <secs>`, default 300); on the other, run `dashbeam pair --join <code>` or enter the code in the app. To pair with the desktop or Android app the other way round, show a code in the app and run `dashbeam pair --join <code>`. Ctrl-C on `pair --host` stops waiting, but the node keeps the pairing host open until the TTL runs out.
-- **Nearby (same LAN):** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request that the other side accepts. An incoming pair request is accepted only if the `up` terminal is interactive and you answer `y`, or the requester is in `pairing.authorized`.
+- **Code:** on one side run `dashbeam pair`. It prints a code (valid 5 min, `--ttl <secs>` to change) and waits until a device pairs; Ctrl-C closes pairing. On the other side run `dashbeam pair <code>`, or enter the code in the app. To pair with the desktop or Android app the other way round, show a code in the app and run `dashbeam pair <code>`.
+- **Nearby (same LAN):** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request and waits up to 2 min for the other side to accept (the request itself stays open for 10 min). An incoming pair request is accepted only if the `up` terminal is interactive and you answer `y`, or the requester is in `pairing.authorized`.
 - **Config:** list the other node's endpoint id (`dashbeam id`) under `pairing.authorized` in `<data dir>/config.toml`. At startup the node pairs with it without a code, retrying with backoff; `trust = true` also trusts it once newly paired. A listed peer may also pair with this node by code or Nearby request without an open pairing host. The node reads the list only at startup: after editing it, run `dashbeam stop` (the next command starts the node again).
 
 Then `dashbeam devices`, `dashbeam trust <device>` (auto-accept its files), `dashbeam untrust <device>`, `dashbeam forget <device>` (unpair).
@@ -61,15 +61,17 @@ trust = true                       # also auto-accept its files (default false)
 
 ```bash
 dashbeam send "My Phone" ./report.pdf         # files and folders, several at once
-dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket
+dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket, waits until it is downloaded
 dashbeam receive <ticket>                     # saves into the receive dir
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
-dashbeam inbox accept <invite_id>             # or: decline
-dashbeam cancel <transfer_id>
+dashbeam inbox accept [<invite>]              # or: decline; id, start of id, or sender name
+dashbeam cancel <transfer>                    # id or the start of it
 ```
 
-`send`, `receive` and `msg send` wait for the result and show progress. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id; follow it with `dashbeam transfers`.
+`send`, `share`, `receive`, `inbox accept` and `msg send` wait for the result and show progress. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer, or revokes a shared ticket (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id (for `share`, the ticket); follow it with `dashbeam transfers`. In a script, `ticket=$(dashbeam share --no-wait file)` captures the ticket without waiting.
+
+Ids in `transfers` and `inbox` are shortened; any unique start of an id works wherever one is asked for. `inbox accept` with nothing after it takes the only pending invite.
 
 A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 
