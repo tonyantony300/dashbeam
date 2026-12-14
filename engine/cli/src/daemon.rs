@@ -5,7 +5,8 @@ use crate::ipc::{self, Client};
 use agent::lock::NodeLock;
 use anyhow::{bail, Context, Result};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(250);
@@ -28,8 +29,8 @@ pub async fn ensure_node(data_dir: &Path) -> Result<Client> {
     let deadline = tokio::time::Instant::now() + START_TIMEOUT;
     loop {
         tokio::time::sleep(POLL).await;
-        if let Some(c) = child.as_mut() {
-            if let Some(status) = c.try_wait()? {
+        if let Some(c) = &child {
+            if let Some(status) = c.exited()? {
                 // Exit 2 means another starter won the race; keep polling for it.
                 if status.code() != Some(EXIT_ALREADY_RUNNING) {
                     bail!(
@@ -42,13 +43,7 @@ pub async fn ensure_node(data_dir: &Path) -> Result<Client> {
             }
         }
         match Client::connect(data_dir).await {
-            Ok(client) => {
-                if let Some(mut c) = child.take() {
-                    // Reap it when it exits so a long-lived caller (mcp) leaves no zombie.
-                    std::thread::spawn(move || c.wait());
-                }
-                return Ok(client);
-            }
+            Ok(client) => return Ok(client),
             Err(e) if ipc::is_not_running(&e) => {
                 // The lock holder may be a node shutting down (socket already
                 // gone, lock still held for a few seconds): spawn once it lets go.
@@ -68,9 +63,32 @@ pub async fn ensure_node(data_dir: &Path) -> Result<Client> {
     }
 }
 
+/// A spawned node, reaped on its own thread from the start, so it never
+/// lingers as a zombie of a long-lived caller (mcp), even when this wait is
+/// cancelled or gives up.
+struct Spawned(mpsc::Receiver<std::io::Result<ExitStatus>>);
+
+impl Spawned {
+    fn new(mut child: Child) -> Self {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait());
+        });
+        Self(rx)
+    }
+
+    /// The exit status once the node has exited.
+    fn exited(&self) -> Result<Option<ExitStatus>> {
+        match self.0.try_recv() {
+            Ok(status) => Ok(Some(status.context("wait for the dashbeam node")?)),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
 /// Spawns a background node if no node holds the lock, first removing the
 /// stale socket. `None` while the lock is held (a node starting or stopping).
-fn spawn_if_unlocked(data_dir: &Path) -> Result<Option<Child>> {
+fn spawn_if_unlocked(data_dir: &Path) -> Result<Option<Spawned>> {
     let lock = match NodeLock::acquire(data_dir) {
         Ok(lock) => lock,
         Err(e) if e.to_string().contains("already running") => return Ok(None),
@@ -83,7 +101,7 @@ fn spawn_if_unlocked(data_dir: &Path) -> Result<Option<Child>> {
         Err(e) => return Err(e).with_context(|| format!("remove {}", sock.display())),
     }
     drop(lock);
-    spawn_background(data_dir).map(Some)
+    spawn_background(data_dir).map(|c| Some(Spawned::new(c)))
 }
 
 fn spawn_background(data_dir: &Path) -> Result<Child> {
