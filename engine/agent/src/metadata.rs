@@ -94,6 +94,18 @@ pub fn prepare_paths(
     })
 }
 
+/// Fails if a prepared path no longer resolves to itself: a folder on it was
+/// swapped for a symlink (or removed) while the send waited in its queue.
+pub fn check_unchanged(paths: &[PathBuf]) -> Result<()> {
+    for p in paths {
+        match p.canonicalize() {
+            Ok(now) if &now == p => {}
+            _ => bail!("{} changed while the send was queued", p.display()),
+        }
+    }
+    Ok(())
+}
+
 /// Fails unless `real` (already canonical) is inside one of `roots`. Roots are
 /// resolved here, so a missing one matches nothing.
 fn check_allowed(real: &Path, roots: &[PathBuf]) -> Result<()> {
@@ -292,5 +304,25 @@ mod tests {
         let roots = vec![ok.clone()];
         let err = prepare_paths(&[ok.join("link.txt")], dir.path(), Some(&roots)).unwrap_err();
         assert!(err.to_string().contains("mcp_allowed_paths"), "{err}");
+    }
+
+    /// A folder swapped for a symlink while queued is caught before sharing.
+    #[cfg(unix)]
+    #[test]
+    fn swapped_folder_is_caught_before_sharing() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("a.txt"), b"ok").unwrap();
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("a.txt"), b"secret").unwrap();
+
+        let p = prepare_paths(&[sub.join("a.txt")], dir.path(), None).unwrap();
+        check_unchanged(&p.paths).unwrap();
+        std::fs::rename(&sub, dir.path().join("old")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &sub).unwrap();
+        let err = check_unchanged(&p.paths).unwrap_err().to_string();
+        assert!(err.contains("changed while the send was queued"), "{err}");
     }
 }

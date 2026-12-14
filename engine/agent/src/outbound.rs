@@ -5,7 +5,7 @@
 use crate::devices::{resolve_device, ResolveError};
 use crate::inbound::parse_progress;
 use crate::messages::Message;
-use crate::metadata::{prepare_paths, Prepared};
+use crate::metadata::{check_unchanged, prepare_paths, Prepared};
 use crate::registry::{Direction, Peer, Registry, TransferKind, TransferRecord, TransferStatus};
 use crate::service::{AgentService, Caller};
 use anyhow::{anyhow, bail, Context, Result};
@@ -409,6 +409,13 @@ impl AgentService {
             Ok(o) => o,
             Err(e) => return End::err(TransferStatus::Failed, format!("{e:#}")),
         };
+        // A queued send may have waited a long time since its paths were checked.
+        let paths = job.prepared.paths.clone();
+        match tokio::task::spawn_blocking(move || check_unchanged(&paths)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return End::err(TransferStatus::Failed, format!("{e:#}")),
+            Err(e) => return End::err(TransferStatus::Failed, format!("check paths: {e}")),
+        }
         let progress = Arc::new(SendProgress::new(self.registry().clone(), job.id.clone()));
         let app: engine::AppHandle = Some(progress.clone());
         // Not raced with cancel: dropping a half-built share leaks its temp store.
