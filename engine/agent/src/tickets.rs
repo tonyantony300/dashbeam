@@ -8,6 +8,7 @@ use crate::service::{AgentService, Caller};
 use anyhow::{bail, Context, Result};
 use engine::SendResult;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -197,7 +198,14 @@ impl AgentService {
             }
         };
         self.cancels.finish(&id);
+        let completed = share.completed_peers.clone();
         stop_share(share).await;
+        // A completion still in flight when cancel or shutdown won still counts.
+        let (status, error) = if completed.load(Ordering::SeqCst) >= 1 {
+            (TransferStatus::Delivered, None)
+        } else {
+            (status, error)
+        };
         self.registry().update(&id, |r| {
             r.status = status;
             r.error = error;

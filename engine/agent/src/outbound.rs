@@ -454,10 +454,11 @@ impl AgentService {
                 break end;
             }
         };
-        let end = settle(end, share.completed_peers() >= 1);
         self.outbound.set_responses(key, None);
+        // Read after stopping: a completion still in flight at cancel time counts.
+        let completed = share.completed_peers.clone();
         stop_share(share).await;
-        end
+        settle(end, completed.load(Ordering::SeqCst) >= 1)
     }
 
     /// Holds a send whose invite could not be delivered until the device
