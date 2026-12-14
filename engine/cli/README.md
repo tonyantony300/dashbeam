@@ -65,13 +65,13 @@ dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket, waits 
 dashbeam receive <ticket>                     # saves into the receive dir
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
-dashbeam inbox accept [<invite>]              # or: decline; id, start of id, or sender name
+dashbeam inbox accept [<invite>]              # or: decline; id, start of id, or paired device name
 dashbeam cancel <transfer>                    # id or the start of it
 ```
 
 `send`, `share`, `receive`, `inbox accept` and `msg send` wait for the result and show progress. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer, or revokes a shared ticket (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id (for `share`, the ticket); follow it with `dashbeam transfers`. In a script, `ticket=$(dashbeam share --no-wait file)` captures the ticket without waiting.
 
-Ids in `transfers` and `inbox` are shortened; any unique start of an id works wherever one is asked for. `inbox accept` with nothing after it takes the only pending invite.
+Ids in `transfers` and `inbox` are shortened; any unique start of an id works wherever one is asked for. `inbox accept` with nothing after it takes the only pending invite, and a paired device's name (as `dashbeam devices` shows it) picks its invite. An invite from an unpaired nearby device, which names itself, must be picked by id.
 
 A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 

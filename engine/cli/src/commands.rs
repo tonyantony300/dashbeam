@@ -663,20 +663,48 @@ async fn resolve_transfer(c: &mut Client, query: &str) -> Result<String> {
     }
 }
 
-/// A pending invite from its id, a unique id prefix or the sender's name;
-/// with no query, the only pending invite.
-async fn resolve_invite(c: &mut Client, query: Option<&str>) -> Result<String> {
+/// A pending invite from its id or a unique id prefix, or from a paired
+/// device's name as stored here; with no query, the only pending invite if it
+/// is from a paired device. An unpaired (nearby) sender picks its own name,
+/// and accepting it pairs it, so it is only ever chosen by id.
+/// Returns the invite id and a "name (fingerprint)" label for the caller to show.
+async fn resolve_invite(c: &mut Client, query: Option<&str>) -> Result<(String, String)> {
     let pending: Vec<PendingInvite> = c.call(Request::ListIncoming).await?;
+    let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
+    // Our own name for a paired sender; `None` for an unpaired one.
+    let paired_name = |p: &PendingInvite| {
+        devices
+            .iter()
+            .find(|d| {
+                d.pairing_status.is_active() && d.endpoint_id.eq_ignore_ascii_case(&p.endpoint_id)
+            })
+            .map(|d| d.display_name.clone())
+    };
+    let label = |p: &PendingInvite| {
+        let name = match paired_name(p) {
+            Some(n) => safe(&n),
+            None => format!("unpaired device calling itself {}", safe(&p.sender_name)),
+        };
+        format!(
+            "{name} ({})",
+            crate::prompt::short_fingerprint(&p.endpoint_id)
+        )
+    };
     let list = |ps: &[&PendingInvite]| {
         ps.iter()
-            .map(|p| format!("  {}  {}", short_id(&p.invite_id), safe(&p.sender_name)))
+            .map(|p| format!("  {}  {}", short_id(&p.invite_id), label(p)))
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let found = |p: &PendingInvite| (p.invite_id.clone(), label(p));
     let Some(q) = query else {
         return match pending.as_slice() {
             [] => bail!("no pending invites"),
-            [one] => Ok(one.invite_id.clone()),
+            [one] if paired_name(one).is_some() => Ok(found(one)),
+            [one] => bail!(
+                "the pending invite is from an unpaired device; name it by id:\n{}",
+                list(&[one])
+            ),
             many => bail!(
                 "{} invites are pending; name one:\n{}",
                 many.len(),
@@ -685,16 +713,16 @@ async fn resolve_invite(c: &mut Client, query: Option<&str>) -> Result<String> {
         };
     };
     match pick_by_id(&pending, |p| p.invite_id.as_str(), q) {
-        Ok(Some(p)) => return Ok(p.invite_id.clone()),
+        Ok(Some(p)) => return Ok(found(p)),
         Err(hits) => bail!("{q:?} matches several invites:\n{}", list(&hits)),
         Ok(None) => {}
     }
     let by_name: Vec<&PendingInvite> = pending
         .iter()
-        .filter(|p| p.sender_name.trim().eq_ignore_ascii_case(q.trim()))
+        .filter(|p| paired_name(p).is_some_and(|n| n.trim().eq_ignore_ascii_case(q.trim())))
         .collect();
     match by_name.as_slice() {
-        [one] => Ok(one.invite_id.clone()),
+        [one] => Ok(found(one)),
         [] => bail!("no pending invite matches {q:?}; see `dashbeam inbox`"),
         many => bail!("{q:?} matches several invites:\n{}", list(many)),
     }
@@ -1170,14 +1198,17 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
             })
         }
         Some(InboxAction::Accept { invite, no_wait }) => {
-            let invite_id = resolve_invite(&mut c, invite.as_deref()).await?;
+            let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
+            if !json {
+                eprintln!("accepting from {from}");
+            }
             let rec: TransferRecord = c.call(Request::AcceptIncoming { invite_id }).await?;
             finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
         Some(InboxAction::Decline { invite }) => {
-            let invite_id = resolve_invite(&mut c, invite.as_deref()).await?;
+            let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
             let _: Value = c.call(Request::DeclineIncoming { invite_id }).await?;
-            emit(json, &Value::Null, || println!("declined"))
+            emit(json, &Value::Null, || println!("declined {from}"))
         }
     }
 }
