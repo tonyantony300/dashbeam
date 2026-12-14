@@ -36,6 +36,10 @@ pub struct ReceiveOptions {
     /// instead of writing a file. A hint only — anything that is not one small
     /// UTF-8 entry is still exported as usual.
     pub as_message: bool,
+    /// Refuse the download if a top-level item's name starts with `.`. For a
+    /// folder the user works in, where a sender-named `.git` or `.ssh` could
+    /// plant hooks or keys.
+    pub no_hidden_top_level: bool,
 }
 
 #[derive(Clone, Debug)]

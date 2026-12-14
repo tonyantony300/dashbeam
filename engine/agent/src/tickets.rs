@@ -260,6 +260,7 @@ impl AgentService {
             message: false,
         });
         self.cancels.register(&rec.id);
+        let chosen = dir.is_some();
         let out_dir = dir.unwrap_or_else(|| {
             self.config()
                 .receive_dir(self.data_dir())
@@ -269,7 +270,7 @@ impl AgentService {
         self.spawn_fill_record_names(rec.id.clone(), ticket.to_string());
         let svc = self.clone();
         let (id, ticket) = (rec.id.clone(), ticket.to_string());
-        tokio::spawn(async move { svc.receive_into(id, ticket, out_dir, None).await });
+        tokio::spawn(async move { svc.receive_into(id, ticket, out_dir, None, chosen).await });
         Ok(rec)
     }
 }

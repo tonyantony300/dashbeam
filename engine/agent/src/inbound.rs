@@ -775,12 +775,13 @@ impl AgentService {
         as_message: Option<String>,
         dir: Option<PathBuf>,
     ) {
+        let chosen = dir.is_some();
         let output_dir = dir.unwrap_or_else(|| {
             self.config()
                 .receive_dir(self.data_dir())
                 .join(sender_folder(name, endpoint_id))
         });
-        self.receive_into(rec_id, ticket, output_dir, as_message)
+        self.receive_into(rec_id, ticket, output_dir, as_message, chosen)
             .await;
     }
 
@@ -788,13 +789,17 @@ impl AgentService {
     /// terminal update. Shared by paired invites and ticket receives. With
     /// `as_message` (the sender's claimed name), valid message text goes to
     /// the messages instead of a file; anything else is saved as a file.
+    /// `chosen`: the caller picked `output_dir` (a shell's current folder or
+    /// `--out`). If it already has files, hidden top-level items are refused.
     pub(crate) async fn receive_into(
         &self,
         rec_id: String,
         ticket: String,
         output_dir: PathBuf,
         as_message: Option<String>,
+        chosen: bool,
     ) {
+        let no_hidden = chosen && has_entries(&output_dir);
         // `cancel_transfer` already finalized it.
         let Some(mut cancel_rx) = self.cancels.start(&rec_id) else {
             return;
@@ -820,6 +825,7 @@ impl AgentService {
                 ticket,
                 output_dir,
                 as_message.is_some(),
+                no_hidden,
                 progress.clone(),
                 cancel_rx,
             )
@@ -887,6 +893,7 @@ impl AgentService {
             magic_ipv4_addr: None,
             magic_ipv6_addr: None,
             as_message,
+            no_hidden_top_level: false,
         })
     }
 
@@ -895,6 +902,7 @@ impl AgentService {
         ticket: String,
         output_dir: PathBuf,
         as_message: bool,
+        no_hidden_top_level: bool,
         progress: Arc<ReceiveProgress>,
         cancel_rx: oneshot::Receiver<()>,
     ) -> Result<engine::ReceiveResult> {
@@ -909,7 +917,8 @@ impl AgentService {
                 tracing::warn!("could not record staged receive store: {e:#}");
             }
         }
-        let options = self.receive_options(Some(output_dir), as_message)?;
+        let mut options = self.receive_options(Some(output_dir), as_message)?;
+        options.no_hidden_top_level = no_hidden_top_level;
         let result = engine::download(ticket, options, Some(progress), cancel_rx).await;
         // A failed download keeps its store to resume from; the prune drops it later.
         if let Some(store) = store.filter(|s| result.is_ok() && !s.exists()) {
@@ -1023,6 +1032,13 @@ fn failure_message(e: &anyhow::Error, kind: TransferKind) -> String {
 }
 
 /// Peer-chosen name made safe as one path component; falls back to a short id.
+/// Whether `dir` holds anything besides partial-download stores.
+fn has_entries(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut it| {
+        it.any(|e| e.is_ok_and(|e| engine::partial_store_hash(&e.path()).is_none()))
+    })
+}
+
 fn sender_folder(name: &str, endpoint_id: &str) -> String {
     let short: String = endpoint_id.chars().take(12).collect();
     let fallback = if short.is_empty() {

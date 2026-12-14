@@ -151,6 +151,13 @@ pub async fn download(
             0
         }
         None => {
+            if options.no_hidden_top_level {
+                if let Some(name) = hidden_top_level(&downloaded.collection) {
+                    anyhow::bail!(
+                        "refusing to save the hidden item {name:?} into a folder that already has files; save it into an empty folder"
+                    );
+                }
+            }
             let export_start = std::time::Instant::now();
             let stop = Arc::new(AtomicBool::new(false));
             let outcome = {
@@ -267,6 +274,15 @@ async fn remove_store_dir(path: std::path::PathBuf) {
     }
 }
 
+/// The first top-level name in `collection` that starts with `.`.
+fn hidden_top_level(collection: &Collection) -> Option<String> {
+    collection
+        .iter()
+        .filter_map(|(name, _)| name.split('/').next())
+        .find(|top| top.starts_with('.'))
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,6 +290,25 @@ mod tests {
     use protocol::{AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions};
     use std::io::Write;
     use tempfile::NamedTempFile;
+
+    #[test]
+    fn hidden_top_level_looks_only_at_the_top() {
+        let h = iroh_blobs::Hash::new(b"x");
+        let c: Collection = [
+            ("docs/.gitignore".to_string(), h),
+            ("report.pdf".to_string(), h),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(hidden_top_level(&c), None);
+        let c: Collection = [
+            ("a.txt".to_string(), h),
+            (".git/hooks/pre-commit".to_string(), h),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(hidden_top_level(&c).as_deref(), Some(".git"));
+    }
 
     #[tokio::test]
     async fn test_fetch_metadata_e2e() {
