@@ -571,13 +571,12 @@ async fn show_provide_progress_with_logging(
                                             let active_count = {
                                                 let mut session = session_task.lock().await;
                                                 let bytes_sent = session.ledger.request_bytes(key);
+                                                // Progress keeps a near-complete abort's bytes,
+                                                // but only a completed request counts as delivered.
                                                 let credited = transfer_payload_complete(
                                                     bytes_sent,
                                                     total_collection_size_task,
                                                 );
-                                                if credited {
-                                                    delivered_peers_task.fetch_add(1, Ordering::SeqCst);
-                                                }
                                                 session.ledger.retire(key, credited);
                                                 session.ledger.active_requests()
                                             };
