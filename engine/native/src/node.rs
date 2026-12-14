@@ -410,7 +410,11 @@ impl ControlProtocol {
                         pairing_status: PairingStatus::Active,
                         trusted: false,
                     };
-                    let _ = self.ctx.paired_store.remember(device);
+                    // Don't allow, announce or vote Remember for a pairing we failed to save.
+                    self.ctx
+                        .paired_store
+                        .remember(device)
+                        .context("save paired device")?;
                     self.allow_peer(remote).await;
                     self.ctx.paired_connections.refresh().await;
 
