@@ -175,6 +175,38 @@ async fn foreign_pipe_marker_is_not_running() {
     }
 }
 
+/// Requests sent without waiting for each reply still get one reply each,
+/// in order, even when the first is a message wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipelined_request_after_wait_messages_gets_a_reply() {
+    let fx = Fixture::start().await;
+    let sock = agent::paths::socket_path(fx.dir.path());
+    let stream = ipc::transport::connect(&sock).await.unwrap();
+    let (r, mut w) = ipc::transport::split(stream);
+    let mut lines = BufReader::new(r).lines();
+    let hello = format!("{{\"hello\":{{\"version\":{}}}}}\n", ipc::PROTOCOL_VERSION);
+    w.write_all(hello.as_bytes()).await.unwrap();
+    lines.next_line().await.unwrap().expect("hello reply");
+
+    w.write_all(b"{\"op\":\"wait_messages\",\"timeout_secs\":1}\n{\"op\":\"identity\"}\n")
+        .await
+        .unwrap();
+    let ten = std::time::Duration::from_secs(10);
+    let line = tokio::time::timeout(ten, lines.next_line()).await;
+    let first: serde_json::Value =
+        serde_json::from_str(&line.unwrap().unwrap().expect("wait reply")).unwrap();
+    assert_eq!(first["ok"], serde_json::json!([]), "{first}");
+    let line = tokio::time::timeout(ten, lines.next_line()).await;
+    let second: serde_json::Value =
+        serde_json::from_str(&line.unwrap().unwrap().expect("identity reply")).unwrap();
+    assert_eq!(
+        second["ok"]["endpoint_id"].as_str(),
+        Some(fx.svc.identity().endpoint_id.as_str()),
+        "{second}"
+    );
+    fx.stop().await;
+}
+
 #[test]
 fn request_wire_shape() {
     let v = serde_json::to_value(Request::SendToDevice {

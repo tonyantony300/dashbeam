@@ -376,7 +376,16 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
         return;
     }
 
-    while let Ok(Some(line)) = lines.next_line().await {
+    // A request read early while a message wait was pending.
+    let mut pending: Option<String> = None;
+    loop {
+        let line = match pending.take() {
+            Some(line) => line,
+            None => match lines.next_line().await {
+                Ok(Some(line)) => line,
+                _ => break,
+            },
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -391,8 +400,9 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
             }
         };
         if let Request::WaitMessages { timeout_secs } = req {
-            if !wait_messages(&ctx, &mut lines, &mut w, timeout_secs).await {
-                return;
+            match wait_messages(&ctx, &mut lines, &mut w, timeout_secs).await {
+                Some(next) => pending = next,
+                None => return,
             }
             continue;
         }
@@ -415,19 +425,29 @@ async fn handle_conn(ctx: Arc<Ctx>, stream: transport::Stream) {
 
 /// `WaitMessages`, which hands each message out once: a client that hangs
 /// up while waiting takes nothing, and a batch whose reply can't be written
-/// goes back to unread. Returns `false` when the connection is done.
+/// goes back to unread. Returns `None` when the connection is done, else a
+/// request the client pipelined behind the wait, to run next.
 async fn wait_messages(
     ctx: &Ctx,
     lines: &mut Lines<BufReader<transport::ReadHalf>>,
     w: &mut transport::WriteHalf,
     timeout_secs: u64,
-) -> bool {
+) -> Option<Option<String>> {
     let messages = ctx.svc.messages();
+    let wait = messages.wait_unread(capped(timeout_secs));
+    tokio::pin!(wait);
+    let mut next = None;
     let got = tokio::select! {
-        got = messages.wait_unread(capped(timeout_secs)) => got,
-        // Requests on a connection run in order, so the client sends nothing
-        // more until it has the reply: anything read here means it left.
-        _ = lines.next_line() => return false,
+        got = &mut wait => got,
+        read = lines.next_line() => match read {
+            // Pipelined: finish this wait (no longer watching for a hang-up),
+            // then run that request.
+            Ok(Some(line)) => {
+                next = Some(line);
+                wait.await
+            }
+            _ => return None,
+        },
     };
     let reply = match serde_json::to_value(&got) {
         Ok(v) => Reply::Ok(v),
@@ -435,9 +455,9 @@ async fn wait_messages(
     };
     if write_reply(w, &reply).await.is_err() {
         messages.mark_unread(got.iter().map(|m| m.seq));
-        return false;
+        return None;
     }
-    true
+    Some(next)
 }
 
 fn require_absolute(cwd: &Path) -> Result<()> {
