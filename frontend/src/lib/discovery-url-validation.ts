@@ -76,6 +76,29 @@ export function nostrRelayValidationMessageKey(url: string): string | null {
 	return isValidNostrRelayUrl(url) ? null : NOSTR_RELAY_INVALID_MESSAGE_KEY
 }
 
+/**
+ * Whether two Nostr relay URLs name the same relay.
+ *
+ * The engine reports probe results in `Url::parse`'s serialized form, which
+ * lowercases the host and drops a default port, so `wss://RELAY.example:443`
+ * comes back as `wss://relay.example/`. Both sides are canonicalized the same
+ * way here; anything that does not parse is compared trimmed, which keeps a
+ * half-typed draft matching only itself.
+ */
+export function sameRelayUrl(a: string, b: string): boolean {
+	const canonical = (value: string): string => {
+		const trimmed = value.trim()
+		try {
+			// `.href` is what `Url::to_string` prints for the same input: lower
+			// host, no default port, a trailing slash on a bare origin.
+			return new URL(trimmed).href
+		} catch {
+			return trimmed
+		}
+	}
+	return canonical(a) === canonical(b)
+}
+
 function isValidDnsOriginLabel(label: string): boolean {
 	if (label.length === 0 || label.length > 63) return false
 	if (!/^[a-z0-9]/i.test(label[0]) || !/[a-z0-9]$/i.test(label)) return false

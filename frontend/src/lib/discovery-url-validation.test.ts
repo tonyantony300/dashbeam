@@ -8,6 +8,7 @@ import {
 	dnsOriginValidationMessageKey,
 	isValidDiscoveryUrl,
 	isValidDnsOrigin,
+	sameRelayUrl,
 } from './discovery-url-validation.js'
 
 describe('discovery (pkarr) URL validation', () => {
@@ -52,6 +53,43 @@ describe('discovery (pkarr) URL validation', () => {
 			DISCOVERY_URL_INVALID_MESSAGE_KEY,
 			'settings.network.discovery.urlInvalidHint'
 		)
+	})
+})
+
+describe('relay URL matching', () => {
+	it('matches the engine’s serialized form of the same relay', () => {
+		// A probe returns what `Url::parse` prints: lowercase host, no default
+		// port, a trailing slash.
+		assert.equal(
+			sameRelayUrl('wss://RELAY.example:443', 'wss://relay.example/'),
+			true
+		)
+		assert.equal(
+			sameRelayUrl('ws://127.0.0.1:8080', 'ws://127.0.0.1:8080/'),
+			true
+		)
+		assert.equal(
+			sameRelayUrl('  wss://relay.example  ', 'wss://relay.example'),
+			true
+		)
+	})
+
+	it('keeps different relays apart', () => {
+		assert.equal(
+			sameRelayUrl('wss://relay.example', 'wss://other.example'),
+			false
+		)
+		assert.equal(
+			sameRelayUrl('wss://relay.example:8443', 'wss://relay.example'),
+			false
+		)
+		assert.equal(sameRelayUrl('ws://127.0.0.1:8080', 'ws://127.0.0.1:8081'), false)
+	})
+
+	it('compares unparseable drafts trimmed', () => {
+		assert.equal(sameRelayUrl(' wss://still/', 'wss://still/'), true)
+		assert.equal(sameRelayUrl('', ''), true)
+		assert.equal(sameRelayUrl('not a url', 'not a url'), true)
 	})
 })
 

@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type ChangeEvent } from 'react'
+import { useRef, useState, type ChangeEvent } from 'react'
 import { invoke } from '@/lib/platform-api'
 import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
@@ -17,6 +17,7 @@ import {
 	isValidDiscoveryUrl,
 	isValidDnsOrigin,
 	isValidNostrRelayUrl,
+	sameRelayUrl,
 } from '../../../lib/discovery-url-validation'
 import {
 	DEFAULT_NOSTR_RELAYS,
@@ -103,22 +104,32 @@ export function DiscoverySettings() {
 	const setDnsOrigin = useAppSettingStore((s) => s.setDnsOrigin)
 	const setNostrRelays = useAppSettingStore((s) => s.setNostrRelays)
 
-	const [isTesting, setIsTesting] = useState(false)
 	const [verifyStatus, setVerifyStatus] = useState<'idle' | 'ok' | 'failed'>(
 		'idle'
 	)
 	const [verifyResult, setVerifyResult] =
 		useState<VerifyDiscoveryResponse | null>(null)
 
+	// The probe that currently owns the busy state, or `null`. Generation alone
+	// cannot release it: a probe invalidated mid-flight would leave "Test
+	// connection" disabled, and a late release could clear a newer probe's
+	// spinner.
+	const [activeProbe, setActiveProbe] = useState(0)
 	// Bumped whenever the form changes underneath a probe. A probe that finishes
 	// after that must not paint its result onto a different configuration: switching
 	// mode mid-test used to leave a "verified" tick on a URL nobody tested.
 	const probeGeneration = useRef(0)
+	const nextProbeId = useRef(0)
 	const invalidateProbe = () => {
 		probeGeneration.current += 1
 		setVerifyStatus('idle')
 		setVerifyResult(null)
+		setActiveProbe(0)
 	}
+	const releaseProbe = (probe: number) => {
+		setActiveProbe((owner) => (owner === probe ? 0 : owner))
+	}
+	const isTesting = activeProbe !== 0
 	if (IS_WEB) return null
 
 	const trimmed = pkarrRelayUrl.trim()
@@ -134,10 +145,12 @@ export function DiscoverySettings() {
 		(url) => !isValidNostrRelayUrl(url)
 	)
 	const relayResults = verifyResult?.relays ?? []
+	// The probe reports URLs as the engine serializes them (lowercase host, no
+	// default port), so match on the canonical form rather than the spelling.
+	const relayResultFor = (url: string) =>
+		relayResults.find((result) => sameRelayUrl(result.url, url))
 	const relayStateFor = (url: string): RelayProbeState => {
-		const match = relayResults.find(
-			(result) => result.url.replace(/\/$/, '') === url.trim().replace(/\/$/, '')
-		)
+		const match = relayResultFor(url)
 		if (!match) return 'idle'
 		return match.ok ? 'ok' : 'failed'
 	}
@@ -197,7 +210,9 @@ export function DiscoverySettings() {
 			return
 		}
 
-		setIsTesting(true)
+		nextProbeId.current += 1
+		const probe = nextProbeId.current
+		setActiveProbe(probe)
 		const generation = probeGeneration.current
 		setVerifyStatus('idle')
 		setVerifyResult(null)
@@ -233,8 +248,9 @@ export function DiscoverySettings() {
 				type: 'error',
 			})
 		} finally {
-			// A newer probe may already own the busy state.
-			if (generation === probeGeneration.current) setIsTesting(false)
+			// Release the busy state only if this probe still owns it: a form
+			// change already released it, and a newer probe must keep its spinner.
+			releaseProbe(probe)
 		}
 	}
 
@@ -250,7 +266,9 @@ export function DiscoverySettings() {
 			return
 		}
 
-		setIsTesting(true)
+		nextProbeId.current += 1
+		const probe = nextProbeId.current
+		setActiveProbe(probe)
 		const generation = probeGeneration.current
 		setVerifyStatus('idle')
 		setVerifyResult(null)
@@ -288,8 +306,9 @@ export function DiscoverySettings() {
 				type: 'error',
 			})
 		} finally {
-			// A newer probe may already own the busy state.
-			if (generation === probeGeneration.current) setIsTesting(false)
+			// Same ownership rule as the custom probe: a form change released
+			// the spinner already, and a newer probe keeps its own.
+			releaseProbe(probe)
 		}
 	}
 
@@ -458,11 +477,7 @@ export function DiscoverySettings() {
 									relayTrimmed.length > 0 &&
 									!isValidNostrRelayUrl(relayTrimmed)
 								const probeState = relayStateFor(relayTrimmed)
-								const probeError = relayResults.find(
-									(result) =>
-										result.url.replace(/\/$/, '') ===
-										relayTrimmed.replace(/\/$/, '')
-								)?.error
+								const probeError = relayResultFor(relayTrimmed)?.error
 								const rowId = `nostr-relay-${index}`
 								return (
 									<div key={rowId} className="space-y-1">
