@@ -74,6 +74,7 @@ struct Inner {
     latest: std::sync::Mutex<Option<EndpointData>>,
     /// Wakes the publisher to start a debounce window.
     dirty: Notify,
+
     /// Set once the publisher loop is running.
     publisher_started: std::sync::atomic::AtomicBool,
     /// Resolved items, so repeated connects to one peer do not each pay for
@@ -171,11 +172,12 @@ impl NostrLookup {
         Self {
             inner: Arc::new(Inner {
                 relays,
-                secret,
+                secret: secret.clone(),
                 direct_addrs,
                 publishes,
                 latest: std::sync::Mutex::new(None),
                 dirty: Notify::new(),
+
                 publisher_started: std::sync::atomic::AtomicBool::new(false),
                 cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             }),
@@ -199,7 +201,6 @@ impl NostrLookup {
             .publisher_started
             .load(std::sync::atomic::Ordering::SeqCst)
     }
-
 
     /// Starts the publisher loop. Only the first call per lookup does anything.
     fn start_publisher(&self) {

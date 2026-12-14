@@ -36,6 +36,8 @@ mod event;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lookup;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod probe;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub mod testing;
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +56,8 @@ pub use event::{build_record_event, NostrEvent};
 pub use keys::NostrKey;
 #[cfg(not(target_arch = "wasm32"))]
 pub use lookup::{NostrLookup, NostrLookupBuilder};
+#[cfg(not(target_arch = "wasm32"))]
+pub use probe::probe_relays;
 
 /// Addressable (NIP-78) parameterized replaceable event kind.
 pub const KIND_ENDPOINT_RECORD: u64 = 30078;

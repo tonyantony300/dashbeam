@@ -74,12 +74,19 @@ impl From<RelayModeOption> for iroh::endpoint::RelayMode {
 /// Discovery (pkarr) mode. `Default` keeps iroh's n0 discovery; `Custom` publishes
 /// and resolves against a self-hosted pkarr relay over HTTPS. When `dns_origin`
 /// is set, resolve also uses real DNS (`DnsAddressLookup`) under that origin.
+///
+/// `Nostr` replaces the pkarr/DNS lookup with signed addressable events on a
+/// set of relays. It changes *how a peer is found*, not how packets reach it:
+/// relays (iroh's) are still what carries traffic when a direct path fails.
 #[derive(Clone, Debug)]
 pub enum DiscoveryModeOption {
     Default,
     Custom {
         pkarr_relay_url: url::Url,
         dns_origin: Option<String>,
+    },
+    Nostr {
+        relays: Vec<url::Url>,
     },
 }
 

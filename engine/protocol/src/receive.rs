@@ -1,10 +1,12 @@
-use crate::send::METADATA_ALPN;
 use crate::progress::{
     duration_ms, split_child_sizes, EmitThrottle, PayloadSizes, SpeedMeter, PROGRESS_MIN_BYTES,
     PROGRESS_MIN_SECS, SPEED_WINDOW_SECS,
 };
+use crate::send::METADATA_ALPN;
 use crate::time_compat::{sleep, timeout, Duration, Instant};
-use crate::types::{get_or_create_secret, AppHandle, DiscoveryModeOption, FileMetadata, ReceiveOptions};
+use crate::types::{
+    get_or_create_secret, AppHandle, DiscoveryModeOption, FileMetadata, ReceiveOptions,
+};
 use iroh::endpoint::presets;
 #[cfg(not(target_arch = "wasm32"))]
 use iroh::{
@@ -247,7 +249,8 @@ impl<'a> ReceiveProgress<'a> {
     /// Ends the wire time without reporting completion, for a download that
     /// still has local checks to pass before it is complete.
     pub fn stop(&mut self) {
-        self.stopped.get_or_insert(self.start.elapsed().as_secs_f64());
+        self.stopped
+            .get_or_insert(self.start.elapsed().as_secs_f64());
     }
 
     /// Reports completion and returns the wire time in milliseconds, up to
@@ -361,11 +364,12 @@ pub async fn fetch_metadata(
 
     let discovery_mode = options.discovery_mode.clone();
     let builder = match &discovery_mode {
-        DiscoveryModeOption::Custom { .. } => Endpoint::builder(presets::Minimal),
+        DiscoveryModeOption::Custom { .. } | DiscoveryModeOption::Nostr { .. } => {
+            Endpoint::builder(presets::Minimal)
+        }
         DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
     };
-    let custom_infra =
-        crate::tls_config::uses_custom_infra(&discovery_mode, &options.relay_mode);
+    let custom_infra = crate::tls_config::uses_custom_infra(&discovery_mode, &options.relay_mode);
     let mut builder = crate::tls_config::with_system_ca_if_custom(builder, custom_infra)
         // METADATA_ALPN only to indicate a metadata fetch
         .alpns(vec![METADATA_ALPN.to_vec()])
@@ -383,13 +387,18 @@ pub async fn fetch_metadata(
                     let mut builder =
                         builder.address_lookup(PkarrResolver::builder(pkarr_relay_url.clone()));
                     if let Some(origin) = dns_origin {
-                        builder =
-                            builder.address_lookup(DnsAddressLookup::builder(origin.clone()));
+                        builder = builder.address_lookup(DnsAddressLookup::builder(origin.clone()));
                     }
                     builder
                 }
-                DiscoveryModeOption::Default => {
-                    builder.address_lookup(DnsAddressLookup::n0_dns())
+                DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
+                DiscoveryModeOption::Nostr { relays } => {
+                    // Resolve only: fetching metadata must not announce this
+                    // device under its endpoint id.
+                    builder.address_lookup(crate::nostr::NostrLookupBuilder::resolve_only(
+                        relays.clone(),
+                        get_or_create_secret()?,
+                    ))
                 }
             };
         }

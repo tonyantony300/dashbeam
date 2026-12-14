@@ -1539,7 +1539,10 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
 pub async fn verify_discovery(
     discovery: DiscoveryConfigArg,
 ) -> Result<VerifyDiscoveryResponse, String> {
-    let url = log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default());
+    let url = match discovery.mode.as_str() {
+        "nostr" => log_safe_url(&discovery.nostr_relays.join(",")),
+        _ => log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default()),
+    };
     engine_verify_discovery(discovery)
         .await
         .inspect_err(|error| {
@@ -1625,6 +1628,10 @@ struct PersistedNetworkSettings {
     discovery_mode: Option<String>,
     pkarr_relay_url: String,
     dns_origin: String,
+    /// Relays for `discovery_mode == "nostr"`. Defaulted so settings written
+    /// before this field existed still parse.
+    #[serde(default)]
+    nostr_relays: Vec<String>,
 }
 
 #[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
@@ -1661,10 +1668,20 @@ impl PersistedNetworkSettings {
     fn discovery_arg(&self) -> Option<DiscoveryConfigArg> {
         let mode = self.discovery_mode.clone()?;
         let custom = mode == "custom";
+        let nostr_mode = mode == "nostr";
         let origin = self.dns_origin.trim();
         Some(DiscoveryConfigArg {
             pkarr_relay_url: custom.then(|| self.pkarr_relay_url.trim().to_string()),
             dns_origin: (custom && !origin.is_empty()).then(|| origin.to_string()),
+            nostr_relays: if nostr_mode {
+                self.nostr_relays
+                    .iter()
+                    .map(|url| url.trim().to_string())
+                    .filter(|url| !url.is_empty())
+                    .collect()
+            } else {
+                Vec::new()
+            },
             mode,
         })
     }
@@ -2623,7 +2640,57 @@ mod tests {
                 assert!(dns_origin.is_none());
             }
             DiscoveryModeOption::Default => panic!("expected custom discovery"),
+            DiscoveryModeOption::Nostr { .. } => panic!("expected custom discovery"),
         }
+    }
+
+    /// A saved `nostr` mode must reach the node at launch, before the webview.
+    #[test]
+    fn startup_network_modes_apply_persisted_nostr_discovery() {
+        let file = settings_file(serde_json::json!({
+            "discoveryMode": "nostr",
+            "nostrRelays": [" wss://nos.lol ", "", "wss://relay.example.com"],
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+
+        match discovery {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), 2, "blank entries are dropped");
+                assert_eq!(relays[0].as_str(), "wss://nos.lol/");
+            }
+            other => panic!("expected nostr discovery, got {other:?}"),
+        }
+    }
+
+    /// Settings written before `nostrRelays` existed must still start the node.
+    #[test]
+    fn startup_network_modes_tolerate_settings_without_nostr_relays() {
+        let file = settings_file(serde_json::json!({
+            "discoveryMode": "nostr",
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+
+        match discovery {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), engine::nostr::DEFAULT_RELAYS.len());
+            }
+            other => panic!("expected nostr discovery with defaults, got {other:?}"),
+        }
+    }
+
+    /// A non-nostr mode must ignore stray relay entries rather than silently
+    /// switching over.
+    #[test]
+    fn startup_network_modes_ignore_relays_for_other_modes() {
+        let file = settings_file(serde_json::json!({
+            "discoveryMode": "default",
+            "nostrRelays": ["wss://nos.lol"],
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+        assert!(matches!(discovery, DiscoveryModeOption::Default));
     }
 
     #[test]
