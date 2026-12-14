@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+﻿import { useRef, useState, type ChangeEvent } from 'react'
 import { invoke } from '@/lib/platform-api'
 import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
@@ -75,6 +75,19 @@ function sanitizeRelayUrlInput(value: string): string {
 	return sanitized.join('')
 }
 
+/**
+ * Keeps the relay editor usable without letting a blank list be persisted.
+ *
+ * An all-blank list reaches Rust as `[]`, which it reads as "nothing configured"
+ * and replaces with the public default relays — so a user who deliberately
+ * removed those would silently get them back after a restart. Keep one blank row
+ * in the UI, but leave the previous value in the store until something valid is
+ * typed.
+ */
+function normalizeRelayDraft(next: string[]): string[] {
+	if (next.some((url) => url.trim().length > 0)) return next
+	return next.length > 0 ? next : ['']
+}
 type RelayProbeState = 'idle' | 'ok' | 'failed'
 
 // Self-hosted and Nostr discovery are only wired up on native platforms for
@@ -97,6 +110,15 @@ export function DiscoverySettings() {
 	const [verifyResult, setVerifyResult] =
 		useState<VerifyDiscoveryResponse | null>(null)
 
+	// Bumped whenever the form changes underneath a probe. A probe that finishes
+	// after that must not paint its result onto a different configuration: switching
+	// mode mid-test used to leave a "verified" tick on a URL nobody tested.
+	const probeGeneration = useRef(0)
+	const invalidateProbe = () => {
+		probeGeneration.current += 1
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+	}
 	if (IS_WEB) return null
 
 	const trimmed = pkarrRelayUrl.trim()
@@ -128,22 +150,20 @@ export function DiscoverySettings() {
 			setNostrRelays([...DEFAULT_NOSTR_RELAYS])
 		}
 		setDiscoveryMode(next)
-		setVerifyStatus('idle')
-		setVerifyResult(null)
+		invalidateProbe()
 	}
 
 	const updateRelayAt = (index: number, value: string) => {
 		const next = [...nostrRelays]
 		next[index] = sanitizeRelayUrlInput(value)
-		setNostrRelays(next)
-		setVerifyStatus('idle')
-		setVerifyResult(null)
+		setNostrRelays(normalizeRelayDraft(next))
+		invalidateProbe()
 	}
 
 	const removeRelayAt = (index: number) => {
-		setNostrRelays(nostrRelays.filter((_, i) => i !== index))
-		setVerifyStatus('idle')
-		setVerifyResult(null)
+		const next = nostrRelays.filter((_, i) => i !== index)
+		setNostrRelays(normalizeRelayDraft(next))
+		invalidateProbe()
 	}
 
 	const addRelayRow = () => {
@@ -153,14 +173,12 @@ export function DiscoverySettings() {
 
 	const updateUrl = (value: string) => {
 		setPkarrRelayUrl(sanitizeUrlInput(value))
-		setVerifyStatus('idle')
-		setVerifyResult(null)
+		invalidateProbe()
 	}
 
 	const updateDnsOrigin = (value: string) => {
 		setDnsOrigin(sanitizeDnsOriginInput(value))
-		setVerifyStatus('idle')
-		setVerifyResult(null)
+		invalidateProbe()
 	}
 
 	const handleTestConnection = async () => {
@@ -180,6 +198,7 @@ export function DiscoverySettings() {
 		}
 
 		setIsTesting(true)
+		const generation = probeGeneration.current
 		setVerifyStatus('idle')
 		setVerifyResult(null)
 		try {
@@ -190,6 +209,8 @@ export function DiscoverySettings() {
 					dns_origin: trimmedOrigin.length > 0 ? trimmedOrigin : null,
 				},
 			})
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('ok')
 			setVerifyResult(result)
 			toastManager.add({
@@ -203,6 +224,8 @@ export function DiscoverySettings() {
 				type: 'success',
 			})
 		} catch (error) {
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('failed')
 			toastManager.add({
 				title: t('settings.network.discovery.verifyFailed'),
@@ -210,7 +233,8 @@ export function DiscoverySettings() {
 				type: 'error',
 			})
 		} finally {
-			setIsTesting(false)
+			// A newer probe may already own the busy state.
+			if (generation === probeGeneration.current) setIsTesting(false)
 		}
 	}
 
@@ -227,6 +251,7 @@ export function DiscoverySettings() {
 		}
 
 		setIsTesting(true)
+		const generation = probeGeneration.current
 		setVerifyStatus('idle')
 		setVerifyResult(null)
 		try {
@@ -240,6 +265,8 @@ export function DiscoverySettings() {
 			})
 			const healthy = result.relays?.filter((r) => r.ok).length ?? 0
 			const total = result.relays?.length ?? meaningfulRelays.length
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('ok')
 			setVerifyResult(result)
 			toastManager.add({
@@ -252,6 +279,8 @@ export function DiscoverySettings() {
 				type: healthy === total ? 'success' : 'error',
 			})
 		} catch (error) {
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('failed')
 			toastManager.add({
 				title: t('settings.network.discovery.verifyFailed'),
@@ -259,7 +288,8 @@ export function DiscoverySettings() {
 				type: 'error',
 			})
 		} finally {
-			setIsTesting(false)
+			// A newer probe may already own the busy state.
+			if (generation === probeGeneration.current) setIsTesting(false)
 		}
 	}
 

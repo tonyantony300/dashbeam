@@ -11,9 +11,14 @@ export const NOSTR_RELAY_INVALID_MESSAGE_KEY =
 	'settings.network.discovery.nostrRelayInvalidHint'
 
 function isLoopbackHost(hostname: string): boolean {
-	return (
-		hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
-	)
+	if (hostname === 'localhost') return true
+	// 127.0.0.0/8 in full, and IPv6 loopback (URL.hostname keeps the brackets).
+	// The engine uses `IpAddr::is_loopback`, so `127.0.0.2` is valid there and
+	// must not be rejected here.
+	if (/^127(?:\.\d{1,3}){3}$/u.test(hostname)) {
+		return hostname.split('.').every((part) => Number(part) <= 255)
+	}
+	return hostname === '[::1]'
 }
 
 /**

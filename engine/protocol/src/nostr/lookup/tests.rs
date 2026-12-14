@@ -276,14 +276,18 @@ async fn wrong_record_signature_is_ignored() {
     let relay = FakeRelay::spawn().await;
     let record = EndpointRecord::new(None, vec!["192.0.2.9:4433".to_string()], now_secs(), 600);
 
-    // A well-formed event for this endpoint whose record signature belongs to
-    // another device: only the payload signature is wrong.
+    // A well-formed event addressed to this endpoint whose record signature
+    // belongs to another device: only the payload signature is wrong.
+    //
+    // The `d` tag must be *ours*, or the relay filters the event out and the
+    // resolver never reaches signature validation — the test would then pass
+    // even with endpoint verification deleted.
     let other = SecretKey::from([90u8; 32]);
     let (other_event, _) = build_record_event(&other, &record, now_secs()).unwrap();
     let key = NostrKey::derive_discovery(&secret.to_bytes()).unwrap();
     let forged = NostrEvent::record(
         &key,
-        other_event.d_tag().unwrap(),
+        &discovery_tag(&secret.public()),
         other_event.record_signature().unwrap(),
         &other_event.content,
         other_event.created_at,

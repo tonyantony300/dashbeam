@@ -1,4 +1,4 @@
-//! Relay URL parsing and the default relay set.
+﻿//! Relay URL parsing and the default relay set.
 //!
 //! Kept free of any platform-specific dependency so the shared config path
 //! (`build_discovery_mode`) can validate a Nostr discovery config on every
@@ -39,32 +39,43 @@ pub fn parse_relays(relays: &[String]) -> anyhow::Result<Vec<Url>> {
     }
     relays
         .iter()
-        .map(|raw| {
-            let url = Url::parse(raw.trim()).map_err(|_| anyhow!("invalid relay url: {raw}"))?;
+        .enumerate()
+        .map(|(index, raw)| {
+            // Errors name the position, never the value: a rejected URL can carry
+            // credentials, and native startup logs these strings.
+            let position = index + 1;
+            let url = Url::parse(raw.trim())
+                .map_err(|_| anyhow!("relay {position} is not a valid URL"))?;
             if url.host_str().is_none() {
-                return Err(anyhow!("relay url has no host: {raw}"));
+                return Err(anyhow!("relay {position} has no host"));
             }
             if !url.username().is_empty() || url.password().is_some() {
-                return Err(anyhow!("relay url must not embed credentials: {raw}"));
+                return Err(anyhow!("relay {position} must not embed credentials"));
             }
             match url.scheme() {
                 "wss" => Ok(url),
                 "ws" if is_loopback_host(&url) => Ok(url),
-                _ => Err(anyhow!("relay url must be wss: {raw}")),
+                _ => Err(anyhow!(
+                    "relay {position} must use wss (plain ws only for loopback)"
+                )),
             }
         })
         .collect()
 }
 
-fn is_loopback_host(url: &Url) -> bool {
-    url.host_str().is_some_and(|host| {
-        let bare = host.trim_start_matches('[').trim_end_matches(']');
-        bare.eq_ignore_ascii_case("localhost")
-            || bare
-                .parse::<std::net::IpAddr>()
-                .map(|addr| addr.is_loopback())
-                .unwrap_or(false)
-    })
+/// True for a loopback host: `localhost`, or any address in a loopback range.
+///
+/// Uses `Url::host()` so IPv6 brackets are handled by the parser, and
+/// `IpAddr::is_loopback` so `127.0.0.0/8` and `::1` match the way the rest of
+/// the engine treats them. One implementation for parsing, record validation and
+/// dialing: three separate copies drifted apart once already.
+pub fn is_loopback_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(addr)) => addr.is_loopback(),
+        Some(url::Host::Ipv6(addr)) => addr.is_loopback(),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +95,8 @@ mod tests {
         assert!(parse_relays(&["ws://127.0.0.1:7777".into()]).is_ok());
         assert!(parse_relays(&["ws://localhost:7777".into()]).is_ok());
         assert!(parse_relays(&["ws://[::1]:7777".into()]).is_ok());
+        // 127.0.0.0/8, like `IpAddr::is_loopback` in the engine.
+        assert!(parse_relays(&["ws://127.0.0.2:7777".into()]).is_ok());
     }
 
     #[test]
@@ -92,6 +105,13 @@ mod tests {
         assert!(parse_relays(&["https://relay.example.com".into()]).is_err());
         assert!(parse_relays(&["not a url".into()]).is_err());
         assert!(parse_relays(&["wss://user:pass@relay.example.com".into()]).is_err());
+        // The error must not echo the URL: it can carry credentials, and startup logs it.
+        let err = parse_relays(&["wss://user:pass@relay.example.com".into()])
+            .expect_err("credentials are rejected");
+        let text = err.to_string();
+        assert!(!text.contains("user"), "{text}");
+        assert!(!text.contains("pass"), "{text}");
+        assert!(text.contains("relay 1"), "{text}");
         assert!(parse_relays(&["wss://".into()]).is_err());
     }
 

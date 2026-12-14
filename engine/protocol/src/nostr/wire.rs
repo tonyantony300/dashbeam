@@ -158,6 +158,9 @@ impl RelayClient {
         let url = self.url.clone();
         let mut collected = Vec::new();
         let collect = async {
+            // A relay that closes without EOSE has not answered.
+            // Reporting success with zero records would read as "not found".
+            let mut eose_seen = false;
             while let Some(frame) = self.stream.next().await {
                 let frame = frame.map_err(|e| anyhow!("recv from {url}: {e}"))?;
                 let Some(text) = frame.as_text() else {
@@ -180,7 +183,8 @@ impl RelayClient {
                     }
                     Some("EOSE") => {
                         if value.get(1).and_then(Value::as_str) == Some(sub_id) {
-                            return Ok(());
+                            eose_seen = true;
+                            break;
                         }
                     }
                     Some("CLOSED") | Some("NOTICE") => {
@@ -192,6 +196,9 @@ impl RelayClient {
                     }
                     _ => {}
                 }
+            }
+            if !eose_seen {
+                bail!("{url} closed the query before EOSE");
             }
             Ok(())
         };
@@ -242,21 +249,12 @@ fn validate_relay_scheme(url: &str) -> anyhow::Result<()> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         bail!("relay url must not embed credentials");
     }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| anyhow!("relay url has no host"))?;
     match parsed.scheme() {
         "wss" => Ok(()),
-        "ws" if host.eq_ignore_ascii_case("localhost") || is_loopback(host) => Ok(()),
+        "ws" if crate::nostr::relays::is_loopback_host(&parsed) => Ok(()),
         "ws" => bail!("relay url must be wss (plain ws only for loopback)"),
         other => bail!("relay scheme {other:?} is not allowed"),
     }
-}
-
-fn is_loopback(host: &str) -> bool {
-    host.parse::<std::net::IpAddr>()
-        .map(|addr| addr.is_loopback())
-        .unwrap_or(false)
 }
 
 #[cfg(test)]

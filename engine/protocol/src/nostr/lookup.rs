@@ -79,7 +79,9 @@ struct Inner {
     publisher_started: std::sync::atomic::AtomicBool,
     /// Resolved items, so repeated connects to one peer do not each pay for
     /// three TLS handshakes.
-    cache: std::sync::Mutex<std::collections::HashMap<EndpointId, (time::Instant, Option<Item>)>>,
+    /// Resolved items, keyed by endpoint. Stores the record's own signed expiry so a
+    /// cached entry never outlives it, independent of the cache age.
+    cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
 }
 
 /// Builds a [`NostrLookup`], registered on the endpoint like any other address
@@ -298,7 +300,7 @@ impl NostrLookup {
     ///
     /// A dead relay, a rejected event, or an expired record all collapse to the
     /// same "not found": the caller decides what to do with it.
-    async fn resolve_uncached(&self, endpoint_id: EndpointId) -> Option<Item> {
+    async fn resolve_uncached(&self, endpoint_id: EndpointId) -> Option<(Item, u64)> {
         let tag = discovery_tag(&endpoint_id);
         if self.inner.relays.is_empty() {
             return None;
@@ -332,32 +334,62 @@ impl NostrLookup {
                 break;
             };
             let Some(candidate) = maybe else { break };
+            // Only records that can actually produce an address take part in the
+            // ranking: a newer record with neither a relay nor addresses would win
+            // on `ts` and then yield nothing, hiding a usable one from another
+            // relay.
             if let Some(record) = candidate {
-                if best.as_ref().is_none_or(|b| record.ts > b.ts) {
+                if record_to_item(endpoint_id, &record).is_some()
+                    && best.as_ref().is_none_or(|b| record.ts > b.ts)
+                {
                     best = Some(record);
                 }
                 grace_deadline.get_or_insert_with(|| time::Instant::now() + GRACE);
             }
         }
-        best.as_ref()
-            .and_then(|record| record_to_item(endpoint_id, record))
+        let record = best?;
+        let item = record_to_item(endpoint_id, &record)?;
+        Some((item, record.exp))
     }
 
-    fn cache_get(&self, endpoint_id: &EndpointId) -> Option<Option<Item>> {
+    /// A cached hit, if it is still both fresh and unexpired.
+    ///
+    /// Misses are never cached: a peer that publishes a moment after we looked
+    /// would otherwise stay invisible for the whole cache TTL. The signed `exp`
+    /// is checked too, so a record accepted just before it lapsed is not served
+    /// from the cache long after.
+    fn cache_get(&self, endpoint_id: &EndpointId) -> Option<Item> {
+        let now = now_secs();
         let cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
         cache
             .get(endpoint_id)
-            .filter(|(at, _)| at.elapsed() < CACHE_TTL)
-            .map(|(_, item)| item.clone())
+            .filter(|cached| cached.at.elapsed() < CACHE_TTL && cached.exp > now)
+            .map(|cached| cached.item.clone())
     }
 
-    fn cache_put(&self, endpoint_id: EndpointId, item: Option<Item>) {
+    fn cache_put(&self, endpoint_id: EndpointId, item: Item, exp: u64) {
         let mut cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
         if cache.len() > 256 {
             cache.clear();
         }
-        cache.insert(endpoint_id, (time::Instant::now(), item));
+        cache.insert(
+            endpoint_id,
+            CachedItem {
+                at: time::Instant::now(),
+                item,
+                exp,
+            },
+        );
     }
+}
+
+/// A resolved item, with the record's own signed expiry for the cache.
+#[derive(Debug)]
+struct CachedItem {
+    at: time::Instant,
+    item: Item,
+    /// Unix seconds; the record is not served from the cache past this.
+    exp: u64,
 }
 
 /// Queries one relay and returns its newest accepted record for `endpoint_id`.
@@ -465,15 +497,15 @@ impl AddressLookup for NostrLookup {
 
     fn resolve(&self, endpoint_id: EndpointId) -> Option<Boxed<Result<Item, LookupError>>> {
         if let Some(cached) = self.cache_get(&endpoint_id) {
-            return Some(stream::iter(cached.into_iter().map(Ok)).boxed());
+            return Some(stream::iter(std::iter::once(Ok(cached))).boxed());
         }
+        // Misses are not cached, so a repeat lookup always re-queries: a peer that
+        // published a moment after the previous attempt must stay findable.
         let (tx, rx) = mpsc::channel::<Result<Item, LookupError>>(4);
         let this = self.clone();
         let task = tokio::spawn(async move {
-            let item = this.resolve_uncached(endpoint_id).await;
-            let cached = item.clone();
-            this.cache_put(endpoint_id, cached);
-            if let Some(item) = item {
+            if let Some((item, exp)) = this.resolve_uncached(endpoint_id).await {
+                this.cache_put(endpoint_id, item.clone(), exp);
                 let _ = tx.send(Ok(item)).await;
             }
         });

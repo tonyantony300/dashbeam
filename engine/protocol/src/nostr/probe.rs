@@ -106,6 +106,12 @@ async fn probe_on(url: &Url) -> anyhow::Result<()> {
             "the relay accepted the record but did not return it on lookup"
         ));
     };
+    // Verify the whole envelope, the way a normal lookup does: a relay that keeps
+    // the id and payload but rewrites created_at (or any other field) would
+    // otherwise pass the probe and fail the real thing.
+    found
+        .verify()
+        .map_err(|err| anyhow::anyhow!("the relay returned an altered event: {err:#}"))?;
     accept_record(
         &secret.public(),
         found.content.as_bytes(),

@@ -1,4 +1,4 @@
-//! The signed payload of a discovery record.
+﻿//! The signed payload of a discovery record.
 //!
 //! Wire shape: a small JSON body, plus an ed25519 signature by the iroh
 //! endpoint key over a domain-separated message. The message binds the body to
@@ -70,7 +70,7 @@ impl EndpointRecord {
         }
     }
 
-    /// The message the endpoint key signs: domain ‖ endpoint id ‖ body.
+    /// The message the endpoint key signs: domain â€– endpoint id â€– body.
     ///
     /// `body` must be the exact bytes that travel in the event, not a
     /// re-serialization of `self`.
@@ -157,21 +157,12 @@ fn validate_relay_url(url_str: &str) -> anyhow::Result<()> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         bail!("relay url must not embed credentials");
     }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| anyhow!("relay url has no host"))?;
     match parsed.scheme() {
         "https" => Ok(()),
-        "http" if host.eq_ignore_ascii_case("localhost") || is_loopback(host) => Ok(()),
+        "http" if super::relays::is_loopback_host(&parsed) => Ok(()),
         "http" => bail!("relay url must be https (plain http only for loopback)"),
         other => bail!("relay url scheme {other:?} is not allowed"),
     }
-}
-
-fn is_loopback(host: &str) -> bool {
-    host.parse::<std::net::IpAddr>()
-        .map(|addr| addr.is_loopback())
-        .unwrap_or(false)
 }
 
 /// The `d` tag value for an endpoint: a namespaced hash of its id.
@@ -195,7 +186,7 @@ pub fn discovery_tag(endpoint_id: &EndpointId) -> String {
 /// `sha2` sits behind the `nostr-discovery` feature, so this is the spec
 /// fallback: the tag stays derivable whether or not that feature is compiled,
 /// which keeps the shared config path and the frontend contract testable on any
-/// build. Not a hot path — one hash per publish or resolve.
+/// build. Not a hot path â€” one hash per publish or resolve.
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
