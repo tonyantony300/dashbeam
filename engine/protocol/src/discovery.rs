@@ -1,4 +1,4 @@
-use crate::types::DiscoveryModeOption;
+﻿use crate::types::DiscoveryModeOption;
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -145,9 +145,7 @@ pub fn build_discovery_mode(
             }
             "nostr" => {
                 if cfg!(target_arch = "wasm32") {
-                    return Err(
-                        "Nostr discovery is not available in the browser build".to_string()
-                    );
+                    return Err("Nostr discovery is not available in the browser build".to_string());
                 }
                 let relays = if arg.nostr_relays.is_empty() {
                     crate::nostr::default_relays()
@@ -194,7 +192,7 @@ pub struct VerifyDiscoveryResponse {
 /// Checks a discovery configuration end to end.
 ///
 /// - `custom`: publishes a throwaway record (PUT) and reads it back (GET) over
-///   HTTPS, against that server only â€” no relay, no n0 infra. Does not validate
+///   HTTPS, against that server only Ã¢â‚¬â€ no relay, no n0 infra. Does not validate
 ///   NS delegation / port 53 (`dns_origin`).
 /// - `nostr`: for every configured relay, publishes a throwaway record and reads
 ///   it back, reporting each relay separately. One dead relay does not fail the
@@ -504,8 +502,8 @@ mod tests {
         }
     }
 
-    /// The test must exercise the self-hosted server itself â€” publish and
-    /// lookup â€” not merely whether some relay is reachable.
+    /// The test must exercise the self-hosted server itself Ã¢â‚¬â€ publish and
+    /// lookup Ã¢â‚¬â€ not merely whether some relay is reachable.
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn verify_discovery_publishes_then_resolves_on_the_custom_server() {
