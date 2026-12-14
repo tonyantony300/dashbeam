@@ -21,6 +21,9 @@
 //! - **Only the publisher publishes.** A lookup can be built [`resolve_only`],
 //!   which is what a receiver uses: accepting a ticket should never announce
 //!   this device.
+//! - **A replaced publisher stops.** The publisher task holds a weak handle and
+//!   exits when its lookup is dropped, so a discovery reconfigure cannot leave a
+//!   worker signing and republishing to the relays the user just removed.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -73,15 +76,55 @@ struct Inner {
     /// The most recent data iroh reported, ready for the publisher task.
     latest: std::sync::Mutex<Option<EndpointData>>,
     /// Wakes the publisher to start a debounce window.
-    dirty: Notify,
+    ///
+    /// Shared with the publisher task so it can keep waiting while holding only
+    /// a `std::sync::Weak` reference to this `Inner`; see
+    /// [`NostrLookup::start_publisher`].
+    dirty: Arc<Notify>,
 
     /// Set once the publisher loop is running.
     publisher_started: std::sync::atomic::AtomicBool,
+    /// How often the publisher republishes on its own. Production uses
+    /// [`REPUBLISH_SECS`]; tests compress it so a leaked worker's next tick is
+    /// observable.
+    republish: Duration,
     /// Resolved items, so repeated connects to one peer do not each pay for
     /// three TLS handshakes.
     /// Resolved items, keyed by endpoint. Stores the record's own signed expiry so a
     /// cached entry never outlives it, independent of the cache age.
     cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // Wake a parked publisher so it can observe the failed upgrade and exit
+        // now instead of sleeping out the republish interval. `notify_one`
+        // stores a permit when the task has not registered yet, so the wakeup
+        // cannot be lost in the drop-before-first-poll race.
+        self.dirty.notify_one();
+    }
+}
+
+impl Inner {
+    /// Builds the record to publish from iroh's data, or `None` when there is
+    /// nothing worth publishing yet.
+    fn record_from(&self, data: &EndpointData) -> Option<EndpointRecord> {
+        let relay_url = data.relay_urls().next().map(|u| u.to_string());
+        let addrs = if self.direct_addrs {
+            data.ip_addrs().map(|a| a.to_string()).collect()
+        } else {
+            Vec::new()
+        };
+        if relay_url.is_none() && addrs.is_empty() {
+            return None;
+        }
+        Some(EndpointRecord::new(
+            relay_url,
+            addrs,
+            now_secs(),
+            RECORD_TTL_SECS,
+        ))
+    }
 }
 
 /// Builds a [`NostrLookup`], registered on the endpoint like any other address
@@ -178,9 +221,10 @@ impl NostrLookup {
                 direct_addrs,
                 publishes,
                 latest: std::sync::Mutex::new(None),
-                dirty: Notify::new(),
+                dirty: Arc::new(Notify::new()),
 
                 publisher_started: std::sync::atomic::AtomicBool::new(false),
+                republish: Duration::from_secs(REPUBLISH_SECS),
                 cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             }),
         }
@@ -204,7 +248,31 @@ impl NostrLookup {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// A weak handle for asserting that the publisher does not retain a
+    /// replaced lookup (test-only introspection).
+    #[cfg(test)]
+    fn inner_weak(&self) -> std::sync::Weak<Inner> {
+        Arc::downgrade(&self.inner)
+    }
+
+    /// Overrides the self-republish interval. Production keeps
+    /// [`REPUBLISH_SECS`]; tests compress time so a worker that outlives its
+    /// lookup is caught within a test budget.
+    #[cfg(test)]
+    fn with_republish_interval(mut self, every: Duration) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("a lookup has no clones before its publisher starts")
+            .republish = every;
+        self
+    }
+
     /// Starts the publisher loop. Only the first call per lookup does anything.
+    ///
+    /// The loop holds a `Weak` reference, never a strong one across its wait:
+    /// a discovery reconfigure replaces the lookup, and the worker must observe
+    /// the failed upgrade and exit instead of signing and publishing to the
+    /// relays the user just removed. The shared `dirty` handle keeps the wakeup
+    /// channel alive without keeping the lookup alive.
     fn start_publisher(&self) {
         if !self.inner.publishes {
             return;
@@ -216,50 +284,49 @@ impl NostrLookup {
         {
             return;
         }
-        let inner = self.inner.clone();
-        let lookup = Self {
-            inner: inner.clone(),
-        };
+        let weak = Arc::downgrade(&self.inner);
+        let dirty = self.inner.dirty.clone();
+        let republish_every = self.inner.republish;
         tokio::spawn(async move {
-            let mut republish_at = time::Instant::now() + Duration::from_secs(REPUBLISH_SECS);
+            let mut republish_at = time::Instant::now() + republish_every;
             loop {
-                // Wake on the next address change, the next republish, or both.
+                // Leave before parking if the lookup went away while we were
+                // publishing; otherwise this worker would idle for a whole
+                // republish interval after a reconfigure.
+                if weak.strong_count() == 0 {
+                    debug!("nostr publisher exiting: its lookup was dropped");
+                    return;
+                }
+                // Wake on the next address change, the next republish, or the
+                // lookup being dropped.
                 let until_republish = republish_at.saturating_duration_since(time::Instant::now());
-                let triggered = time::timeout(until_republish, inner.dirty.notified()).await;
-                let republish = triggered.is_err();
-                if !republish {
+                let triggered = time::timeout(until_republish, dirty.notified()).await;
+                if triggered.is_ok() {
                     // Address changed: coalesce the burst before publishing.
+                    // A drop notification wakes us too, so leave now rather
+                    // than sleeping the debounce out after a reconfigure. Only
+                    // the shared wake handle is held across this sleep.
+                    if weak.strong_count() == 0 {
+                        debug!("nostr publisher exiting: its lookup was dropped");
+                        return;
+                    }
                     time::sleep(PUBLISH_DEBOUNCE).await;
                 }
-                republish_at = time::Instant::now() + Duration::from_secs(REPUBLISH_SECS);
+                // Upgrade only for the work itself. Holding this handle across
+                // the wait is what used to keep a replaced lookup alive forever.
+                let Some(inner) = weak.upgrade() else {
+                    debug!("nostr publisher exiting: its lookup was dropped");
+                    return;
+                };
+                republish_at = time::Instant::now() + republish_every;
                 let data = {
                     let latest = inner.latest.lock().unwrap_or_else(|p| p.into_inner());
                     latest.clone()
                 };
                 let Some(data) = data else { continue };
-                lookup.publish_now(&data);
+                Self::publish_now(&inner, &data);
             }
         });
-    }
-
-    /// Builds the record to publish from iroh's data, or `None` when there is
-    /// nothing worth publishing yet.
-    fn record_from(&self, data: &EndpointData) -> Option<EndpointRecord> {
-        let relay_url = data.relay_urls().next().map(|u| u.to_string());
-        let addrs = if self.inner.direct_addrs {
-            data.ip_addrs().map(|a| a.to_string()).collect()
-        } else {
-            Vec::new()
-        };
-        if relay_url.is_none() && addrs.is_empty() {
-            return None;
-        }
-        Some(EndpointRecord::new(
-            relay_url,
-            addrs,
-            now_secs(),
-            RECORD_TTL_SECS,
-        ))
     }
 
     /// Publishes to every relay in parallel; failures are logged, not raised.
@@ -284,15 +351,17 @@ impl NostrLookup {
         }
     }
 
-    fn publish_now(&self, data: &EndpointData) {
-        let Some(record) = self.record_from(data) else {
+    /// Signs and fans out one record. The fan-out tasks are short-lived and
+    /// only carry the event and relay URLs, never a handle to the lookup.
+    fn publish_now(inner: &Inner, data: &EndpointData) {
+        let Some(record) = inner.record_from(data) else {
             return;
         };
-        let Ok((event, _body)) = build_record_event(&self.inner.secret, &record, now_secs()) else {
+        let Ok((event, _body)) = build_record_event(&inner.secret, &record, now_secs()) else {
             debug!("nostr: could not build a record event");
             return;
         };
-        let relays = self.inner.relays.clone();
+        let relays = inner.relays.clone();
         tokio::spawn(Self::publish_all(relays, event));
     }
 

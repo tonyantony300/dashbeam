@@ -110,7 +110,7 @@ fn record_is_built_from_endpoint_data() {
     let data = data_with(Some("https://relay.example.com"), Some("192.0.2.9:4433"));
 
     let lookup = NostrLookup::new(vec![], secret.clone(), false);
-    let record = lookup.record_from(&data).expect("record");
+    let record = lookup.inner.record_from(&data).expect("record");
     assert_eq!(
         record.relay_url.as_deref(),
         Some("https://relay.example.com/"),
@@ -119,14 +119,14 @@ fn record_is_built_from_endpoint_data() {
     assert!(record.addrs.is_empty(), "direct addrs are opt-in");
 
     let lookup = NostrLookup::new(vec![], secret, true);
-    let record = lookup.record_from(&data).expect("record");
+    let record = lookup.inner.record_from(&data).expect("record");
     assert_eq!(record.addrs, vec!["192.0.2.9:4433".to_string()]);
 }
 
 #[test]
 fn empty_endpoint_data_publishes_nothing() {
     let lookup = NostrLookup::new(vec![], SecretKey::from([8u8; 32]), true);
-    assert!(lookup.record_from(&EndpointData::default()).is_none());
+    assert!(lookup.inner.record_from(&EndpointData::default()).is_none());
 }
 
 #[test]
@@ -171,6 +171,93 @@ async fn publish_is_ignored_by_resolve_only_lookup() {
     assert!(
         !lookup.publisher_started(),
         "a resolve-only lookup never publishes"
+    );
+}
+
+/// A reconfigure drops the endpoint's lookup. The publisher must not be what
+/// keeps the replaced one (and its old relay list and signing key) alive: the
+/// worker used to hold a strong `Arc<Inner>` and republish to removed relays
+/// every 30 minutes for as long as the app ran.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_lookup_does_not_keep_its_publisher_alive() {
+    let secret = SecretKey::from([45u8; 32]);
+    // No relays: this exercises the worker's lifetime, not the wire.
+    let lookup = lookup_for(&secret, &[], false);
+    let weak = lookup.inner_weak();
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(lookup.publisher_started());
+
+    // Let the debounce fire so the worker is parked on its next republish.
+    time::sleep(PUBLISH_DEBOUNCE + Duration::from_secs(1)).await;
+    assert!(weak.upgrade().is_some(), "the live lookup is still owned");
+
+    drop(lookup);
+    assert!(
+        weak.upgrade().is_none(),
+        "the publisher must not retain the replaced lookup"
+    );
+}
+
+fn event_frames(relay: &FakeRelay) -> usize {
+    relay
+        .frames()
+        .iter()
+        .filter(|frame| frame.get(0).and_then(Value::as_str) == Some("EVENT"))
+        .count()
+}
+
+/// Waits until `relay` has seen at least `n` `EVENT` frames.
+///
+/// Counts frames rather than stored events: a republish replaces the previous
+/// event with the same `d` tag, so the store would still hold exactly one.
+async fn wait_for_event_frames(relay: &FakeRelay, n: usize, within: Duration) -> bool {
+    time::timeout(within, async {
+        while event_frames(relay) < n {
+            time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
+/// The end-to-end lifetime: after a reconfigure the replaced worker must stop
+/// signing, however long the app stays up. Its next tick is 30 minutes out, so
+/// the interval is compressed here — otherwise this could not be tested at all.
+///
+/// Paused time, like the ownership test: a real clock would have to outrun the
+/// host's two-second thread sleeps, which a test cannot rely on.
+#[tokio::test(start_paused = true)]
+async fn a_replaced_publisher_stops_republishing_to_its_old_relays() {
+    const EVERY: Duration = Duration::from_millis(100);
+    let secret = SecretKey::from([46u8; 32]);
+    let old_relay = FakeRelay::spawn().await;
+    let new_relay = FakeRelay::spawn().await;
+
+    let old = lookup_for(&secret, &[&old_relay.url], false).with_republish_interval(EVERY);
+    old.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(old_relay.wait_for_events(1, WAIT).await, "first publish");
+
+    // A discovery reconfigure: the endpoint's lookup is replaced.
+    drop(old);
+
+    let new = lookup_for(&secret, &[&new_relay.url], false).with_republish_interval(EVERY);
+    new.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(
+        new_relay.wait_for_events(1, WAIT).await,
+        "replacement publish"
+    );
+
+    // Prove the compressed interval is actually in force: the live worker
+    // republishes. Then the replaced worker's own tick has just passed by the
+    // time it would have fired, so quiet on the old relay means stopped.
+    assert!(
+        wait_for_event_frames(&new_relay, 3, WAIT).await,
+        "the live publisher must keep republishing"
+    );
+    assert_eq!(
+        event_frames(&old_relay),
+        1,
+        "the replaced publisher must not republish to the relays it no longer owns"
     );
 }
 
