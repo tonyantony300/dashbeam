@@ -15,12 +15,17 @@
 //! - **Nothing is trusted on arrival.** The event signature, the `d` tag, the
 //!   record signature against the *requested* endpoint id, and the validity
 //!   window are all checked before an address is returned.
+//! - **Publishing is coalesced.** iroh reports every address change; a single
+//!   task debounces them into one fan-out so startup does not publish five
+//!   times and a roaming laptop does not publish on every path.
+//! - **Only the publisher publishes.** A lookup can be built [`resolve_only`],
+//!   which is what a receiver uses: accepting a ticket should never announce
+//!   this device.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::anyhow;
 use iroh::address_lookup::{
     AddressLookup, AddressLookupBuilder, EndpointData, EndpointInfo, Error as LookupError, Item,
 };
@@ -30,11 +35,12 @@ use n0_future::{
     task::AbortOnDropHandle,
     time, StreamExt,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tracing::debug;
 use url::Url;
 
 use super::event::{build_record_event, NostrEvent};
+use super::relays::MAX_RELAYS;
 use super::wire::{Filter, RelayClient};
 use super::{
     accept_record, discovery_tag, EndpointRecord, KIND_ENDPOINT_RECORD, RECORD_TTL_SECS,
@@ -44,14 +50,17 @@ use super::{
 /// Provenance string attached to every [`Item`] this lookup produces.
 pub const PROVENANCE: &str = "nostr";
 
-/// How many relays a lookup may be configured with.
-pub const MAX_RELAYS: usize = 8;
-
 /// Per-operation budget when talking to one relay.
 const RELAY_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// How long to keep listening after the first answer for a fresher record.
 const GRACE: Duration = Duration::from_millis(300);
+
+/// How long address changes are collected before one publish fan-out.
+const PUBLISH_DEBOUNCE: Duration = Duration::from_secs(2);
+
+/// How long a resolved result is reused before the relays are asked again.
+const CACHE_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 struct Inner {
@@ -59,8 +68,17 @@ struct Inner {
     secret: iroh::SecretKey,
     /// Publish direct `ip:port` addresses as well as the home relay.
     direct_addrs: bool,
-    /// The most recently published data, re-sent by the periodic republisher.
-    last: std::sync::Mutex<Option<EndpointData>>,
+    /// `false` for a receiver: resolve only, never announce.
+    publishes: bool,
+    /// The most recent data iroh reported, ready for the publisher task.
+    latest: std::sync::Mutex<Option<EndpointData>>,
+    /// Wakes the publisher to start a debounce window.
+    dirty: Notify,
+    /// Set once the publisher loop is running.
+    publisher_started: std::sync::atomic::AtomicBool,
+    /// Resolved items, so repeated connects to one peer do not each pay for
+    /// three TLS handshakes.
+    cache: std::sync::Mutex<std::collections::HashMap<EndpointId, (time::Instant, Option<Item>)>>,
 }
 
 /// Builds a [`NostrLookup`], registered on the endpoint like any other address
@@ -70,14 +88,30 @@ pub struct NostrLookupBuilder {
     relays: Vec<Url>,
     secret: iroh::SecretKey,
     direct_addrs: bool,
+    publishes: bool,
 }
 
 impl NostrLookupBuilder {
+    /// A lookup that publishes this device's addresses and resolves peers.
     pub fn new(relays: Vec<Url>, secret: iroh::SecretKey) -> Self {
         Self {
             relays,
             secret,
             direct_addrs: false,
+            publishes: true,
+        }
+    }
+
+    /// A lookup that only resolves peers.
+    ///
+    /// Used by the receive path: a device accepting a ticket must not announce
+    /// itself, and has no addresses worth publishing until it shares something.
+    pub fn resolve_only(relays: Vec<Url>, secret: iroh::SecretKey) -> Self {
+        Self {
+            relays,
+            secret,
+            direct_addrs: false,
+            publishes: false,
         }
     }
 
@@ -102,7 +136,12 @@ impl AddressLookupBuilder for NostrLookupBuilder {
             .filter(|url| matches!(url.scheme(), "wss" | "ws"))
             .take(MAX_RELAYS)
             .collect();
-        Ok(NostrLookup::new(relays, self.secret, self.direct_addrs))
+        Ok(NostrLookup::new_inner(
+            relays,
+            self.secret,
+            self.direct_addrs,
+            self.publishes,
+        ))
     }
 }
 
@@ -113,13 +152,32 @@ pub struct NostrLookup {
 }
 
 impl NostrLookup {
+    /// A lookup that publishes and resolves.
     pub fn new(relays: Vec<Url>, secret: iroh::SecretKey, direct_addrs: bool) -> Self {
+        Self::new_inner(relays, secret, direct_addrs, true)
+    }
+
+    /// A lookup that only resolves. See [`NostrLookupBuilder::resolve_only`].
+    pub fn resolve_only(relays: Vec<Url>, secret: iroh::SecretKey) -> Self {
+        Self::new_inner(relays, secret, false, false)
+    }
+
+    fn new_inner(
+        relays: Vec<Url>,
+        secret: iroh::SecretKey,
+        direct_addrs: bool,
+        publishes: bool,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 relays,
                 secret,
                 direct_addrs,
-                last: std::sync::Mutex::new(None),
+                publishes,
+                latest: std::sync::Mutex::new(None),
+                dirty: Notify::new(),
+                publisher_started: std::sync::atomic::AtomicBool::new(false),
+                cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             }),
         }
     }
@@ -127,6 +185,58 @@ impl NostrLookup {
     /// The relays this lookup talks to.
     pub fn relays(&self) -> &[Url] {
         &self.inner.relays
+    }
+
+    /// Whether this lookup announces the device.
+    pub fn publishes(&self) -> bool {
+        self.inner.publishes
+    }
+
+    /// Whether the publisher loop has been started (test-only introspection).
+    #[cfg(test)]
+    pub(crate) fn publisher_started(&self) -> bool {
+        self.inner
+            .publisher_started
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+
+    /// Starts the publisher loop. Only the first call per lookup does anything.
+    fn start_publisher(&self) {
+        if !self.inner.publishes {
+            return;
+        }
+        if self
+            .inner
+            .publisher_started
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let inner = self.inner.clone();
+        let lookup = Self {
+            inner: inner.clone(),
+        };
+        tokio::spawn(async move {
+            let mut republish_at = time::Instant::now() + Duration::from_secs(REPUBLISH_SECS);
+            loop {
+                // Wake on the next address change, the next republish, or both.
+                let until_republish = republish_at.saturating_duration_since(time::Instant::now());
+                let triggered = time::timeout(until_republish, inner.dirty.notified()).await;
+                let republish = triggered.is_err();
+                if !republish {
+                    // Address changed: coalesce the burst before publishing.
+                    time::sleep(PUBLISH_DEBOUNCE).await;
+                }
+                republish_at = time::Instant::now() + Duration::from_secs(REPUBLISH_SECS);
+                let data = {
+                    let latest = inner.latest.lock().unwrap_or_else(|p| p.into_inner());
+                    latest.clone()
+                };
+                let Some(data) = data else { continue };
+                lookup.publish_now(&data);
+            }
+        });
     }
 
     /// Builds the record to publish from iroh's data, or `None` when there is
@@ -183,14 +293,17 @@ impl NostrLookup {
         tokio::spawn(Self::publish_all(relays, event));
     }
 
-    /// Resolved records, absent when nothing usable was found.
-    async fn resolve_once(&self, endpoint_id: EndpointId) -> ViableRecords {
+    /// The best record any relay returns for `endpoint_id`, or `None`.
+    ///
+    /// A dead relay, a rejected event, or an expired record all collapse to the
+    /// same "not found": the caller decides what to do with it.
+    async fn resolve_uncached(&self, endpoint_id: EndpointId) -> Option<Item> {
         let tag = discovery_tag(&endpoint_id);
         if self.inner.relays.is_empty() {
-            return ViableRecords::default();
+            return None;
         }
 
-        let (tx, mut rx) = mpsc::channel::<Option<EndpointRecord>>(8);
+        let (tx, mut rx) = mpsc::channel::<Option<EndpointRecord>>(MAX_RELAYS);
         for url in self.inner.relays.iter() {
             let url = url.clone();
             let tag = tag.clone();
@@ -205,10 +318,12 @@ impl NostrLookup {
         let deadline = time::Instant::now() + RELAY_TIMEOUT + GRACE;
         let mut best: Option<EndpointRecord> = None;
         let mut grace_deadline: Option<time::Instant> = None;
-        while let Some(budget) = match grace_deadline {
-            Some(until) => Some(until.saturating_duration_since(time::Instant::now())),
-            None => Some(deadline.saturating_duration_since(time::Instant::now())),
-        } {
+        loop {
+            let now = time::Instant::now();
+            let budget = match grace_deadline {
+                Some(until) => until.saturating_duration_since(now),
+                None => deadline.saturating_duration_since(now),
+            };
             if budget.is_zero() {
                 break;
             }
@@ -217,35 +332,30 @@ impl NostrLookup {
             };
             let Some(candidate) = maybe else { break };
             if let Some(record) = candidate {
-                let newer = best.as_ref().is_none_or(|b| record.ts > b.ts);
-                if newer {
+                if best.as_ref().is_none_or(|b| record.ts > b.ts) {
                     best = Some(record);
                 }
                 grace_deadline.get_or_insert_with(|| time::Instant::now() + GRACE);
             }
         }
-        ViableRecords::new(best, tag)
-    }
-}
-
-/// A resolved record plus the tag it was found under, so the stream can re-check.
-#[derive(Debug, Default)]
-struct ViableRecords {
-    best: Option<EndpointRecord>,
-    _tag: String,
-}
-
-impl ViableRecords {
-    fn new(best: Option<EndpointRecord>, tag: String) -> Self {
-        Self { best, _tag: tag }
-    }
-
-    fn into_items(self, endpoint_id: EndpointId) -> Vec<Item> {
-        self.best
-            .as_ref()
+        best.as_ref()
             .and_then(|record| record_to_item(endpoint_id, record))
-            .into_iter()
-            .collect()
+    }
+
+    fn cache_get(&self, endpoint_id: &EndpointId) -> Option<Option<Item>> {
+        let cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache
+            .get(endpoint_id)
+            .filter(|(at, _)| at.elapsed() < CACHE_TTL)
+            .map(|(_, item)| item.clone())
+    }
+
+    fn cache_put(&self, endpoint_id: EndpointId, item: Option<Item>) {
+        let mut cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.len() > 256 {
+            cache.clear();
+        }
+        cache.insert(endpoint_id, (time::Instant::now(), item));
     }
 }
 
@@ -336,31 +446,39 @@ fn record_to_item(endpoint_id: EndpointId, record: &EndpointRecord) -> Option<It
 
 impl AddressLookup for NostrLookup {
     fn publish(&self, data: &EndpointData) {
+        if !self.inner.publishes {
+            return;
+        }
         {
-            let mut last = self.inner.last.lock().unwrap_or_else(|p| p.into_inner());
-            // iroh can call this with partial data (e.g. before the relay home
-            // connection exists); never downgrade a record to an empty one.
+            let mut latest = self.inner.latest.lock().unwrap_or_else(|p| p.into_inner());
+            // iroh can report partial data (before the home relay exists);
+            // never let that blank out a record we already have.
             if data.relay_urls().next().is_none() && data.ip_addrs().next().is_none() {
                 return;
             }
-            *last = Some(data.clone());
+            *latest = Some(data.clone());
         }
-        self.publish_now(data);
+        self.start_publisher();
+        self.inner.dirty.notify_one();
     }
 
     fn resolve(&self, endpoint_id: EndpointId) -> Option<Boxed<Result<Item, LookupError>>> {
+        if let Some(cached) = self.cache_get(&endpoint_id) {
+            return Some(stream::iter(cached.into_iter().map(Ok)).boxed());
+        }
         let (tx, rx) = mpsc::channel::<Result<Item, LookupError>>(4);
         let this = self.clone();
         let task = tokio::spawn(async move {
-            let records = this.resolve_once(endpoint_id).await;
-            for item in records.into_items(endpoint_id) {
-                if tx.send(Ok(item)).await.is_err() {
-                    return;
-                }
+            let item = this.resolve_uncached(endpoint_id).await;
+            let cached = item.clone();
+            this.cache_put(endpoint_id, cached);
+            if let Some(item) = item {
+                let _ = tx.send(Ok(item)).await;
             }
         });
         // Dropping the stream drops the handle, which aborts the task and with
-        // it every in-flight relay query.
+        // it every in-flight relay query. The cache entry is filled by any
+        // resolve that runs to completion, so abandoning a lookup is cheap.
         let task = AbortOnDropHandle::new(task);
         let stream = stream::unfold((rx, task), |(mut rx, task)| async move {
             let item = rx.recv().await?;
@@ -368,31 +486,6 @@ impl AddressLookup for NostrLookup {
         });
         Some(stream.boxed())
     }
-}
-
-/// Starts the periodic republisher once per process.
-///
-/// Re-publishing keeps the record inside its TTL; the task ends with the
-/// process, which is the same lifetime as the endpoint's addresses.
-pub fn spawn_republisher(lookup: NostrLookup) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static STARTED: AtomicBool = AtomicBool::new(false);
-    if STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    tokio::spawn(async move {
-        loop {
-            time::sleep(Duration::from_secs(REPUBLISH_SECS)).await;
-            let data = {
-                let inner = &lookup.inner;
-                let last = inner.last.lock().unwrap_or_else(|p| p.into_inner());
-                last.clone()
-            };
-            if let Some(data) = data {
-                lookup.publish_now(&data);
-            }
-        }
-    });
 }
 
 /// Unix seconds. Discovery does not need sub-second precision.
@@ -403,419 +496,5 @@ pub(crate) fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Parses and checks relay URLs before they reach the lookup.
-pub fn parse_relays(relays: &[String]) -> anyhow::Result<Vec<Url>> {
-    if relays.len() > MAX_RELAYS {
-        return Err(anyhow!("at most {MAX_RELAYS} discovery relays are allowed"));
-    }
-    relays
-        .iter()
-        .map(|raw| {
-            let url = Url::parse(raw.trim()).map_err(|_| anyhow!("invalid relay url: {raw}"))?;
-            if url.host_str().is_none() {
-                return Err(anyhow!("relay url has no host: {raw}"));
-            }
-            match url.scheme() {
-                "wss" => Ok(url),
-                "ws" if is_loopback_host(&url) => Ok(url),
-                _ => Err(anyhow!("relay url must be wss: {raw}")),
-            }
-        })
-        .collect()
-}
-
-fn is_loopback_host(url: &Url) -> bool {
-    url.host_str().is_some_and(|host| {
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .parse::<std::net::IpAddr>()
-                .map(|addr| addr.is_loopback())
-                .unwrap_or(false)
-    })
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::nostr::EndpointRecord;
-    use iroh::SecretKey;
-
-    fn event_for(secret: &SecretKey, record: &EndpointRecord) -> NostrEvent {
-        build_record_event(secret, record, now_secs())
-            .expect("build")
-            .0
-    }
-
-    #[test]
-    fn accepts_a_valid_record() {
-        let secret = SecretKey::from([5u8; 32]);
-        let record = EndpointRecord::new(
-            Some("https://relay.example.com".into()),
-            vec![],
-            now_secs(),
-            600,
-        );
-        let event = event_for(&secret, &record);
-        let tag = discovery_tag(&secret.public());
-        let accepted = accept_from_event(&secret.public(), &tag, &event).expect("must accept");
-        assert_eq!(
-            accepted.relay_url.as_deref(),
-            Some("https://relay.example.com")
-        );
-    }
-
-    #[test]
-    fn rejects_wrong_tag() {
-        let secret = SecretKey::from([5u8; 32]);
-        let record = EndpointRecord::new(None, vec![], now_secs(), 600);
-        let event = event_for(&secret, &record);
-        let other_tag = discovery_tag(&SecretKey::from([6u8; 32]).public());
-        assert!(accept_from_event(&secret.public(), &other_tag, &event).is_none());
-    }
-
-    #[test]
-    fn rejects_event_for_a_different_endpoint() {
-        let alice = SecretKey::from([5u8; 32]);
-        let bob = SecretKey::from([6u8; 32]);
-        let record = EndpointRecord::new(None, vec![], now_secs(), 600);
-        let event = event_for(&alice, &record);
-        let bob_tag = discovery_tag(&bob.public());
-        assert!(accept_from_event(&bob.public(), &bob_tag, &event).is_none());
-    }
-
-    #[test]
-    fn rejects_tampered_event() {
-        let secret = SecretKey::from([5u8; 32]);
-        let record = EndpointRecord::new(None, vec![], now_secs(), 600);
-        let mut event = event_for(&secret, &record);
-        event.content.push(' ');
-        let tag = discovery_tag(&secret.public());
-        assert!(accept_from_event(&secret.public(), &tag, &event).is_none());
-    }
-
-    #[test]
-    fn rejects_expired_record() {
-        let secret = SecretKey::from([5u8; 32]);
-        let now = now_secs();
-        let record = EndpointRecord::new(None, vec![], now.saturating_sub(100), 10);
-        let event = event_for(&secret, &record);
-        let tag = discovery_tag(&secret.public());
-        assert!(accept_from_event(&secret.public(), &tag, &event).is_none());
-    }
-
-    #[test]
-    fn record_is_built_from_endpoint_data() {
-        let secret = SecretKey::from([7u8; 32]);
-        let relay: RelayUrl = "https://relay.example.com".parse().unwrap();
-        let mut data = EndpointData::default();
-        data.add_relay_url(relay);
-        data.add_ip_addrs(vec!["192.0.2.9:4433".parse().unwrap()]);
-
-        let lookup = NostrLookup::new(vec![], secret.clone(), false);
-        let record = lookup.record_from(&data).expect("record");
-        assert_eq!(
-            record.relay_url.as_deref(),
-            Some("https://relay.example.com/"),
-            "iroh relay urls carry a trailing slash"
-        );
-        assert!(record.addrs.is_empty(), "direct addrs are opt-in");
-
-        let lookup = NostrLookup::new(vec![], secret, true);
-        let record = lookup.record_from(&data).expect("record");
-        assert_eq!(record.addrs, vec!["192.0.2.9:4433".to_string()]);
-    }
-
-    #[test]
-    fn empty_endpoint_data_publishes_nothing() {
-        let lookup = NostrLookup::new(vec![], SecretKey::from([8u8; 32]), true);
-        assert!(lookup.record_from(&EndpointData::default()).is_none());
-    }
-
-    #[test]
-    fn record_becomes_an_item() {
-        let id = SecretKey::from([9u8; 32]).public();
-        let record = EndpointRecord::new(
-            Some("https://relay.example.com".into()),
-            vec!["192.0.2.1:4433".into()],
-            now_secs(),
-            600,
-        );
-        let item = record_to_item(id, &record).expect("item");
-        assert_eq!(item.endpoint_id(), id);
-        assert_eq!(item.provenance(), PROVENANCE);
-        assert_eq!(item.relay_urls().count(), 1);
-        assert_eq!(item.ip_addrs().count(), 1);
-        assert_eq!(item.last_updated(), Some(record.ts * 1_000_000));
-    }
-
-    #[test]
-    fn record_without_addresses_yields_no_item() {
-        let id = SecretKey::from([9u8; 32]).public();
-        let record = EndpointRecord::new(None, vec![], now_secs(), 600);
-        assert!(record_to_item(id, &record).is_none());
-    }
-
-    #[test]
-    fn relay_urls_are_validated() {
-        assert!(parse_relays(&["wss://relay.example.com".into()]).is_ok());
-        assert!(parse_relays(&["ws://127.0.0.1:7777".into()]).is_ok());
-        assert!(parse_relays(&["ws://relay.example.com".into()]).is_err());
-        assert!(parse_relays(&["https://relay.example.com".into()]).is_err());
-        assert!(parse_relays(&["not a url".into()]).is_err());
-        let too_many = vec!["wss://r.example".to_string(); MAX_RELAYS + 1];
-        assert!(parse_relays(&too_many).is_err());
-    }
-
-    #[cfg(test)]
-    mod network_tests {
-        use super::*;
-        use crate::nostr::testing::{Behaviour, FakeRelay};
-        use crate::nostr::{build_record_event, EndpointRecord, NostrKey};
-        use iroh::address_lookup::AddressLookup;
-        use iroh::SecretKey;
-        use serde_json::{json, Value};
-
-        const WAIT: Duration = Duration::from_secs(10);
-
-        fn lookup_for(secret: &SecretKey, relays: &[&str], direct: bool) -> NostrLookup {
-            NostrLookup::new(
-                parse_relays(&relays.iter().map(|r| r.to_string()).collect::<Vec<_>>()).unwrap(),
-                secret.clone(),
-                direct,
-            )
-        }
-
-        fn data_with(relay: Option<&str>, ip: Option<&str>) -> EndpointData {
-            let mut data = EndpointData::default();
-            if let Some(relay) = relay {
-                data.add_relay_url(relay.parse::<RelayUrl>().unwrap());
-            }
-            if let Some(ip) = ip {
-                data.add_ip_addrs(vec![ip.parse().unwrap()]);
-            }
-            data
-        }
-
-        async fn resolve_first(lookup: &NostrLookup, id: EndpointId) -> Option<Item> {
-            let mut stream = lookup.resolve(id)?;
-            match time::timeout(WAIT, stream.next()).await {
-                Ok(Some(Ok(item))) => Some(item),
-                _ => None,
-            }
-        }
-
-        #[tokio::test]
-        async fn publish_then_resolve_roundtrip() {
-            let relay = FakeRelay::spawn().await;
-            let secret = SecretKey::from([31u8; 32]);
-            let writer = lookup_for(&secret, &[&relay.url], false);
-            writer.publish(&data_with(Some("https://relay.example.com"), None));
-            assert!(
-                relay.wait_for_events(1, WAIT).await,
-                "publish did not arrive"
-            );
-
-            let reader = lookup_for(&SecretKey::from([77u8; 32]), &[&relay.url], false);
-            let item = resolve_first(&reader, secret.public())
-                .await
-                .expect("resolved");
-            assert_eq!(item.endpoint_id(), secret.public());
-            assert_eq!(
-                item.relay_urls().next().map(|u| u.to_string()),
-                Some("https://relay.example.com/".to_string())
-            );
-            assert_eq!(item.provenance(), PROVENANCE);
-        }
-
-        #[tokio::test]
-        async fn published_event_is_shaped_as_designed() {
-            let relay = FakeRelay::spawn().await;
-            let secret = SecretKey::from([32u8; 32]);
-            let lookup = lookup_for(&secret, &[&relay.url], false);
-            lookup.publish(&data_with(
-                Some("https://relay.example.com"),
-                Some("192.0.2.5:4433"),
-            ));
-            assert!(relay.wait_for_events(1, WAIT).await);
-
-            let stored = relay.stored();
-            let event = &stored[0].event;
-            assert_eq!(event["kind"], json!(KIND_ENDPOINT_RECORD));
-            assert_eq!(stored[0].d_tag, discovery_tag(&secret.public()));
-            let tags = event["tags"].as_array().unwrap();
-            assert!(
-                tags.iter().all(|t| t[0] != "t"),
-                "no searchable t tag may be published"
-            );
-            // Direct addresses are opt-in, so they must be absent here.
-            let content: Value = serde_json::from_str(event["content"].as_str().unwrap()).unwrap();
-            assert!(content.get("addrs").is_none(), "{content}");
-            assert!(content.get("relay_url").is_some(), "{content}");
-            // created_at never claims the future.
-            let created_at = event["created_at"].as_u64().unwrap();
-            assert!(created_at <= now_secs());
-        }
-
-        #[tokio::test]
-        async fn resolve_survives_one_dead_relay() {
-            let relay = FakeRelay::spawn().await;
-            let secret = SecretKey::from([33u8; 32]);
-            let writer = lookup_for(&secret, &[&relay.url], false);
-            writer.publish(&data_with(Some("https://relay.example.com"), None));
-            assert!(relay.wait_for_events(1, WAIT).await);
-
-            // A port nothing listens on: connect is refused immediately.
-            let dead = "ws://127.0.0.1:1";
-            let reader = lookup_for(&SecretKey::from([78u8; 32]), &[dead, &relay.url], false);
-            let item = resolve_first(&reader, secret.public())
-                .await
-                .expect("resolved");
-            assert_eq!(item.endpoint_id(), secret.public());
-        }
-
-        #[tokio::test]
-        async fn fresher_record_wins_across_relays() {
-            let secret = SecretKey::from([34u8; 32]);
-            let tag = discovery_tag(&secret.public());
-            let now = now_secs();
-
-            let stale = FakeRelay::spawn().await;
-            let fresh = FakeRelay::spawn().await;
-            for (relay, port) in [(&stale, "192.0.2.1:1111"), (&fresh, "192.0.2.2:2222")] {
-                let record = EndpointRecord::new(None, vec![port.to_string()], now, 600);
-                let (event, _) = build_record_event(&secret, &record, now).unwrap();
-                relay.inject_raw(serde_json::to_value(&event).unwrap());
-            }
-            // Make one strictly newer.
-            fresh.clear_stored();
-            let record =
-                EndpointRecord::new(None, vec!["192.0.2.2:2222".to_string()], now + 10, 600);
-            let (event, _) = build_record_event(&secret, &record, now + 10).unwrap();
-            fresh.inject_raw(serde_json::to_value(&event).unwrap());
-
-            let reader = lookup_for(
-                &SecretKey::from([79u8; 32]),
-                &[&stale.url, &fresh.url],
-                true,
-            );
-            let item = resolve_first(&reader, secret.public())
-                .await
-                .expect("resolved");
-            assert_eq!(item.last_updated(), Some((now + 10) * 1_000_000));
-            let addrs: Vec<String> = item.ip_addrs().map(|a| a.to_string()).collect();
-            assert_eq!(addrs, vec!["192.0.2.2:2222".to_string()]);
-            assert_eq!(tag, discovery_tag(&secret.public()));
-        }
-
-        #[tokio::test]
-        async fn wrong_signature_is_ignored() {
-            let secret = SecretKey::from([35u8; 32]);
-            let relay = FakeRelay::spawn().await;
-            let record =
-                EndpointRecord::new(None, vec!["192.0.2.9:4433".to_string()], now_secs(), 600);
-            let (event, _) = build_record_event(&secret, &record, now_secs()).unwrap();
-            // Two events: one with a valid event signature but a record signed by
-            // another device, one correct.
-            let mut bad = event.clone();
-            let other = SecretKey::from([90u8; 32]);
-            let (bad_event, _) = build_record_event(&other, &record, now_secs()).unwrap();
-            bad.content = bad_event.content.clone();
-            bad.tags[1][1] = bad_event.tags[1][1].clone();
-            // Re-sign the event so only the *record* signature is wrong.
-            let key = NostrKey::derive_discovery(&secret.to_bytes()).unwrap();
-            let unsigned = NostrEvent::record(
-                &key,
-                bad.d_tag().unwrap(),
-                bad.record_signature().unwrap(),
-                &bad.content,
-                bad.created_at,
-                bad.expiration().unwrap(),
-                now_secs(),
-            )
-            .unwrap();
-            relay.inject_raw(serde_json::to_value(&unsigned).unwrap());
-
-            let reader = lookup_for(&SecretKey::from([91u8; 32]), &[&relay.url], true);
-            let resolved = resolve_first(&reader, secret.public()).await;
-            assert!(
-                resolved.is_none(),
-                "a record signed by another device must be rejected"
-            );
-
-            // Now the good one: it must resolve.
-            relay.clear_stored();
-            relay.inject_raw(serde_json::to_value(&event).unwrap());
-            let resolved = resolve_first(&reader, secret.public()).await;
-            assert!(resolved.is_some(), "the valid record must resolve");
-        }
-
-        #[tokio::test]
-        async fn unknown_endpoint_yields_no_items() {
-            let relay = FakeRelay::spawn().await;
-            let reader = lookup_for(&SecretKey::from([36u8; 32]), &[&relay.url], false);
-            let unknown = SecretKey::from([37u8; 32]).public();
-            assert!(resolve_first(&reader, unknown).await.is_none());
-        }
-
-        #[tokio::test]
-        async fn rejecting_relay_does_not_break_publish_or_resolve() {
-            let bad = FakeRelay::spawn_with(Behaviour {
-                reject_writes: true,
-                ..Default::default()
-            })
-            .await;
-            let good = FakeRelay::spawn().await;
-            let secret = SecretKey::from([38u8; 32]);
-            let lookup = lookup_for(&secret, &[&bad.url, &good.url], false);
-            lookup.publish(&data_with(Some("https://relay.example.com"), None));
-            assert!(good.wait_for_events(1, WAIT).await);
-            assert!(!bad.stored().is_empty() || bad.stored().is_empty());
-
-            let reader = lookup_for(&SecretKey::from([92u8; 32]), &[&bad.url, &good.url], false);
-            assert!(resolve_first(&reader, secret.public()).await.is_some());
-        }
-
-        #[tokio::test]
-        async fn dropping_the_stream_stops_the_lookup() {
-            let relay = FakeRelay::spawn_with(Behaviour {
-                silent: true,
-                ..Default::default()
-            })
-            .await;
-            let reader = lookup_for(&SecretKey::from([39u8; 32]), &[&relay.url], false);
-            let id = SecretKey::from([40u8; 32]).public();
-            {
-                let stream = reader.resolve(id).expect("stream");
-                tokio::time::sleep(Duration::from_millis(150)).await;
-                drop(stream);
-            }
-            // The REQ is issued before the drop; afterwards nothing should be pending.
-            assert!(relay.frames().iter().any(|f| f[0] == "REQ"));
-            assert!(resolve_first(&reader, id).await.is_none());
-        }
-
-        #[tokio::test]
-        async fn publish_skips_privacy_by_default_but_sends_addrs_when_asked() {
-            let relay = FakeRelay::spawn().await;
-            let secret = SecretKey::from([41u8; 32]);
-            let lookup = lookup_for(&secret, &[&relay.url], true);
-            lookup.publish(&data_with(
-                Some("https://relay.example.com"),
-                Some("192.0.2.7:4433"),
-            ));
-            assert!(relay.wait_for_events(1, WAIT).await);
-            let content: Value =
-                serde_json::from_str(relay.stored()[0].event["content"].as_str().unwrap()).unwrap();
-            assert_eq!(content["addrs"], json!(["192.0.2.7:4433"]));
-        }
-
-        #[tokio::test]
-        async fn empty_endpoint_data_is_never_published() {
-            let relay = FakeRelay::spawn().await;
-            let lookup = lookup_for(&SecretKey::from([42u8; 32]), &[&relay.url], true);
-            lookup.publish(&EndpointData::default());
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            assert!(relay.frames().is_empty(), "{:?}", relay.frames());
-        }
-    }
-}
+mod tests;

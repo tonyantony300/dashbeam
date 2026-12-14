@@ -1,0 +1,414 @@
+//! Unit and loopback-network tests for [`super::NostrLookup`].
+
+use super::*;
+use crate::nostr::testing::{Behaviour, FakeRelay};
+use crate::nostr::{build_record_event, EndpointRecord, NostrKey};
+use iroh::SecretKey;
+use serde_json::{json, Value};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn url(raw: &str) -> Url {
+    Url::parse(raw).expect("test url")
+}
+
+fn lookup_for(secret: &SecretKey, relays: &[&str], direct: bool) -> NostrLookup {
+    NostrLookup::new(
+        relays.iter().map(|r| url(r)).collect(),
+        secret.clone(),
+        direct,
+    )
+}
+
+fn data_with(relay: Option<&str>, ip: Option<&str>) -> EndpointData {
+    let mut data = EndpointData::default();
+    if let Some(relay) = relay {
+        data.add_relay_url(relay.parse::<RelayUrl>().unwrap());
+    }
+    if let Some(ip) = ip {
+        data.add_ip_addrs(vec![ip.parse().unwrap()]);
+    }
+    data
+}
+
+fn event_for(secret: &SecretKey, record: &EndpointRecord) -> NostrEvent {
+    build_record_event(secret, record, now_secs())
+        .expect("build")
+        .0
+}
+
+async fn resolve_first(lookup: &NostrLookup, id: EndpointId) -> Option<Item> {
+    let mut stream = lookup.resolve(id)?;
+    match time::timeout(WAIT, stream.next()).await {
+        Ok(Some(Ok(item))) => Some(item),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------- unit tests
+
+#[test]
+fn accepts_a_valid_record() {
+    let secret = SecretKey::from([5u8; 32]);
+    let record = EndpointRecord::new(
+        Some("https://relay.example.com".into()),
+        vec![],
+        now_secs(),
+        600,
+    );
+    let event = event_for(&secret, &record);
+    let tag = discovery_tag(&secret.public());
+    let accepted = accept_from_event(&secret.public(), &tag, &event).expect("must accept");
+    assert_eq!(
+        accepted.relay_url.as_deref(),
+        Some("https://relay.example.com")
+    );
+}
+
+#[test]
+fn rejects_wrong_tag() {
+    let secret = SecretKey::from([5u8; 32]);
+    let record = EndpointRecord::new(None, vec![], now_secs(), 600);
+    let event = event_for(&secret, &record);
+    let other_tag = discovery_tag(&SecretKey::from([6u8; 32]).public());
+    assert!(accept_from_event(&secret.public(), &other_tag, &event).is_none());
+}
+
+#[test]
+fn rejects_event_for_a_different_endpoint() {
+    let alice = SecretKey::from([5u8; 32]);
+    let bob = SecretKey::from([6u8; 32]);
+    let record = EndpointRecord::new(None, vec![], now_secs(), 600);
+    let event = event_for(&alice, &record);
+    let bob_tag = discovery_tag(&bob.public());
+    assert!(accept_from_event(&bob.public(), &bob_tag, &event).is_none());
+}
+
+#[test]
+fn rejects_tampered_event() {
+    let secret = SecretKey::from([5u8; 32]);
+    let record = EndpointRecord::new(None, vec![], now_secs(), 600);
+    let mut event = event_for(&secret, &record);
+    event.content.push(' ');
+    let tag = discovery_tag(&secret.public());
+    assert!(accept_from_event(&secret.public(), &tag, &event).is_none());
+}
+
+#[test]
+fn rejects_expired_record() {
+    let secret = SecretKey::from([5u8; 32]);
+    let now = now_secs();
+    let record = EndpointRecord::new(None, vec![], now.saturating_sub(100), 10);
+    let event = event_for(&secret, &record);
+    let tag = discovery_tag(&secret.public());
+    assert!(accept_from_event(&secret.public(), &tag, &event).is_none());
+}
+
+#[test]
+fn record_is_built_from_endpoint_data() {
+    let secret = SecretKey::from([7u8; 32]);
+    let data = data_with(Some("https://relay.example.com"), Some("192.0.2.9:4433"));
+
+    let lookup = NostrLookup::new(vec![], secret.clone(), false);
+    let record = lookup.record_from(&data).expect("record");
+    assert_eq!(
+        record.relay_url.as_deref(),
+        Some("https://relay.example.com/"),
+        "iroh relay urls carry a trailing slash"
+    );
+    assert!(record.addrs.is_empty(), "direct addrs are opt-in");
+
+    let lookup = NostrLookup::new(vec![], secret, true);
+    let record = lookup.record_from(&data).expect("record");
+    assert_eq!(record.addrs, vec!["192.0.2.9:4433".to_string()]);
+}
+
+#[test]
+fn empty_endpoint_data_publishes_nothing() {
+    let lookup = NostrLookup::new(vec![], SecretKey::from([8u8; 32]), true);
+    assert!(lookup.record_from(&EndpointData::default()).is_none());
+}
+
+#[test]
+fn record_becomes_an_item() {
+    let id = SecretKey::from([9u8; 32]).public();
+    let record = EndpointRecord::new(
+        Some("https://relay.example.com".into()),
+        vec!["192.0.2.1:4433".into()],
+        now_secs(),
+        600,
+    );
+    let item = record_to_item(id, &record).expect("item");
+    assert_eq!(item.endpoint_id(), id);
+    assert_eq!(item.provenance(), PROVENANCE);
+    assert_eq!(item.relay_urls().count(), 1);
+    assert_eq!(item.ip_addrs().count(), 1);
+    assert_eq!(item.last_updated(), Some(record.ts * 1_000_000));
+}
+
+#[test]
+fn record_without_addresses_yields_no_item() {
+    let id = SecretKey::from([9u8; 32]).public();
+    let record = EndpointRecord::new(None, vec![], now_secs(), 600);
+    assert!(record_to_item(id, &record).is_none());
+}
+
+#[test]
+fn resolve_only_lookup_does_not_publish() {
+    let lookup = NostrLookup::resolve_only(vec![], SecretKey::from([10u8; 32]));
+    assert!(!lookup.publishes());
+    let writer = NostrLookup::new(vec![], SecretKey::from([10u8; 32]), false);
+    assert!(writer.publishes());
+}
+
+#[tokio::test]
+async fn publish_is_ignored_by_resolve_only_lookup() {
+    let relay = FakeRelay::spawn().await;
+    let lookup = NostrLookup::resolve_only(vec![url(&relay.url)], SecretKey::from([11u8; 32]));
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(relay.frames().is_empty(), "{:?}", relay.frames());
+    assert!(
+        !lookup.publisher_started(),
+        "a resolve-only lookup never publishes"
+    );
+}
+
+// --------------------------------------------------------- network tests
+
+#[tokio::test]
+async fn publish_then_resolve_roundtrip() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([31u8; 32]);
+    let writer = lookup_for(&secret, &[&relay.url], false);
+    writer.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(
+        relay.wait_for_events(1, WAIT).await,
+        "publish did not arrive"
+    );
+
+    let reader = lookup_for(&SecretKey::from([77u8; 32]), &[&relay.url], false);
+    let item = resolve_first(&reader, secret.public())
+        .await
+        .expect("resolved");
+    assert_eq!(item.endpoint_id(), secret.public());
+    assert_eq!(
+        item.relay_urls().next().map(|u| u.to_string()),
+        Some("https://relay.example.com/".to_string())
+    );
+    assert_eq!(item.provenance(), PROVENANCE);
+}
+
+#[tokio::test]
+async fn published_event_is_shaped_as_designed() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([32u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], false);
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.5:4433"),
+    ));
+    assert!(relay.wait_for_events(1, WAIT).await);
+
+    let stored = relay.stored();
+    let event = &stored[0].event;
+    assert_eq!(event["kind"], json!(KIND_ENDPOINT_RECORD));
+    assert_eq!(stored[0].d_tag, discovery_tag(&secret.public()));
+    let tags = event["tags"].as_array().unwrap();
+    assert!(
+        tags.iter().all(|t| t[0] != "t"),
+        "no searchable t tag may be published"
+    );
+    let content: Value = serde_json::from_str(event["content"].as_str().unwrap()).unwrap();
+    assert!(content.get("addrs").is_none(), "{content}");
+    assert!(content.get("relay_url").is_some(), "{content}");
+    let created_at = event["created_at"].as_u64().unwrap();
+    assert!(created_at <= now_secs());
+}
+
+#[tokio::test]
+async fn resolve_survives_one_dead_relay() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([33u8; 32]);
+    let writer = lookup_for(&secret, &[&relay.url], false);
+    writer.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(relay.wait_for_events(1, WAIT).await);
+
+    let reader = lookup_for(
+        &SecretKey::from([78u8; 32]),
+        &["ws://127.0.0.1:1", &relay.url],
+        false,
+    );
+    let item = resolve_first(&reader, secret.public())
+        .await
+        .expect("resolved");
+    assert_eq!(item.endpoint_id(), secret.public());
+}
+
+#[tokio::test]
+async fn fresher_record_wins_across_relays() {
+    let secret = SecretKey::from([34u8; 32]);
+    let now = now_secs();
+
+    let stale = FakeRelay::spawn().await;
+    let fresh = FakeRelay::spawn().await;
+    let stale_record = EndpointRecord::new(None, vec!["192.0.2.1:1111".to_string()], now, 600);
+    stale.inject_raw(serde_json::to_value(event_for(&secret, &stale_record)).unwrap());
+    let fresh_record = EndpointRecord::new(None, vec!["192.0.2.2:2222".to_string()], now + 10, 600);
+    fresh.inject_raw(serde_json::to_value(event_for(&secret, &fresh_record)).unwrap());
+
+    let reader = lookup_for(
+        &SecretKey::from([79u8; 32]),
+        &[&stale.url, &fresh.url],
+        true,
+    );
+    let item = resolve_first(&reader, secret.public())
+        .await
+        .expect("resolved");
+    assert_eq!(item.last_updated(), Some((now + 10) * 1_000_000));
+    let addrs: Vec<String> = item.ip_addrs().map(|a| a.to_string()).collect();
+    assert_eq!(addrs, vec!["192.0.2.2:2222".to_string()]);
+}
+
+#[tokio::test]
+async fn wrong_record_signature_is_ignored() {
+    let secret = SecretKey::from([35u8; 32]);
+    let relay = FakeRelay::spawn().await;
+    let record = EndpointRecord::new(None, vec!["192.0.2.9:4433".to_string()], now_secs(), 600);
+
+    // A well-formed event for this endpoint whose record signature belongs to
+    // another device: only the payload signature is wrong.
+    let other = SecretKey::from([90u8; 32]);
+    let (other_event, _) = build_record_event(&other, &record, now_secs()).unwrap();
+    let key = NostrKey::derive_discovery(&secret.to_bytes()).unwrap();
+    let forged = NostrEvent::record(
+        &key,
+        other_event.d_tag().unwrap(),
+        other_event.record_signature().unwrap(),
+        &other_event.content,
+        other_event.created_at,
+        other_event.expiration().unwrap(),
+        now_secs(),
+    )
+    .unwrap();
+    relay.inject_raw(serde_json::to_value(&forged).unwrap());
+
+    let reader = lookup_for(&SecretKey::from([91u8; 32]), &[&relay.url], true);
+    assert!(
+        resolve_first(&reader, secret.public()).await.is_none(),
+        "a record signed by another device must be rejected"
+    );
+
+    relay.clear_stored();
+    relay.inject_raw(serde_json::to_value(event_for(&secret, &record)).unwrap());
+    // A fresh reader: the first one cached its (correctly empty) result.
+    let reader = lookup_for(&SecretKey::from([94u8; 32]), &[&relay.url], true);
+    assert!(
+        resolve_first(&reader, secret.public()).await.is_some(),
+        "the valid record must resolve"
+    );
+}
+
+#[tokio::test]
+async fn unknown_endpoint_yields_no_items() {
+    let relay = FakeRelay::spawn().await;
+    let reader = lookup_for(&SecretKey::from([36u8; 32]), &[&relay.url], false);
+    let unknown = SecretKey::from([37u8; 32]).public();
+    assert!(resolve_first(&reader, unknown).await.is_none());
+}
+
+#[tokio::test]
+async fn rejecting_relay_does_not_break_publish_or_resolve() {
+    let bad = FakeRelay::spawn_with(Behaviour {
+        reject_writes: true,
+        ..Default::default()
+    })
+    .await;
+    let good = FakeRelay::spawn().await;
+    let secret = SecretKey::from([38u8; 32]);
+    let lookup = lookup_for(&secret, &[&bad.url, &good.url], false);
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(good.wait_for_events(1, WAIT).await);
+
+    let reader = lookup_for(&SecretKey::from([92u8; 32]), &[&bad.url, &good.url], false);
+    assert!(resolve_first(&reader, secret.public()).await.is_some());
+}
+
+#[tokio::test]
+async fn dropping_the_stream_stops_the_lookup() {
+    let relay = FakeRelay::spawn_with(Behaviour {
+        silent: true,
+        ..Default::default()
+    })
+    .await;
+    let reader = lookup_for(&SecretKey::from([39u8; 32]), &[&relay.url], false);
+    let id = SecretKey::from([40u8; 32]).public();
+    {
+        let stream = reader.resolve(id).expect("stream");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        drop(stream);
+    }
+    assert!(relay.frames().iter().any(|f| f[0] == "REQ"));
+    assert!(resolve_first(&reader, id).await.is_none());
+}
+
+#[tokio::test]
+async fn direct_addresses_are_published_only_when_asked() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([41u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], true);
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.7:4433"),
+    ));
+    assert!(relay.wait_for_events(1, WAIT).await);
+    let content: Value =
+        serde_json::from_str(relay.stored()[0].event["content"].as_str().unwrap()).unwrap();
+    assert_eq!(content["addrs"], json!(["192.0.2.7:4433"]));
+}
+
+#[tokio::test]
+async fn empty_endpoint_data_is_never_published() {
+    let relay = FakeRelay::spawn().await;
+    let lookup = lookup_for(&SecretKey::from([42u8; 32]), &[&relay.url], true);
+    lookup.publish(&EndpointData::default());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(relay.frames().is_empty(), "{:?}", relay.frames());
+}
+
+#[tokio::test]
+async fn burst_of_address_changes_publishes_once() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([43u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], false);
+    for ip in ["192.0.2.1:1", "192.0.2.2:2", "192.0.2.3:3"] {
+        lookup.publish(&data_with(Some("https://relay.example.com"), Some(ip)));
+    }
+    assert!(relay.wait_for_events(1, WAIT).await);
+    // Debounce window is 2s; the burst must collapse into a single event.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(relay.stored().len(), 1, "{:?}", relay.stored());
+}
+
+#[tokio::test]
+async fn resolve_uses_the_cache_on_repeat_lookups() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([44u8; 32]);
+    let record = EndpointRecord::new(
+        Some("https://relay.example.com".into()),
+        vec![],
+        now_secs(),
+        600,
+    );
+    relay.inject_raw(serde_json::to_value(event_for(&secret, &record)).unwrap());
+
+    let reader = lookup_for(&SecretKey::from([93u8; 32]), &[&relay.url], false);
+    assert!(resolve_first(&reader, secret.public()).await.is_some());
+    let first = relay.frames().len();
+    assert!(resolve_first(&reader, secret.public()).await.is_some());
+    assert_eq!(
+        relay.frames().len(),
+        first,
+        "the second lookup must not open a new round of relays"
+    );
+}

@@ -19,12 +19,16 @@
 //! - [`lookup`]: the iroh [`AddressLookup`](iroh::address_lookup::AddressLookup)
 //!   that ties them together.
 //!
+//! [`relays`] is target-agnostic so the shared discovery config can validate a
+//! Nostr relay list on every platform, including the web build.
+//!
 //! The relay never learns the endpoint id from the record: the `d` tag is
 //! [`discovery_tag`], a namespaced hash, and the raw id is not repeated in the
 //! body. It is only bound to the record inside the signed message, where it
 //! cannot be dropped without invalidating the signature.
 
 pub mod record;
+pub mod relays;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod event;
@@ -42,13 +46,14 @@ pub use record::{
     MAX_CLOCK_SKEW_SECS, MAX_CONTENT_BYTES, MAX_TTL_SECS, RECORD_SIGNATURE_DOMAIN, RECORD_VERSION,
     TAG_NAMESPACE,
 };
+pub use relays::{default_relays, parse_relays, DEFAULT_RELAYS, MAX_RELAYS};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use event::{build_record_event, NostrEvent};
 #[cfg(not(target_arch = "wasm32"))]
 pub use keys::NostrKey;
 #[cfg(not(target_arch = "wasm32"))]
-pub use lookup::{parse_relays, spawn_republisher, NostrLookup, NostrLookupBuilder};
+pub use lookup::{NostrLookup, NostrLookupBuilder};
 
 /// Addressable (NIP-78) parameterized replaceable event kind.
 pub const KIND_ENDPOINT_RECORD: u64 = 30078;
