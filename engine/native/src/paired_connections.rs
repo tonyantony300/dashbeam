@@ -349,11 +349,12 @@ impl PairedConnectionManager {
                         _ = conn.closed() => false,
                         unpaired = self.read_outbound_control_loop(&conn) => unpaired,
                     };
-                    self.remove_session_if(&key, &conn).await;
                     // "Last seen" is when the session ended, not when it began.
+                    // Touch first so the offline presence event carries it.
                     let _ = self
                         .paired_store
                         .touch(endpoint_id, protocol::identity::unix_now_ms());
+                    self.remove_session_if(&key, &conn).await;
 
                     if unpaired_via_forget {
                         break;
@@ -415,10 +416,11 @@ impl PairedConnectionManager {
         if !needs {
             return;
         }
-        let (store, conn, id) = (
+        let (store, conn, id, app_handle) = (
             self.paired_store.clone(),
             conn.clone(),
             endpoint_id.to_string(),
+            self.app_handle.clone(),
         );
         tokio::spawn(async move {
             let reply = async {
@@ -447,11 +449,17 @@ impl PairedConnectionManager {
                 return;
             }
             match store.heal_identity(&id, &display_name, &device_type, &os) {
-                Ok(Some(d)) => tracing::info!(
-                    remote = %crate::node::short_remote(&id),
-                    name = %d.display_name,
-                    "filled in paired device identity"
-                ),
+                Ok(Some(d)) => {
+                    tracing::info!(
+                        remote = %crate::node::short_remote(&id),
+                        name = %d.display_name,
+                        "filled in paired device identity"
+                    );
+                    // Presence events don't carry names, so lists must reload.
+                    if let Some(handle) = &app_handle {
+                        let _ = handle.emit_event("paired-device-updated");
+                    }
+                }
                 Ok(None) => {}
                 Err(e) => tracing::debug!("identity heal for {id} failed: {e:#}"),
             }
