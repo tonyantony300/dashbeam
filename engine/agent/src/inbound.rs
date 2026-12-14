@@ -92,7 +92,8 @@ pub struct IncomingBatch {
 
 /// An `accept_incoming` / `decline_incoming` call, handed to the sender's driver.
 enum Answer {
-    Accept(oneshot::Sender<Result<TransferRecord>>),
+    /// With a folder to save into instead of the sender's receive folder.
+    Accept(oneshot::Sender<Result<TransferRecord>>, Option<PathBuf>),
     Decline(oneshot::Sender<Result<()>>),
 }
 
@@ -235,6 +236,15 @@ impl AgentService {
 
     /// Accepts a pending invite and starts the download. Returns the new record.
     pub async fn accept_incoming(&self, invite_id: &str) -> Result<TransferRecord> {
+        self.accept_incoming_to(invite_id, None).await
+    }
+
+    /// [`Self::accept_incoming`], saving into `dir` (absolute) when given.
+    pub async fn accept_incoming_to(
+        &self,
+        invite_id: &str,
+        dir: Option<PathBuf>,
+    ) -> Result<TransferRecord> {
         let (tx, rx) = oneshot::channel();
         self.answer_pending(invite_id, |nearby| {
             if nearby && !self.allow_agent_pairing() {
@@ -243,7 +253,7 @@ impl AgentService {
                      pair that device, which needs a human (or --dangerously-allow-agent-pairing)"
                 );
             }
-            Ok(Answer::Accept(tx))
+            Ok(Answer::Accept(tx, dir))
         })?;
         rx.await
             .map_err(|_| anyhow!("invite {invite_id} is no longer pending"))?
@@ -316,7 +326,7 @@ impl AgentService {
                 let svc = self.clone();
                 tokio::spawn(async move {
                     let info = pending_info(&invite, svc.config().invite_timeout_secs);
-                    if let Err(e) = svc.accept_invite(&info, invite.blob_ticket, true).await {
+                    if let Err(e) = svc.accept_invite(&info, invite.blob_ticket, true, None).await {
                         tracing::warn!(
                             sender = %info.endpoint_id,
                             "could not accept pre-approved nearby invite: {e:#}"
@@ -378,6 +388,7 @@ impl AgentService {
             &invite.remote_endpoint_id,
             &name,
             as_message,
+            None,
         )
         .await;
     }
@@ -565,14 +576,14 @@ impl AgentService {
             let info = self.pop_pending(&key).unwrap_or(info);
 
             match verdict {
-                Verdict::Answered(Answer::Accept(reply)) => {
-                    let _ = reply.send(self.accept_invite(&info, ticket, nearby).await);
+                Verdict::Answered(Answer::Accept(reply, dir)) => {
+                    let _ = reply.send(self.accept_invite(&info, ticket, nearby, dir).await);
                 }
                 Verdict::Answered(Answer::Decline(reply)) => {
                     let _ = reply.send(self.decline_invite(&info, &ticket, nearby).await);
                 }
                 Verdict::Approved => {
-                    if let Err(e) = self.accept_invite(&info, ticket, nearby).await {
+                    if let Err(e) = self.accept_invite(&info, ticket, nearby, None).await {
                         tracing::warn!(sender = %info.endpoint_id, "approved invite failed: {e:#}");
                     }
                 }
@@ -606,6 +617,7 @@ impl AgentService {
         info: &PendingInvite,
         ticket: String,
         nearby: bool,
+        dir: Option<PathBuf>,
     ) -> Result<TransferRecord> {
         let id = info.endpoint_id.clone();
         // Forgotten while the invite waited: accepting would download from it anyway.
@@ -629,7 +641,7 @@ impl AgentService {
         let as_message = info.text_preview.as_ref().map(|_| info.sender_name.clone());
         let answered = ticket.clone();
         tokio::spawn(async move {
-            svc.receive(rec_id, ticket, &sender, &name, as_message)
+            svc.receive(rec_id, ticket, &sender, &name, as_message, dir)
                 .await
         });
         if !nearby {
@@ -761,11 +773,13 @@ impl AgentService {
         endpoint_id: &str,
         name: &str,
         as_message: Option<String>,
+        dir: Option<PathBuf>,
     ) {
-        let output_dir = self
-            .config()
-            .receive_dir(self.data_dir())
-            .join(sender_folder(name, endpoint_id));
+        let output_dir = dir.unwrap_or_else(|| {
+            self.config()
+                .receive_dir(self.data_dir())
+                .join(sender_folder(name, endpoint_id))
+        });
         self.receive_into(rec_id, ticket, output_dir, as_message)
             .await;
     }

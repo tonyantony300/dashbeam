@@ -81,6 +81,33 @@ async fn ticket_is_one_time() {
     b.shutdown().await.unwrap();
 }
 
+/// `dashbeam receive` saves where the caller asks (its current folder).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ticket_receive_saves_into_the_given_folder() {
+    let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = start_agent(da.path(), AgentConfig::default()).await;
+    let b = start_agent(db.path(), AgentConfig::default()).await;
+    let src = tempfile::tempdir().unwrap();
+    let file = write(src.path(), "here.txt", b"right here");
+    let shared = a
+        .share_ticket(vec![file], src.path().to_path_buf(), None)
+        .await
+        .unwrap();
+
+    let here = tempfile::tempdir().unwrap();
+    let started = b
+        .receive_ticket_to(shared.ticket.as_deref().unwrap(), Some(here.path().to_path_buf()))
+        .await
+        .unwrap();
+    let done = wait_terminal(&b, &started.id).await;
+    assert_eq!(done.status, TransferStatus::Received, "{done:?}");
+    assert_eq!(done.saved_paths, vec![here.path().join("here.txt")]);
+    assert_eq!(std::fs::read(here.path().join("here.txt")).unwrap(), b"right here");
+
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unused_ticket_expires() {
     let da = tempfile::tempdir().unwrap();

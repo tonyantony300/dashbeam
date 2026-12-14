@@ -16,7 +16,7 @@ The binary is `dashbeam` (Rust 1.91, pinned by `rust-toolchain.toml`).
 
 Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-starts it if it is not running. `dashbeam up` runs it in the foreground (Ctrl-C to stop); `dashbeam status` shows whether it is up and how it started; `dashbeam stop` shuts it down.
 
-- Data dir: `--data-dir`, then `$DASHBEAM_AGENT_DIR`, then `<OS data dir>/dashbeam-agent`. It holds identity, `config.toml`, the control socket (`node.sock`), `node.log`, `received/` and `tmp/` (blob stores for sends in progress). A download is staged in a hidden `.dashbeam-recv-*` folder inside its destination folder, and a failed one stays there so a re-send of the same files resumes. When it starts, the node removes partial downloads left by an earlier run, and while it runs it drops any left untouched for 24 hours. On macOS and Linux `node.sock` is a Unix socket (mode 0600). On Windows it is a marker file naming a local named pipe that only your user can open.
+- Data dir: `--data-dir`, then `$DASHBEAM_AGENT_DIR`, then `<OS data dir>/dashbeam-agent`. It holds identity, `config.toml`, the control socket (`node.sock`), `node.log`, `received/` (when receives land here, see below) and `tmp/` (blob stores for sends in progress). A download is staged in a hidden `.dashbeam-recv-*` folder inside its destination folder, and a failed one stays there so a re-send of the same files resumes. When it starts, the node removes partial downloads left by an earlier run, and while it runs it drops any left untouched for 24 hours. On macOS and Linux `node.sock` is a Unix socket (mode 0600). On Windows it is a marker file naming a local named pipe that only your user can open.
 - The agent has its own identity. It never touches the OS keychain, ignores `IROH_SECRET`, and never uses the desktop app's data dir.
 - Use `--json` on any command for raw JSON.
 
@@ -41,7 +41,7 @@ All keys are optional; unknown keys are rejected. Defaults shown.
 
 ```toml
 name = "Build Box"                 # default: "<default device name> Agent"
-receive_dir = "/home/me/inbox"     # default: <data dir>/received; a relative path is relative to the data dir
+receive_dir = "/home/me/inbox"     # where trusted devices' files land; default below; a relative path is relative to the data dir
 discoverability = "paired_only"    # "everyone" | "paired_only" | "off"
 invite_timeout_secs = 600          # how long an untrusted invite waits for accept/decline
 offline_hold_secs = 3600           # how long a send to an offline device waits for it (0 = fail at once)
@@ -62,7 +62,7 @@ trust = true                       # also auto-accept its files (default false)
 ```bash
 dashbeam send "My Phone" ./report.pdf         # files and folders, several at once
 dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket, waits until it is downloaded
-dashbeam receive <ticket>                     # saves into the receive dir
+dashbeam receive <ticket> [--out DIR]         # saves into the current folder
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
 dashbeam inbox accept [<invite>]              # or: decline; id, start of id, or paired device name
@@ -75,7 +75,7 @@ Ids in `transfers` and `inbox` are shortened; any unique start of an id works wh
 
 A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 
-Files from a paired device go to `<receive_dir>/<sender name>/` (the name made filesystem-safe), and ticket downloads to `<receive_dir>/tickets/<transfer id>/`. Received files never overwrite existing ones and are never opened or executed.
+`dashbeam receive` and `dashbeam inbox accept` save into the folder you run them in, like `sendme` and `croc`; `--out <dir>` picks another (created if missing). Files that trusted devices send arrive with no command running, so they go to `<receive_dir>/<sender name>/` (the name made filesystem-safe). `receive_dir` defaults to `Downloads/DashBeam`, like the desktop app; with a custom data dir (`--data-dir` or `DASHBEAM_AGENT_DIR`), or on a machine with no Downloads folder, it is `<data dir>/received`. `dashbeam status` shows it. MCP tools always use the receive dir: `receive_ticket` saves to `<receive_dir>/tickets/<transfer id>/`. Received files never overwrite existing ones and are never opened or executed.
 
 ## Messages
 

@@ -57,6 +57,18 @@ fn ensure_not_app_dir(candidate: &Path, app_dir: &Path) -> Result<PathBuf> {
     Ok(cand)
 }
 
+/// Where automatic receives go when `receive_dir` is unset and the node uses
+/// the default data dir: `<Downloads>/DashBeam`, like the desktop app. `None`
+/// for a custom data dir (servers, tests, a second agent) or a machine with no
+/// Downloads folder, which keep `<data dir>/received`.
+pub fn desktop_receive_dir(data_dir: &Path) -> Option<PathBuf> {
+    let default = dirs::data_dir()?.join("dashbeam-agent");
+    if data_dir != default {
+        return None;
+    }
+    Some(dirs::download_dir()?.join("DashBeam"))
+}
+
 /// Resolve and create the agent data dir: flag > `DASHBEAM_AGENT_DIR` > default.
 /// Refuses the desktop app's own dir so the two never share identity.
 pub fn resolve_data_dir(flag: Option<PathBuf>) -> Result<PathBuf> {
@@ -117,6 +129,19 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Only the default data dir sends automatic receives to Downloads.
+    #[test]
+    fn desktop_receive_dir_is_for_the_default_data_dir_only() {
+        let custom = tempfile::tempdir().unwrap();
+        assert_eq!(desktop_receive_dir(custom.path()), None);
+        if let (Some(data), Some(downloads)) = (dirs::data_dir(), dirs::download_dir()) {
+            assert_eq!(
+                desktop_receive_dir(&data.join("dashbeam-agent")),
+                Some(downloads.join("DashBeam"))
+            );
+        }
+    }
 
     #[test]
     fn resolve_data_dir_prefers_flag_over_env() {

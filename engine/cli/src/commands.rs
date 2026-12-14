@@ -88,9 +88,12 @@ pub enum Cmd {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Download a ticket into the receive dir.
+    /// Download a ticket into the current folder (or `--out`).
     Receive {
         ticket: String,
+        /// Folder to save into (default: the current folder).
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
         /// Return once queued instead of waiting for the result.
         #[arg(long)]
         no_wait: bool,
@@ -159,10 +162,14 @@ pub struct PairArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum InboxAction {
-    /// Accept a pending invite and wait for the download. INVITE is its id
+    /// Accept a pending invite and download it into the current folder (or
+    /// `--out`), waiting until it finishes. INVITE is its id
     /// (or the start of it) or the sender's name; optional when only one waits.
     Accept {
         invite: Option<String>,
+        /// Folder to save into (default: the current folder).
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
         /// Return once accepted instead of waiting for the download.
         #[arg(long)]
         no_wait: bool,
@@ -301,10 +308,19 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
             finish_transfer(&dir, &mut c, rec, false, json, TransferStatus::Delivered).await
         }
         Cmd::Receive {
-            ticket, no_wait, ..
+            ticket,
+            out,
+            no_wait,
+            ..
         } => {
+            let save_to = save_dir(out)?;
             let mut c = node(&dir).await?;
-            let rec: TransferRecord = c.call(Request::ReceiveTicket { ticket }).await?;
+            let rec: TransferRecord = c
+                .call(Request::ReceiveTicket {
+                    ticket,
+                    dir: Some(save_to),
+                })
+                .await?;
             finish_transfer(&dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
         Cmd::Transfers { direction } => {
@@ -360,6 +376,19 @@ fn config_name(dir: &Path) -> Option<String> {
         .name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
+}
+
+/// Where `receive` / `inbox accept` save: `out` (made absolute and created),
+/// else the current folder, as with sendme and croc.
+fn save_dir(out: Option<PathBuf>) -> Result<PathBuf> {
+    let cwd = std::env::current_dir().context("read the current directory")?;
+    let Some(out) = out else {
+        return Ok(cwd);
+    };
+    let dir = std::path::absolute(cwd.join(&out))
+        .with_context(|| format!("resolve {}", out.display()))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    Ok(dir)
 }
 
 /// Absolute paths against this process's cwd (never the daemon's); each must exist.
@@ -781,6 +810,10 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     if let Some(name) = args.name {
         config.name = Some(name);
     }
+    // Automatic receives land in Downloads, like the app, unless configured.
+    if config.receive_dir.is_none() {
+        config.receive_dir = agent::paths::desktop_receive_dir(dir);
+    }
     let interactive = !args.background && std::io::stdin().is_terminal();
     let approver: Arc<dyn Approver> = if interactive {
         Arc::new(TtyApprover::new(Duration::from_secs(
@@ -1197,12 +1230,22 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
                 }
             })
         }
-        Some(InboxAction::Accept { invite, no_wait }) => {
+        Some(InboxAction::Accept {
+            invite,
+            out,
+            no_wait,
+        }) => {
+            let save_to = save_dir(out)?;
             let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
             if !json {
-                eprintln!("accepting from {from}");
+                eprintln!("accepting from {from} into {}", safe(&save_to.display().to_string()));
             }
-            let rec: TransferRecord = c.call(Request::AcceptIncoming { invite_id }).await?;
+            let rec: TransferRecord = c
+                .call(Request::AcceptIncoming {
+                    invite_id,
+                    dir: Some(save_to),
+                })
+                .await?;
             finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
         Some(InboxAction::Decline { invite }) => {
@@ -1389,8 +1432,8 @@ mod tests {
         }
         match parse(&["inbox", "accept"]).unwrap() {
             Cmd::Inbox {
-                action: Some(InboxAction::Accept { invite, no_wait }),
-            } => assert!(invite.is_none() && !no_wait),
+                action: Some(InboxAction::Accept { invite, out, no_wait }),
+            } => assert!(invite.is_none() && out.is_none() && !no_wait),
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -1423,6 +1466,15 @@ mod tests {
         assert_eq!(pick("").unwrap(), None);
         assert_eq!(short_id("7b77f42b-dc4c"), "7b77f42b");
         assert_eq!(short_id("abc"), "abc");
+    }
+
+    #[test]
+    fn save_dir_creates_out_and_defaults_to_cwd() {
+        assert_eq!(save_dir(None).unwrap(), std::env::current_dir().unwrap());
+        let base = tempfile::tempdir().unwrap();
+        let out = base.path().join("new/inbox");
+        assert_eq!(save_dir(Some(out.clone())).unwrap(), out);
+        assert!(out.is_dir());
     }
 
     #[test]

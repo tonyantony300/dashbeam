@@ -220,6 +220,15 @@ impl AgentService {
     /// the outcome. With `max_ticket_receive_bytes` set, an oversized payload
     /// is rejected (as an error) before anything is downloaded.
     pub async fn receive_ticket(self: &Arc<Self>, ticket: &str) -> Result<TransferRecord> {
+        self.receive_ticket_to(ticket, None).await
+    }
+
+    /// [`Self::receive_ticket`], saving into `dir` (absolute) when given.
+    pub async fn receive_ticket_to(
+        self: &Arc<Self>,
+        ticket: &str,
+        dir: Option<PathBuf>,
+    ) -> Result<TransferRecord> {
         if let Some(max) = self.config().max_ticket_receive_bytes {
             let options = self.receive_options(None, false)?;
             let meta = engine::fetch_metadata(ticket.to_string(), options)
@@ -251,11 +260,12 @@ impl AgentService {
             message: false,
         });
         self.cancels.register(&rec.id);
-        let out_dir = self
-            .config()
-            .receive_dir(self.data_dir())
-            .join("tickets")
-            .join(&rec.id);
+        let out_dir = dir.unwrap_or_else(|| {
+            self.config()
+                .receive_dir(self.data_dir())
+                .join("tickets")
+                .join(&rec.id)
+        });
         self.spawn_fill_record_names(rec.id.clone(), ticket.to_string());
         let svc = self.clone();
         let (id, ticket) = (rec.id.clone(), ticket.to_string());

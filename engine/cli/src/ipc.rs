@@ -115,7 +115,12 @@ pub enum Request {
         mcp: bool,
     },
     /// -> `TransferRecord`, still `transferring`; wait on it for the outcome.
-    ReceiveTicket { ticket: String },
+    /// Saves into `dir` (absolute) if given, else the node's ticket folder.
+    ReceiveTicket {
+        ticket: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<PathBuf>,
+    },
     /// -> `TransferRecord`
     GetTransfer { id: String },
     /// -> [`WaitResult`]; `timeout_secs` is capped at [`MAX_WAIT_SECS`].
@@ -133,8 +138,13 @@ pub enum Request {
     WaitIncoming { after_seq: u64, timeout_secs: u64 },
     /// -> `[PendingInvite]`
     ListIncoming,
-    /// -> `TransferRecord`
-    AcceptIncoming { invite_id: String },
+    /// -> `TransferRecord`. Saves into `dir` (absolute) if given, else the
+    /// sender's folder in the receive dir.
+    AcceptIncoming {
+        invite_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<PathBuf>,
+    },
     /// -> `null`
     DeclineIncoming { invite_id: String },
     /// -> pairing code string
@@ -521,8 +531,11 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
                     .await?,
             )?
         }
-        Request::ReceiveTicket { ticket } => {
-            serde_json::to_value(svc.receive_ticket(&ticket).await?)?
+        Request::ReceiveTicket { ticket, dir } => {
+            if let Some(d) = &dir {
+                require_absolute(d)?;
+            }
+            serde_json::to_value(svc.receive_ticket_to(&ticket, dir).await?)?
         }
         Request::GetTransfer { id } => {
             serde_json::to_value(svc.registry().get(&id).ok_or_else(|| unknown(&id))?)?
@@ -548,8 +561,11 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
             timeout_secs,
         } => serde_json::to_value(svc.wait_incoming(after_seq, capped(timeout_secs)).await)?,
         Request::ListIncoming => serde_json::to_value(svc.list_incoming())?,
-        Request::AcceptIncoming { invite_id } => {
-            serde_json::to_value(svc.accept_incoming(&invite_id).await?)?
+        Request::AcceptIncoming { invite_id, dir } => {
+            if let Some(d) = &dir {
+                require_absolute(d)?;
+            }
+            serde_json::to_value(svc.accept_incoming_to(&invite_id, dir).await?)?
         }
         Request::DeclineIncoming { invite_id } => {
             svc.decline_incoming(&invite_id).await?;

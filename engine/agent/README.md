@@ -118,7 +118,7 @@ Downloads into the same folder run one at a time, because the engine's "does the
 
 For agents outside your paired network. `share_ticket` returns a sendme-compatible blob ticket at once (`waiting_for_download`) and stops sharing after the first completed download (`delivered`) or at `ticket_ttl_secs` (`expired`). A download still moving bytes at expiry gets 30 s grace windows, never more than 10 minutes past expiry. One-time is best effort: a second downloader already mid-transfer may also finish.
 
-`receive_ticket` downloads into `<receive_dir>/tickets/<transfer id>/` and returns as soon as the download starts. With `max_ticket_receive_bytes` set, it reads the sender's metadata first and refuses an oversized payload before downloading.
+`receive_ticket` downloads into `<receive_dir>/tickets/<transfer id>/` (the `dashbeam` CLI passes its own folder instead) and returns as soon as the download starts. With `max_ticket_receive_bytes` set, it reads the sender's metadata first and refuses an oversized payload before downloading.
 
 ### Cancel
 
