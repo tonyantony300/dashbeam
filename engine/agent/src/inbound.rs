@@ -547,7 +547,12 @@ impl AgentService {
                         .and_then(|e| e.answer_tx.take())
                         .is_some();
                     if claimed {
-                        own
+                        // An approval that landed with the deadline is too late.
+                        if matches!(own, Verdict::Approved) && Instant::now() >= deadline {
+                            Verdict::Expired
+                        } else {
+                            own
+                        }
                     } else {
                         match rx.await {
                             Ok(a) => Verdict::Answered(a),
