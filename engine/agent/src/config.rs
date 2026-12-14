@@ -85,7 +85,7 @@ impl AgentConfig {
     /// Load `<data_dir>/config.toml`; a missing file yields defaults.
     pub fn load(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join("config.toml");
-        let config: Self = match std::fs::read_to_string(&path) {
+        let mut config: Self = match std::fs::read_to_string(&path) {
             Ok(s) => toml::from_str(&s).with_context(|| format!("parse {}", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
@@ -93,7 +93,19 @@ impl AgentConfig {
         config
             .validate()
             .with_context(|| format!("invalid {}", path.display()))?;
+        config.canonicalize_peer_ids();
         Ok(config)
+    }
+
+    /// Rewrites valid authorized ids (hex or base32) to the hex form that
+    /// trust, pairing and tickets compare against. Invalid ids are kept so
+    /// startup rejects them with the offending value.
+    pub fn canonicalize_peer_ids(&mut self) {
+        for peer in &mut self.pairing.authorized {
+            if let Some(id) = engine::canonical_endpoint_id(&peer.endpoint_id) {
+                peer.endpoint_id = id;
+            }
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -189,6 +201,26 @@ relay_url = "https://relay.example"
         assert!(!c.pairing.authorized[1].trust);
         assert_eq!(c.discoverability, DiscoverabilitySetting::Off);
         assert_eq!(c.receive_dir(d.path()), rx.path());
+    }
+
+    #[test]
+    fn authorized_ids_are_stored_as_hex() {
+        let hex = "cd409d03701cc2f99532ef05bcb8aa015ce324c3b764145e4d458b3ecc5ce89a";
+        let base32 = "zvaj2a3qdtbptfjs54c3zofkafoogjgdw5sbixsniwft5tc45cna";
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("config.toml"),
+            format!(
+                "[[pairing.authorized]]\nendpoint_id = \"{base32}\"\n\n\
+                 [[pairing.authorized]]\nendpoint_id = \"{hex}\"\n\n\
+                 [[pairing.authorized]]\nendpoint_id = \"not-an-id\"\n"
+            ),
+        )
+        .unwrap();
+        let c = AgentConfig::load(d.path()).unwrap();
+        let ids: Vec<_> = c.pairing.authorized.iter().map(|p| p.endpoint_id.as_str()).collect();
+        // Invalid ids are left for startup to reject with its own message.
+        assert_eq!(ids, [hex, hex, "not-an-id"]);
     }
 
     #[test]

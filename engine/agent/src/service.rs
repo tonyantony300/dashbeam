@@ -76,8 +76,9 @@ pub fn agent_identity_options() -> IdentityOptions {
 }
 
 impl AgentService {
-    pub async fn start(opts: AgentOptions) -> Result<Arc<Self>> {
+    pub async fn start(mut opts: AgentOptions) -> Result<Arc<Self>> {
         opts.config.validate()?;
+        opts.config.canonicalize_peer_ids();
         // The agent never uses IROH_SECRET; drop it so ephemeral share sessions
         // (which read it via protocol::get_or_create_secret) can't either.
         if std::env::var_os("IROH_SECRET").is_some() {

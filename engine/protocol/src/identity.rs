@@ -482,6 +482,15 @@ pub fn short_fingerprint(endpoint_id_hex: &str) -> Option<String> {
     Some(grouped)
 }
 
+/// The lowercase hex form of an endpoint id given as hex or base32, which is
+/// what stores and tickets use. `None` if it isn't a valid id.
+pub fn canonical_endpoint_id(id: &str) -> Option<String> {
+    id.trim()
+        .parse::<iroh::EndpointId>()
+        .ok()
+        .map(|k| k.to_string())
+}
+
 pub fn normalize_display_name(name: &str) -> Result<String, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
