@@ -4349,12 +4349,12 @@ dependencies = [
  "rand",
  "ring",
  "rustls-pki-types",
- "rustls-platform-verifier 0.6.2",
  "sha1_smol",
  "simdutf8",
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "webpki-roots",
 ]
 
 [[package]]

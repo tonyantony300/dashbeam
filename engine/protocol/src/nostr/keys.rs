@@ -11,7 +11,7 @@
 //! inbox.
 
 use anyhow::{anyhow, bail};
-use k256::schnorr::{signature::Signer, SigningKey};
+use k256::schnorr::{signature::hazmat::PrehashSigner, SigningKey};
 use sha2::{Digest, Sha256};
 
 /// Domain for the discovery-record Nostr identity.
@@ -78,10 +78,15 @@ impl NostrKey {
     }
 
     /// BIP-340 sign of a 32-byte digest.
+    ///
+    /// Uses `PrehashSigner`, not `Signer`: the latter hashes its input with
+    /// SHA-256 first, so a 32-byte event id would be signed as `SHA-256(id)`.
+    /// libsecp256k1 — and therefore every relay — rejects that signature even
+    /// though a same-mistake verifier accepts it.
     pub fn sign_digest(&self, digest: &[u8; 32]) -> anyhow::Result<[u8; 64]> {
-        let signature = self
+        let signature: k256::schnorr::Signature = self
             .signing
-            .try_sign(digest)
+            .sign_prehash(digest)
             .map_err(|e| anyhow!("nostr signing failed: {e}"))?;
         Ok(signature.to_bytes())
     }
@@ -90,7 +95,7 @@ impl NostrKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k256::schnorr::{signature::Verifier, Signature, VerifyingKey};
+    use k256::schnorr::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
 
     #[test]
     fn derivation_is_deterministic() {
@@ -129,7 +134,7 @@ mod tests {
         let sig = Signature::try_from(sig_bytes.as_slice()).unwrap();
         let verifying = VerifyingKey::from_bytes(&key.public_key().into()).unwrap();
         verifying
-            .verify(&digest, &sig)
+            .verify_prehash(&digest, &sig)
             .expect("signature must verify under our own public key");
     }
 

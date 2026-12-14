@@ -31,11 +31,18 @@ iroh = { version = "1.7.0", features = ["platform-verifier"] }
 # Nostr events are BIP-340 Schnorr over secp256k1. Native-only: the web build
 # has no Nostr discovery, so the wasm target does not pay for it.
 k256 = { version = "0.14", default-features = false, features = ["schnorr", "alloc"] }
-# Nostr relay transport. Already resolved via iroh; the platform verifier keeps
-# relay TLS trusting the same roots iroh uses.
+# Nostr relay transport. Already resolved via iroh.
+#
+# Deliberately webpki roots, not the platform verifier iroh uses for relays:
+# `rustls-platform-verifier` requires JNI initialisation on Android (a Kotlin
+# component plus `init_with_env`) before any verification, and this crate has no
+# Android entry point yet. Bundled Mozilla roots behave identically on every
+# target with no init. The cost is that a self-hosted relay needs a
+# publicly-trusted certificate; a private CA belongs on the `custom` pkarr path,
+# which trusts OS roots explicitly.
 tokio-websockets = { version = "0.13", default-features = false, features = [
     "client",
-    "rustls-platform-verifier",
+    "rustls-webpki-roots",
 ] }
 # Direct dep only for the dyn ServerCertVerifier types iroh's TLS config takes; one
 # rustls 0.23.x resolves for both, so no exact pin is needed.

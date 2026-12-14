@@ -18,7 +18,7 @@
 
 use anyhow::{anyhow, bail};
 use data_encoding::HEXLOWER;
-use k256::schnorr::{signature::Verifier, Signature, VerifyingKey};
+use k256::schnorr::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -147,7 +147,7 @@ impl NostrEvent {
             .map_err(|_| anyhow!("event signature has the wrong length"))?;
         let digest = hex_to_digest(&self.id)?;
         verifying
-            .verify(&digest, &sig)
+            .verify_prehash(&digest, &sig)
             .map_err(|_| anyhow!("event signature does not verify"))?;
         Ok(())
     }

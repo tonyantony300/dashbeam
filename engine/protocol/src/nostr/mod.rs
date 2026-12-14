@@ -30,10 +30,14 @@
 pub mod record;
 pub mod relays;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod bip340_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod event;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod keys;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod live;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lookup;
 #[cfg(not(target_arch = "wasm32"))]
