@@ -247,6 +247,13 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                     ttl_secs: ttl,
                 })
                 .await?;
+            // No ticket means the share was cancelled while it started.
+            let Some(ticket) = rec.ticket.as_deref() else {
+                emit(json, &rec, || {
+                    eprintln!("dashbeam: share {} {}", rec.id, status_str(rec.status))
+                })?;
+                return Ok(1);
+            };
             emit(json, &rec, || {
                 if let Some(exp) = rec.expires_at_ms {
                     let secs = exp.saturating_sub(engine::unix_now_ms()) / 1000;
@@ -256,7 +263,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                         rec.id
                     );
                 }
-                println!("{}", rec.ticket.as_deref().unwrap_or_default());
+                println!("{ticket}");
             })
         }
         Cmd::Receive { ticket, wait } => {
