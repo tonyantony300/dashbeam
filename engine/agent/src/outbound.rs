@@ -52,7 +52,15 @@ impl Job {
 struct Lane {
     jobs: mpsc::UnboundedSender<Job>,
     /// Set while a send to this device waits on its invite's answer.
-    responses: Option<mpsc::UnboundedSender<bool>>,
+    responses: Option<Responses>,
+}
+
+/// Where answers to a send's invite go.
+struct Responses {
+    tx: mpsc::UnboundedSender<bool>,
+    /// The invite's [`engine::invite_response_id`]; an answer naming another
+    /// invite is a late one to an earlier send.
+    id: String,
 }
 
 pub(crate) struct Outbound {
@@ -76,9 +84,9 @@ impl Outbound {
         self.lanes.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set_responses(&self, key: &str, tx: Option<mpsc::UnboundedSender<bool>>) {
+    fn set_responses(&self, key: &str, responses: Option<Responses>) {
         if let Some(lane) = self.lanes().get_mut(key) {
-            lane.responses = tx;
+            lane.responses = responses;
         }
     }
 }
@@ -88,6 +96,9 @@ impl Outbound {
 struct InviteResponsePayload {
     endpoint_id: String,
     response: String,
+    /// Empty from peers that predate it: then it answers by device only.
+    #[serde(default)]
+    session_id: String,
 }
 
 /// `paired-device-presence` payload.
@@ -310,8 +321,15 @@ impl AgentService {
             .get(&resp.endpoint_id.to_lowercase())
             .and_then(|l| l.responses.as_ref())
         {
-            Some(tx) => {
-                let _ = tx.send(accepted);
+            Some(r) if !resp.session_id.is_empty() && resp.session_id != r.id => {
+                tracing::debug!(
+                    peer = %resp.endpoint_id,
+                    accepted,
+                    "answer to an earlier invite; ignoring"
+                )
+            }
+            Some(r) => {
+                let _ = r.tx.send(accepted);
             }
             // E.g. the receiver's own expiry answering an invite we already expired.
             None => tracing::debug!(
@@ -399,7 +417,8 @@ impl AgentService {
 
         // Registered before inviting: a trusted receiver can answer first.
         let (tx, mut responses) = mpsc::unbounded_channel();
-        self.outbound.set_responses(key, Some(tx));
+        let id = engine::invite_response_id(&share.ticket.to_string());
+        self.outbound.set_responses(key, Some(Responses { tx, id }));
         let hold = Duration::from_secs(self.config().offline_hold_secs);
         let mut hold_until = None;
         let end = loop {
@@ -658,9 +677,9 @@ async fn run_lane(
         if let Some(path) = staged {
             engine::text_item::remove_text_item(&path);
         }
-        // An expired or cancelled offer may still be answered by the receiver;
-        // the wire answer carries no invite id, so wait it out before the next
-        // send. No response channel is registered meanwhile, so answers are dropped.
+        // An expired or cancelled offer may still be answered by the receiver.
+        // Answers name their invite, but older peers' don't, so wait it out
+        // before the next send. No response channel is registered meanwhile.
         if matches!(
             status,
             Some(TransferStatus::Expired | TransferStatus::Cancelled)

@@ -174,6 +174,7 @@ pub fn emit_paired_invite_response(
     remote_endpoint_id: &str,
     response: &str,
     fallback_name: Option<String>,
+    session_id: &str,
 ) {
     let display_name = paired_store
         .get(remote_endpoint_id)
@@ -185,6 +186,8 @@ pub fn emit_paired_invite_response(
         "endpoint_id": remote_endpoint_id,
         "display_name": display_name,
         "response": response,
+        // Which invite this answers; empty from older peers.
+        "session_id": session_id,
     });
 
     let Some(handle) = app_handle else {

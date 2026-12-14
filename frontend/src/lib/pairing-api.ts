@@ -191,14 +191,17 @@ export async function invitePairedDevice(
 	return result.delivered
 }
 
+/** `blobTicket` is the invite answered, so the sender can tell it from a later one. */
 export async function respondPairedInvite(
 	endpointId: string,
-	accepted: boolean
+	accepted: boolean,
+	blobTicket?: string
 ): Promise<void> {
 	if (!pairingCapable()) return
 	await invoke('respond_paired_invite', {
 		endpointId,
 		accepted,
+		blobTicket,
 	})
 }
 

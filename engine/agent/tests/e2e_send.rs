@@ -289,6 +289,55 @@ async fn late_decline_of_expired_invite_is_not_the_next_sends_answer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn late_decline_of_cancelled_invite_is_not_the_next_sends_answer() {
+    // A cancel never reaches B, so B can still decline the first invite
+    // after A has moved on and invited the second.
+    let p = paired(named("Alpha", 600), named("Bravo", 600), false).await;
+    let src = tempfile::tempdir().unwrap();
+    let one = write(src.path(), "one.txt", b"first");
+    let two = write(src.path(), "two.txt", b"second");
+    let cwd = src.path().to_path_buf();
+
+    let first =
+        p.a.send_to_device("Bravo", vec![one], cwd.clone())
+            .await
+            .unwrap();
+    wait_for("B to hold the first invite", || p.b.list_incoming().len() == 1).await;
+    wait_for("A to wait for the first answer", || {
+        status(&p.a, &first.id) == TransferStatus::WaitingForAccept
+    })
+    .await;
+    let stale = p.b.list_incoming().remove(0);
+    p.a.cancel_transfer(&first.id).await.unwrap();
+
+    let second = p.a.send_to_device("Bravo", vec![two], cwd).await.unwrap();
+    wait_for("A to wait for the second answer", || {
+        status(&p.a, &second.id) == TransferStatus::WaitingForAccept
+    })
+    .await;
+    p.b.decline_incoming(&stale.invite_id).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        status(&p.a, &second.id),
+        TransferStatus::WaitingForAccept,
+        "the first invite's decline was taken as the second's answer"
+    );
+
+    wait_for("B to show the second invite", || {
+        p.b.list_incoming()
+            .first()
+            .is_some_and(|i| i.invite_id != stale.invite_id)
+    })
+    .await;
+    let current = p.b.list_incoming().remove(0);
+    p.b.decline_incoming(&current.invite_id).await.unwrap();
+    let done = wait_terminal(&p.a, &second.id, DEADLINE).await;
+    assert_eq!(done.status, TransferStatus::Declined, "{done:?}");
+
+    p.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn second_send_to_same_device_queues_and_each_gets_own_outcome() {
     let p = paired(named("Alpha", 600), named("Bravo", 600), false).await;
     let src = tempfile::tempdir().unwrap();

@@ -356,9 +356,10 @@ impl AgentService {
         }
         let id = invite.remote_endpoint_id.clone();
         let node = self.node().clone();
+        let answered = invite.blob_ticket.clone();
         tokio::spawn(async move {
             // Best-effort notify, as the app does; the transfer proceeds regardless.
-            if let Err(e) = node.respond_paired_invite(&id, true).await {
+            if let Err(e) = node.respond_paired_invite(&id, true, Some(&answered)).await {
                 tracing::debug!(sender = %id, "could not notify sender of auto-accept: {e:#}");
             }
         });
@@ -563,7 +564,7 @@ impl AgentService {
                     let _ = reply.send(self.accept_invite(&info, ticket, nearby).await);
                 }
                 Verdict::Answered(Answer::Decline(reply)) => {
-                    let _ = reply.send(self.decline_invite(&info, nearby).await);
+                    let _ = reply.send(self.decline_invite(&info, &ticket, nearby).await);
                 }
                 Verdict::Approved => {
                     if let Err(e) = self.accept_invite(&info, ticket, nearby).await {
@@ -577,7 +578,7 @@ impl AgentService {
                         expired,
                         "declining incoming invite"
                     );
-                    if let Err(e) = self.decline_invite(&info, nearby).await {
+                    if let Err(e) = self.decline_invite(&info, &ticket, nearby).await {
                         tracing::debug!(sender = %info.endpoint_id, "decline not delivered: {e:#}");
                     }
                 }
@@ -617,26 +618,31 @@ impl AgentService {
         let rec_id = rec.id.clone();
         let sender = id.clone();
         let as_message = info.text_preview.as_ref().map(|_| info.sender_name.clone());
+        let answered = ticket.clone();
         tokio::spawn(async move {
             svc.receive(rec_id, ticket, &sender, &name, as_message)
                 .await
         });
         if !nearby {
-            if let Err(e) = self.node().respond_paired_invite(&id, true).await {
+            if let Err(e) = self
+                .node()
+                .respond_paired_invite(&id, true, Some(&answered))
+                .await
+            {
                 tracing::debug!(sender = %id, "could not notify sender of accept: {e:#}");
             }
         }
         Ok(rec)
     }
 
-    async fn decline_invite(&self, info: &PendingInvite, nearby: bool) -> Result<()> {
+    async fn decline_invite(&self, info: &PendingInvite, ticket: &str, nearby: bool) -> Result<()> {
         if nearby {
             self.node()
                 .decline_nearby_invite(&info.endpoint_id, false)
                 .await
         } else {
             self.node()
-                .respond_paired_invite(&info.endpoint_id, false)
+                .respond_paired_invite(&info.endpoint_id, false, Some(ticket))
                 .await
         }
     }

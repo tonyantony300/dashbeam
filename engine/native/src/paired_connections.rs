@@ -563,7 +563,10 @@ impl PairedConnectionManager {
                         text_preview.as_deref(),
                     );
                 }
-                ControlMessage::InviteResponse { response, .. } => {
+                ControlMessage::InviteResponse {
+                response,
+                session_id,
+            } => {
                     let response_str = match response {
                         InviteResponse::Accepted => "accepted",
                         InviteResponse::Declined => "declined",
@@ -577,6 +580,7 @@ impl PairedConnectionManager {
                         &remote_id,
                         response_str,
                         None,
+                        &session_id,
                     );
                 }
                 ControlMessage::Recognition { signature } => {

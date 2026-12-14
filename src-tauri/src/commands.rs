@@ -2069,13 +2069,14 @@ pub async fn invite_paired_device(
 pub async fn respond_paired_invite(
     endpoint_id: String,
     accepted: bool,
+    blob_ticket: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
     let node = {
         let guard = state.lock().await;
         require_node_arc(&guard)?
     };
-    node.respond_paired_invite(&endpoint_id, accepted)
+    node.respond_paired_invite(&endpoint_id, accepted, blob_ticket.as_deref())
         .await
         .map_err(|e| e.to_string())?;
 

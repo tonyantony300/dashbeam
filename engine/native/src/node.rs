@@ -309,7 +309,10 @@ impl ControlProtocol {
                         text_preview.as_deref(),
                     );
                 }
-                ControlMessage::InviteResponse { response, .. } => {
+                ControlMessage::InviteResponse {
+                response,
+                session_id,
+            } => {
                     let response_str = match response {
                         InviteResponse::Accepted => "accepted",
                         InviteResponse::Declined => "declined",
@@ -321,6 +324,7 @@ impl ControlProtocol {
                         &remote.to_string(),
                         response_str,
                         None,
+                        &session_id,
                     );
                 }
                 ControlMessage::Recognition { signature } => {
@@ -648,7 +652,10 @@ impl ControlProtocol {
                     &os,
                 );
             }
-            ControlMessage::InviteResponse { response, .. } => {
+            ControlMessage::InviteResponse {
+                response,
+                session_id,
+            } => {
                 // An unpaired peer could claim to be answering an invite we
                 // never sent, so match it against `pending_nearby_invites`.
                 // A decline creates no `PairedDevice`, so the pending snapshot
@@ -687,6 +694,7 @@ impl ControlProtocol {
                     &remote.to_string(),
                     response_str,
                     invited_name,
+                    &session_id,
                 );
             }
             ControlMessage::Recognition { signature } => {
@@ -1612,10 +1620,13 @@ impl NodeService {
         Ok(true)
     }
 
+    /// `blob_ticket` is the invite being answered; it tells the sender which
+    /// of its invites this is (`None` answers like older versions, by device only).
     pub async fn respond_paired_invite(
         &self,
         remote_endpoint_id: &str,
         accepted: bool,
+        blob_ticket: Option<&str>,
     ) -> anyhow::Result<()> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
         debug!(
@@ -1631,7 +1642,10 @@ impl NodeService {
             anyhow::bail!("unknown paired device");
         }
 
-        self.deliver_invite_response(remote_endpoint_id, accepted, true)
+        let session_id = blob_ticket
+            .map(protocol::invite_response_id)
+            .unwrap_or_default();
+        self.deliver_invite_response(remote_endpoint_id, accepted, true, session_id)
             .await
     }
 
@@ -1669,7 +1683,9 @@ impl NodeService {
         //
         // Must precede `paired_connections.refresh()`, whose `Recognition` an
         // uncommitted sender closes as unpaired, reading as a remote unpair.
-        if let Err(err) = self.deliver_invite_response(endpoint_id, true, false).await {
+        if let Err(err) = self
+            .deliver_invite_response(endpoint_id, true, false, String::new())
+            .await {
             tracing::debug!(
                 "accepted nearby invite from {endpoint_id} but could not notify the sender: {err:#}"
             );
@@ -1693,7 +1709,7 @@ impl NodeService {
             self.nearby.lock().await.expire(endpoint_id);
             self.blocked.write().await.insert(endpoint_id.to_string());
         }
-        self.deliver_invite_response(endpoint_id, false, false)
+        self.deliver_invite_response(endpoint_id, false, false, String::new())
             .await
     }
 
@@ -1706,6 +1722,7 @@ impl NodeService {
         remote_endpoint_id: &str,
         accepted: bool,
         use_cached_session: bool,
+        session_id: String,
     ) -> anyhow::Result<()> {
         let remote = EndpointId::from_str(remote_endpoint_id)?;
         let response = if accepted {
@@ -1759,7 +1776,7 @@ impl NodeService {
             .await
             .context("open bi stream for invite response")?;
         let message = ControlMessage::InviteResponse {
-            session_id: String::new(),
+            session_id,
             response,
         };
         write_message(&mut send, &message)
