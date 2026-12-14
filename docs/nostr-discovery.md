@@ -99,10 +99,15 @@ pkarr mode, not something the wire format can fix.
 
 ## Platform support
 
-Desktop and mobile. The web build falls back to automatic discovery: browsers
-have no persistent endpoint to publish and no way to run the background
-publisher. Android builds have not been exercised on a device yet — the mode is
-visible there, but "desktop-verified" is the honest status.
+Desktop and Android, verified end to end on both: two devices with the same relay
+list reported every relay healthy and found each other **by key with no ticket
+pasted**, transferring files and text in both directions. A restart test
+confirmed the record reappears without both devices staying online, and a
+negative test with disjoint relay lists confirmed the list is load-bearing rather
+than decorative.
+
+The web build falls back to automatic discovery: browsers have no persistent
+endpoint to publish and no way to run the background publisher.
 
 ## Testing
 

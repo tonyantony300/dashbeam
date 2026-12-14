@@ -8018,12 +8018,12 @@ dependencies = [
  "rand 0.10.2",
  "ring",
  "rustls-pki-types",
- "rustls-platform-verifier",
  "sha1_smol",
  "simdutf8",
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "webpki-roots",
 ]
 
 [[package]]
