@@ -38,9 +38,17 @@ const BASE_TOOLS: [&str; 17] = [
 const PAIRING_TOOLS: [&str; 2] = ["pair_with_device", "trust_device"];
 
 async fn start_agent(dir: &Path, allow_agent_pairing: bool) -> Arc<AgentService> {
+    start_agent_with(dir, allow_agent_pairing, AgentConfig::default()).await
+}
+
+async fn start_agent_with(
+    dir: &Path,
+    allow_agent_pairing: bool,
+    config: AgentConfig,
+) -> Arc<AgentService> {
     AgentService::start(AgentOptions {
         data_dir: dir.to_path_buf(),
-        config: AgentConfig::default(),
+        config,
         allow_agent_pairing,
         discoverable_override: false,
         approver: Arc::new(DenyAll),
@@ -62,8 +70,12 @@ struct Fixture {
 
 impl Fixture {
     async fn start(allow_agent_pairing: bool) -> Self {
+        Self::start_with(allow_agent_pairing, AgentConfig::default()).await
+    }
+
+    async fn start_with(allow_agent_pairing: bool, config: AgentConfig) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let svc = start_agent(dir.path(), allow_agent_pairing).await;
+        let svc = start_agent_with(dir.path(), allow_agent_pairing, config).await;
         let server = ipc::Server::bind(svc.clone(), StartedBy::Hand).expect("bind");
         let (tx, rx) = oneshot::channel::<()>();
         let handle = tokio::spawn(server.run(async move {
@@ -241,6 +253,38 @@ async fn node_errors_are_tool_errors() {
         "{}",
         text(&res)
     );
+    fx.stop().await;
+}
+
+/// The MCP tools are held to `mcp_allowed_paths`; a path outside it is a tool error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mcp_tools_respect_allowed_paths() {
+    let files = tempfile::tempdir().unwrap();
+    let allowed = files.path().join("allowed");
+    std::fs::create_dir(&allowed).unwrap();
+    std::fs::write(allowed.join("ok.txt"), b"ok").unwrap();
+    let secret = files.path().join("secret.txt");
+    std::fs::write(&secret, b"no").unwrap();
+    let fx = Fixture::start_with(
+        false,
+        AgentConfig {
+            mcp_allowed_paths: vec![allowed.clone()],
+            ..AgentConfig::default()
+        },
+    )
+    .await;
+
+    // send_to_device takes the same path (`mcp: true`) but needs a paired device first.
+    let res = fx.call("share_ticket", json!({"paths": [secret]})).await;
+    assert_eq!(res.is_error, Some(true));
+    assert!(text(&res).contains("mcp_allowed_paths"), "{}", text(&res));
+
+    let rec = fx
+        .ok("share_ticket", json!({"paths": [allowed.join("ok.txt")]}))
+        .await;
+    assert!(rec["ticket"].is_string(), "{rec}");
+    fx.ok("cancel_transfer", json!({"transfer_id": rec["transfer_id"]}))
+        .await;
     fx.stop().await;
 }
 

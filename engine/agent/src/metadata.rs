@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 /// Paths checked and measured before anything is shared.
 #[derive(Debug, Clone)]
 pub struct Prepared {
-    /// Absolute, in the caller's order.
+    /// Canonical (symlinks resolved), in the caller's order. A queued send
+    /// shares exactly these, even if a symlink is retargeted while it waits.
     pub paths: Vec<PathBuf>,
     /// Top-level names, one per path.
     pub file_names: Vec<String>,
@@ -18,8 +19,13 @@ pub struct Prepared {
 }
 
 /// Relative paths join `cwd` (the caller's, not the daemon's). Every path must
-/// exist; directories are walked for the file count and size.
-pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
+/// exist; directories are walked for the file count and size. With `allowed`,
+/// each resolved path must sit inside one of those folders.
+pub fn prepare_paths(
+    paths: &[PathBuf],
+    cwd: &Path,
+    allowed: Option<&[PathBuf]>,
+) -> Result<Prepared> {
     if paths.is_empty() {
         bail!("no paths to send");
     }
@@ -39,12 +45,17 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
             Err(e) => return Err(e).with_context(|| format!("read {}", abs.display())),
         };
         // The importer shares and names the canonical path (a symlink's target).
-        let real = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+        let real = abs
+            .canonicalize()
+            .with_context(|| format!("resolve path {}", abs.display()))?;
+        if let Some(roots) = allowed {
+            check_allowed(&real, roots)?;
+        }
         if !seen.insert(real.clone()) {
             continue;
         }
         if meta.is_dir() {
-            let (n, bytes) = walk(&abs)?;
+            let (n, bytes) = walk(&real)?;
             file_count += n;
             total_size += bytes;
         } else if meta.is_file() {
@@ -56,9 +67,9 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
         file_names.push(
             real.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| abs.display().to_string()),
+                .unwrap_or_else(|| real.display().to_string()),
         );
-        out.push(abs);
+        out.push(real);
     }
     let file_name = match file_names.as_slice() {
         [one] => one.clone(),
@@ -81,6 +92,22 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
         total_size,
         metadata,
     })
+}
+
+/// Fails unless `real` (already canonical) is inside one of `roots`. Roots are
+/// resolved here, so a missing one matches nothing.
+fn check_allowed(real: &Path, roots: &[PathBuf]) -> Result<()> {
+    let inside = roots
+        .iter()
+        .filter_map(|r| r.canonicalize().ok())
+        .any(|root| real.starts_with(root));
+    if !inside {
+        bail!(
+            "{} is outside the folders this node lets agents send from (mcp_allowed_paths)",
+            real.display()
+        );
+    }
+    Ok(())
 }
 
 /// `(regular files, bytes)` under `dir`, by the importer's rules: symlinks
@@ -113,7 +140,7 @@ mod tests {
     fn missing_path_errors_with_path() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope.txt");
-        let err = prepare_paths(std::slice::from_ref(&missing), dir.path()).unwrap_err();
+        let err = prepare_paths(std::slice::from_ref(&missing), dir.path(), None).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("path not found"), "{msg}");
         assert!(msg.contains(&missing.display().to_string()), "{msg}");
@@ -128,7 +155,7 @@ mod tests {
         std::fs::write(dir.path().join("real.txt"), b"hello").unwrap();
         std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("alias.txt"))
             .unwrap();
-        let p = prepare_paths(&[PathBuf::from("alias.txt")], dir.path()).unwrap();
+        let p = prepare_paths(&[PathBuf::from("alias.txt")], dir.path(), None).unwrap();
         assert_eq!(p.file_names, vec!["real.txt".to_string()]);
         assert_eq!(p.metadata.file_name, "real.txt");
     }
@@ -137,8 +164,8 @@ mod tests {
     fn relative_path_resolves_against_cwd() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), b"hello").unwrap();
-        let p = prepare_paths(&[PathBuf::from("a.txt")], dir.path()).unwrap();
-        assert_eq!(p.paths, vec![dir.path().join("a.txt")]);
+        let p = prepare_paths(&[PathBuf::from("a.txt")], dir.path(), None).unwrap();
+        assert_eq!(p.paths, vec![dir.path().join("a.txt").canonicalize().unwrap()]);
         assert!(p.paths[0].is_absolute());
         assert_eq!(p.file_names, vec!["a.txt".to_string()]);
         assert_eq!((p.file_count, p.total_size), (1, 5));
@@ -147,7 +174,7 @@ mod tests {
 
         // Relative to the caller's cwd, not the process's.
         let other = tempfile::tempdir().unwrap();
-        let err = prepare_paths(&[PathBuf::from("a.txt")], other.path()).unwrap_err();
+        let err = prepare_paths(&[PathBuf::from("a.txt")], other.path(), None).unwrap_err();
         assert!(format!("{err:#}").contains(&other.path().join("a.txt").display().to_string()));
     }
 
@@ -163,13 +190,13 @@ mod tests {
         let extra = dir.path().join("extra.txt");
         std::fs::write(&extra, b"xy").unwrap();
 
-        let p = prepare_paths(std::slice::from_ref(&root), dir.path()).unwrap();
+        let p = prepare_paths(std::slice::from_ref(&root), dir.path(), None).unwrap();
         assert_eq!((p.file_count, p.total_size), (3, 20));
         assert_eq!(p.file_names, vec!["docs".to_string()]);
         assert_eq!(p.metadata.file_name, "docs");
         assert_eq!((p.metadata.item_count, p.metadata.size), (1, 20));
 
-        let p = prepare_paths(&[root, extra], dir.path()).unwrap();
+        let p = prepare_paths(&[root, extra], dir.path(), None).unwrap();
         assert_eq!((p.file_count, p.total_size), (4, 22));
         assert_eq!(p.file_names, vec!["docs".to_string(), "extra.txt".into()]);
         assert_eq!(p.metadata.file_name, "2 items");
@@ -189,7 +216,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("a.txt"), root.join("b.txt")).unwrap();
 
-        let p = prepare_paths(&[root.clone(), root.clone()], dir.path()).unwrap();
+        let p = prepare_paths(&[root.clone(), root.clone()], dir.path(), None).unwrap();
         assert_eq!((p.file_count, p.total_size), (1, 5));
         assert_eq!(p.file_names, vec!["docs".to_string()]);
     }
@@ -200,7 +227,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        let err = prepare_paths(std::slice::from_ref(&sock), dir.path()).unwrap_err();
+        let err = prepare_paths(std::slice::from_ref(&sock), dir.path(), None).unwrap_err();
         assert_eq!(
             err.to_string(),
             format!("not a regular file or directory: {}", sock.display())
@@ -210,6 +237,60 @@ mod tests {
     #[test]
     fn empty_path_list_errors() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(prepare_paths(&[], dir.path()).is_err());
+        assert!(prepare_paths(&[], dir.path(), None).is_err());
+    }
+
+    /// A queued send keeps the target it was checked against, so retargeting
+    /// the symlink while it waits changes nothing.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_is_pinned_to_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("real.txt"), b"hello").unwrap();
+        std::fs::write(dir.path().join("other.txt"), b"secret").unwrap();
+        let link = dir.path().join("alias.txt");
+        std::os::unix::fs::symlink(dir.path().join("real.txt"), &link).unwrap();
+        let p = prepare_paths(std::slice::from_ref(&link), dir.path(), None).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("other.txt"), &link).unwrap();
+        let real = dir.path().join("real.txt").canonicalize().unwrap();
+        assert_eq!(p.paths, vec![real]);
+    }
+
+    #[test]
+    fn allowed_paths_admit_only_their_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("ok");
+        std::fs::create_dir(&ok).unwrap();
+        std::fs::write(ok.join("a.txt"), b"1").unwrap();
+        std::fs::write(dir.path().join("b.txt"), b"2").unwrap();
+        let roots = vec![ok.clone(), dir.path().join("missing")];
+
+        let p = prepare_paths(&[PathBuf::from("ok/a.txt")], dir.path(), Some(&roots)).unwrap();
+        assert_eq!(p.file_names, vec!["a.txt".to_string()]);
+        prepare_paths(std::slice::from_ref(&ok), dir.path(), Some(&roots)).unwrap();
+
+        for outside in ["b.txt", "ok/../b.txt"] {
+            let err = prepare_paths(&[PathBuf::from(outside)], dir.path(), Some(&roots))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("mcp_allowed_paths"), "{outside}: {err}");
+        }
+        // No folders at all admits nothing.
+        assert!(prepare_paths(&[PathBuf::from("ok/a.txt")], dir.path(), Some(&[])).is_err());
+    }
+
+    /// A symlink inside an allowed folder can't reach a file outside it.
+    #[cfg(unix)]
+    #[test]
+    fn allowed_paths_follow_symlinks_to_their_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("ok");
+        std::fs::create_dir(&ok).unwrap();
+        std::fs::write(dir.path().join("secret.txt"), b"s").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("secret.txt"), ok.join("link.txt")).unwrap();
+        let roots = vec![ok.clone()];
+        let err = prepare_paths(&[ok.join("link.txt")], dir.path(), Some(&roots)).unwrap_err();
+        assert!(err.to_string().contains("mcp_allowed_paths"), "{err}");
     }
 }

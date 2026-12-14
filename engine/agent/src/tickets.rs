@@ -4,7 +4,7 @@
 use crate::metadata::prepare_paths;
 use crate::outbound::{stop_share, SendProgress};
 use crate::registry::{Direction, TransferKind, TransferRecord, TransferStatus};
-use crate::service::AgentService;
+use crate::service::{AgentService, Caller};
 use anyhow::{bail, Context, Result};
 use engine::SendResult;
 use std::path::PathBuf;
@@ -42,12 +42,26 @@ impl AgentService {
         cwd: PathBuf,
         ttl_secs: Option<u64>,
     ) -> Result<TransferRecord> {
+        self.share_ticket_as(Caller::Cli, paths, cwd, ttl_secs)
+            .await
+    }
+
+    /// [`Self::share_ticket`], holding an MCP caller to `mcp_allowed_paths`.
+    pub async fn share_ticket_as(
+        self: &Arc<Self>,
+        caller: Caller,
+        paths: Vec<PathBuf>,
+        cwd: PathBuf,
+        ttl_secs: Option<u64>,
+    ) -> Result<TransferRecord> {
         let ttl_secs = ttl_secs.unwrap_or(self.config().ticket_ttl_secs);
         crate::config::check_secs("ttl", ttl_secs, 1)?;
         let ttl = Duration::from_secs(ttl_secs);
-        let prepared = tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd))
-            .await
-            .context("prepare paths")??;
+        let allowed = self.allowed_paths(caller);
+        let prepared =
+            tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd, allowed.as_deref()))
+                .await
+                .context("prepare paths")??;
         if *self.stop_signal().borrow() {
             bail!("agent is shutting down");
         }

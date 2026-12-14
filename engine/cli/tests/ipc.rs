@@ -19,10 +19,14 @@ struct Fixture {
 
 impl Fixture {
     async fn start() -> Self {
+        Self::start_with(AgentConfig::default()).await
+    }
+
+    async fn start_with(config: AgentConfig) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let svc = AgentService::start(AgentOptions {
             data_dir: dir.path().to_path_buf(),
-            config: AgentConfig::default(),
+            config,
             allow_agent_pairing: false,
             discoverable_override: false,
             approver: Arc::new(DenyAll),
@@ -128,6 +132,7 @@ async fn relative_cwd_is_rejected() {
             paths: vec!["a.txt".into()],
             cwd: "relative/dir".into(),
             ttl_secs: None,
+            mcp: false,
         })
         .await
         .unwrap_err();
@@ -207,16 +212,55 @@ async fn pipelined_request_after_wait_messages_gets_a_reply() {
     fx.stop().await;
 }
 
+/// `mcp_allowed_paths` limits MCP requests only; the CLI shares anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mcp_shares_only_from_allowed_paths() {
+    let files = tempfile::tempdir().unwrap();
+    let allowed = files.path().join("allowed");
+    std::fs::create_dir(&allowed).unwrap();
+    std::fs::write(allowed.join("ok.txt"), b"ok").unwrap();
+    std::fs::write(files.path().join("secret.txt"), b"no").unwrap();
+    let fx = Fixture::start_with(AgentConfig {
+        mcp_allowed_paths: vec![allowed.clone()],
+        ..AgentConfig::default()
+    })
+    .await;
+    let mut client = Client::connect(fx.dir.path()).await.unwrap();
+    let share = |name: &str, mcp: bool| Request::ShareTicket {
+        paths: vec![name.into()],
+        cwd: files.path().to_path_buf(),
+        ttl_secs: None,
+        mcp,
+    };
+
+    let err = client
+        .call::<serde_json::Value>(share("secret.txt", true))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("mcp_allowed_paths"), "{err}");
+
+    for (name, mcp) in [("allowed/ok.txt", true), ("secret.txt", false)] {
+        let rec: serde_json::Value = client.call(share(name, mcp)).await.unwrap();
+        assert!(rec["ticket"].is_string(), "{name} mcp={mcp}: {rec}");
+        let id = rec["id"].as_str().unwrap().to_string();
+        let _: serde_json::Value = client.call(Request::CancelTransfer { id }).await.unwrap();
+    }
+    fx.stop().await;
+}
+
 #[test]
 fn request_wire_shape() {
     let v = serde_json::to_value(Request::SendToDevice {
         device: "Mac".into(),
         paths: vec!["/a".into()],
         cwd: "/".into(),
+        mcp: false,
     })
     .unwrap();
     assert_eq!(v["op"], "send_to_device");
     assert_eq!(v["device"], "Mac");
+    // Older clients omit `mcp`; it stays off the wire unless set.
+    assert!(v.get("mcp").is_none());
     assert_eq!(
         serde_json::to_value(Request::Shutdown).unwrap(),
         serde_json::json!({"op": "shutdown"})

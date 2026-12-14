@@ -47,6 +47,7 @@ invite_timeout_secs = 600          # how long an untrusted invite waits for acce
 offline_hold_secs = 3600           # how long a send to an offline device waits for it (0 = fail at once)
 ticket_ttl_secs = 3600             # lifetime of share tickets
 # max_ticket_receive_bytes = 1073741824   # unset = no limit; see Limits
+# mcp_allowed_paths = ["/home/me/outbox"]  # folders MCP clients may send/share from; unset = anywhere
 # relay = ...                      # same relay / discovery settings as the app
 # discovery = ...
 
@@ -90,6 +91,7 @@ Limits:
 - Tickets are one-time on a best-effort basis: a second peer already mid-download may also finish.
 - `dashbeam receive` and `receive_ticket` return as soon as the download starts. Use `--wait` or `wait_for_transfer` for the outcome.
 - After a send to a device ends `expired`, a late answer to that invite may be attributed to the next send to the same device. The node waits 5 s before starting that next send to make this unlikely.
+- Paths are resolved when a send is queued: a symlink sends the file it pointed to then, even if it is retargeted while the send waits.
 - `max_ticket_receive_bytes` checks the size the sender's metadata reports, before downloading. That size is not verified, and a plain `sendme` ticket carries no metadata, so with the limit set such tickets are rejected.
 
 ## MCP for AI agents
@@ -115,6 +117,8 @@ Generic client config:
 Tools (17): `get_identity`, `list_devices`, `list_nearby`, `send_to_device`, `share_ticket`, `receive_ticket`, `transfer_status`, `wait_for_transfer`, `cancel_transfer`, `list_transfers`, `wait_for_incoming`, `list_incoming`, `accept_incoming`, `decline_incoming`, `send_message`, `wait_for_message`, `list_messages`.
 
 Pending invites (`list_incoming`) carry `file_names` (filled in from the sender's metadata shortly after the invite arrives; empty for senders that publish none) and `expires_at`, when an unanswered invite is declined. An invite with `text_preview` is a text message: accepting it delivers the text to `wait_for_message`, not a file. Transfer results carry `transfer_id` (pass it to the other tools; `id` holds the same value) and, for tickets and invites, `expires_at` (RFC 3339 UTC; `expires_at_ms` is the same instant in unix milliseconds). `wait_*` calls default to 60 s and are capped at 120 s. Relative paths resolve against the MCP process's working directory.
+
+To limit what an agent can send or put behind a ticket, list folders in `mcp_allowed_paths` in `config.toml`. `send_to_device` and `share_ticket` then refuse any path outside them, after resolving symlinks. The CLI itself is never limited, so an agent that can run shell commands can still call `dashbeam send` directly: restrict that in the agent's own permissions.
 
 `dashbeam up --dangerously-allow-agent-pairing` lets agents grow your network. With it:
 

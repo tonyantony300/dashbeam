@@ -161,6 +161,7 @@ The agent tests never touch your OS keychain. Nearby discovery is injected rathe
 - One outstanding invite per device (no invite id on the wire); later sends queue.
 - One-time tickets are best effort under concurrent downloaders.
 - `max_ticket_receive_bytes` trusts the size in the sender's metadata; plain `sendme` tickets carry none and are rejected when the limit is set.
+- `mcp_allowed_paths` limits where MCP clients send and share from, not what a shell-capable agent can do with the CLI directly. Paths are compared after resolving symlinks, so a link inside an allowed folder can't reach a file outside it.
 - The registry is in memory: transfer history is gone after the node restarts.
 - `pairing.authorized` is read only at startup.
 - A sender's cancel reaches the receiver as a dropped connection, so the receiver's record ends `failed` ("connection lost"), not `cancelled`. Telling them apart needs a cancel signal on the wire.

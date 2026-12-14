@@ -234,7 +234,14 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
         Cmd::Send { device, wait, .. } => {
             let (paths, cwd) = local_paths.expect("validated above");
             let mut c = node(&dir).await?;
-            let rec: TransferRecord = c.call(Request::SendToDevice { device, paths, cwd }).await?;
+            let rec: TransferRecord = c
+                .call(Request::SendToDevice {
+                    device,
+                    paths,
+                    cwd,
+                    mcp: false,
+                })
+                .await?;
             finish_transfer(&mut c, rec, wait, json, TransferStatus::Delivered).await
         }
         Cmd::Share { ttl, .. } => {
@@ -245,6 +252,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                     paths,
                     cwd,
                     ttl_secs: ttl,
+                    mcp: false,
                 })
                 .await?;
             // No ticket means the share was cancelled while it started.

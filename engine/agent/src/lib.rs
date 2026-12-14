@@ -17,4 +17,4 @@ pub mod service;
 pub mod tempstore;
 mod tickets;
 
-pub use service::{AgentOptions, AgentService};
+pub use service::{AgentOptions, AgentService, Caller};

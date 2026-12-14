@@ -97,18 +97,22 @@ pub enum Request {
     ListNearby,
     /// -> `DeviceInfo`
     Rename { name: String },
-    /// -> `TransferRecord`
+    /// -> `TransferRecord`. `mcp` holds the paths to `mcp_allowed_paths`.
     SendToDevice {
         device: String,
         paths: Vec<PathBuf>,
         cwd: PathBuf,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mcp: bool,
     },
-    /// -> `TransferRecord` (with `ticket` and `expires_at`)
+    /// -> `TransferRecord` (with `ticket` and `expires_at`). `mcp` as above.
     ShareTicket {
         paths: Vec<PathBuf>,
         cwd: PathBuf,
         #[serde(default)]
         ttl_secs: Option<u64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mcp: bool,
     },
     /// -> `TransferRecord`, still `transferring`; wait on it for the outcome.
     ReceiveTicket { ticket: String },
@@ -334,6 +338,14 @@ impl Server {
     }
 }
 
+fn caller(mcp: bool) -> agent::Caller {
+    if mcp {
+        agent::Caller::Mcp
+    } else {
+        agent::Caller::Cli
+    }
+}
+
 async fn write_reply(w: &mut transport::WriteHalf, reply: &Reply) -> std::io::Result<()> {
     w.write_all(reply_line(reply).as_bytes()).await?;
     w.flush().await
@@ -483,17 +495,29 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         Request::ListDevices => serde_json::to_value(svc.list_devices()?)?,
         Request::ListNearby => serde_json::to_value(svc.list_nearby().await)?,
         Request::Rename { name } => serde_json::to_value(svc.rename(&name)?)?,
-        Request::SendToDevice { device, paths, cwd } => {
+        Request::SendToDevice {
+            device,
+            paths,
+            cwd,
+            mcp,
+        } => {
             require_absolute(&cwd)?;
-            serde_json::to_value(svc.send_to_device(&device, paths, cwd).await?)?
+            serde_json::to_value(
+                svc.send_to_device_as(caller(mcp), &device, paths, cwd)
+                    .await?,
+            )?
         }
         Request::ShareTicket {
             paths,
             cwd,
             ttl_secs,
+            mcp,
         } => {
             require_absolute(&cwd)?;
-            serde_json::to_value(svc.share_ticket(paths, cwd, ttl_secs).await?)?
+            serde_json::to_value(
+                svc.share_ticket_as(caller(mcp), paths, cwd, ttl_secs)
+                    .await?,
+            )?
         }
         Request::ReceiveTicket { ticket } => {
             serde_json::to_value(svc.receive_ticket(&ticket).await?)?

@@ -28,6 +28,14 @@ const MESSAGE_CAP: usize = 500;
 /// How long `cancel_transfer` waits for a running transfer to wind down.
 const CANCEL_WAIT: Duration = Duration::from_secs(10);
 
+/// Who asked for a send or share; only MCP clients are held to
+/// `mcp_allowed_paths`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Caller {
+    Cli,
+    Mcp,
+}
+
 pub struct AgentOptions {
     pub data_dir: PathBuf,
     pub config: AgentConfig,
@@ -186,6 +194,12 @@ impl AgentService {
 
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    /// Folders `caller` may send from: `None` is no limit.
+    pub fn allowed_paths(&self, caller: Caller) -> Option<Vec<PathBuf>> {
+        let roots = &self.config().mcp_allowed_paths;
+        (caller == Caller::Mcp && !roots.is_empty()).then(|| roots.clone())
     }
 
     pub fn config(&self) -> &AgentConfig {

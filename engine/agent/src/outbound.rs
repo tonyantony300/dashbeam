@@ -7,7 +7,7 @@ use crate::inbound::parse_progress;
 use crate::messages::Message;
 use crate::metadata::{prepare_paths, Prepared};
 use crate::registry::{Direction, Peer, Registry, TransferKind, TransferRecord, TransferStatus};
-use crate::service::AgentService;
+use crate::service::{AgentService, Caller};
 use anyhow::{anyhow, bail, Context, Result};
 use engine::{AddrInfoOptions, EventEmitter, PairedDeviceInfo, SendOptions, SendResult};
 use serde::Deserialize;
@@ -139,10 +139,24 @@ impl AgentService {
         paths: Vec<PathBuf>,
         cwd: PathBuf,
     ) -> Result<TransferRecord> {
-        let device = self.active_device(device_query)?;
-        let prepared = tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd))
+        self.send_to_device_as(Caller::Cli, device_query, paths, cwd)
             .await
-            .context("prepare paths")??;
+    }
+
+    /// [`Self::send_to_device`], holding an MCP caller to `mcp_allowed_paths`.
+    pub async fn send_to_device_as(
+        self: &Arc<Self>,
+        caller: Caller,
+        device_query: &str,
+        paths: Vec<PathBuf>,
+        cwd: PathBuf,
+    ) -> Result<TransferRecord> {
+        let device = self.active_device(device_query)?;
+        let allowed = self.allowed_paths(caller);
+        let prepared =
+            tokio::task::spawn_blocking(move || prepare_paths(&paths, &cwd, allowed.as_deref()))
+                .await
+                .context("prepare paths")??;
         self.enqueue_send(device, prepared, None, None)
     }
 
@@ -165,7 +179,7 @@ impl AgentService {
         let staged = tokio::task::spawn_blocking(move || {
             let path = engine::text_item::create_text_item(&owned).context("stage message")?;
             let dir = path.parent().map(PathBuf::from).unwrap_or_default();
-            match prepare_paths(std::slice::from_ref(&path), &dir) {
+            match prepare_paths(std::slice::from_ref(&path), &dir, None) {
                 Ok(prepared) => Ok((path, prepared)),
                 Err(e) => {
                     engine::text_item::remove_text_item(&path);

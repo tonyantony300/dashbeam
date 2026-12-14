@@ -241,7 +241,7 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Sends to one of your paired devices. Trusted devices receive automatically; others must accept. Returns immediately; use wait_for_transfer for the outcome. 'expired' can also mean a busy receiver did not get to it in time. If the device is offline the send holds as waiting_for_device (expires_at says until when, default 1 h) and goes out when it comes online, or ends as unreachable. A late answer to an earlier expired invite may be attributed to the next send to the same device. Paths are absolute or relative to this server's working directory. Returns the transfer record with its transfer_id."
+        description = "Sends to one of your paired devices. Trusted devices receive automatically; others must accept. Returns immediately; use wait_for_transfer for the outcome. 'expired' can also mean a busy receiver did not get to it in time. If the device is offline the send holds as waiting_for_device (expires_at says until when, default 1 h) and goes out when it comes online, or ends as unreachable. A late answer to an earlier expired invite may be attributed to the next send to the same device. Paths are absolute or relative to this server's working directory; the node may only allow paths inside its mcp_allowed_paths folders. Returns the transfer record with its transfer_id."
     )]
     async fn send_to_device(&self, Parameters(p): Parameters<SendParams>) -> CallToolResult {
         respond(
@@ -251,6 +251,7 @@ impl DashbeamMcp {
                     device: p.device,
                     paths,
                     cwd,
+                    mcp: true,
                 })
                 .await
             }
@@ -259,7 +260,7 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Shares files behind a one-time ticket that can be handed to anyone, including people and agents outside the paired network. Anyone holding this ticket can download the files once, until it expires. Paths are absolute or relative to this server's working directory. Returns the transfer record with transfer_id, ticket and expires_at (RFC 3339 UTC; expires_at_ms is the same instant in unix ms); use wait_for_transfer to learn when it was downloaded."
+        description = "Shares files behind a one-time ticket that can be handed to anyone, including people and agents outside the paired network. Anyone holding this ticket can download the files once, until it expires. Paths are absolute or relative to this server's working directory; the node may only allow paths inside its mcp_allowed_paths folders. Returns the transfer record with transfer_id, ticket and expires_at (RFC 3339 UTC; expires_at_ms is the same instant in unix ms); use wait_for_transfer to learn when it was downloaded."
     )]
     async fn share_ticket(&self, Parameters(p): Parameters<ShareParams>) -> CallToolResult {
         respond(
@@ -269,6 +270,7 @@ impl DashbeamMcp {
                     paths,
                     cwd,
                     ttl_secs: p.ttl_secs,
+                    mcp: true,
                 })
                 .await
             }

@@ -50,6 +50,9 @@ pub struct AgentConfig {
     pub offline_hold_secs: u64,
     pub ticket_ttl_secs: u64,
     pub max_ticket_receive_bytes: Option<u64>,
+    /// Folders MCP clients may send and share from (absolute). Empty means
+    /// no limit. The CLI is never limited.
+    pub mcp_allowed_paths: Vec<PathBuf>,
     pub pairing: PairingConfig,
 }
 
@@ -65,6 +68,7 @@ impl Default for AgentConfig {
             offline_hold_secs: 3600,
             ticket_ttl_secs: 3600,
             max_ticket_receive_bytes: None,
+            mcp_allowed_paths: Vec::new(),
             pairing: PairingConfig::default(),
         }
     }
@@ -112,6 +116,9 @@ impl AgentConfig {
         check_secs("invite_timeout_secs", self.invite_timeout_secs, 1)?;
         check_secs("offline_hold_secs", self.offline_hold_secs, 0)?;
         check_secs("ticket_ttl_secs", self.ticket_ttl_secs, 1)?;
+        if let Some(p) = self.mcp_allowed_paths.iter().find(|p| !p.is_absolute()) {
+            bail!("mcp_allowed_paths entries must be absolute, got {}", p.display());
+        }
         Ok(())
     }
 
@@ -221,6 +228,24 @@ relay_url = "https://relay.example"
         let ids: Vec<_> = c.pairing.authorized.iter().map(|p| p.endpoint_id.as_str()).collect();
         // Invalid ids are left for startup to reject with its own message.
         assert_eq!(ids, [hex, hex, "not-an-id"]);
+    }
+
+    #[test]
+    fn mcp_allowed_paths_must_be_absolute() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.toml"), "mcp_allowed_paths = [\"rel/dir\"]").unwrap();
+        let err = format!("{:#}", AgentConfig::load(d.path()).unwrap_err());
+        assert!(err.contains("mcp_allowed_paths"), "{err}");
+
+        let abs = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("config.toml"),
+            format!("mcp_allowed_paths = ['{}']", abs.path().display()),
+        )
+        .unwrap();
+        let c = AgentConfig::load(d.path()).unwrap();
+        assert_eq!(c.mcp_allowed_paths, vec![abs.path().to_path_buf()]);
+        assert!(AgentConfig::default().mcp_allowed_paths.is_empty());
     }
 
     #[test]
