@@ -1,10 +1,14 @@
 # Vendored from swarm-discovery 0.6.3 (https://github.com/rkuhn/swarm-discovery,
 # Apache-2.0) and wired in through [patch.crates-io] in engine/ and src-tauri/.
 #
-# The only change is in src/socket.rs: in the default (no explicit interfaces)
+# The main change is in src/socket.rs: in the default (no explicit interfaces)
 # mode, IPv4 multicast is sent on, and the group joined on, every up
 # non-loopback interface instead of the single one the OS picks (#365).
-# Upstream tests/examples are not carried. Drop this once upstream has the fix.
+# src/sender.rs follows from it: responses are counted per peer, not per packet.
+# Upstream tests/examples are not carried.
+# Unpin when: upstream's default mode sends IPv4 multicast on every up
+# non-loopback interface (still default-route only in 0.6.6); then drop this
+# crate and both [patch.crates-io] entries.
 [package]
 name = "swarm-discovery"
 version = "0.6.3"
@@ -28,10 +32,10 @@ socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1.49.0", features = ["macros", "net", "rt", "time"] }
 thiserror = "2"
 tracing = "0.1.44"
-
-# Same per-target netdev versions as netwatch, so no new crate enters the lockfiles.
-[target.'cfg(target_os = "windows")'.dependencies]
-netdev = "0.45.0"
-
-[target.'cfg(not(target_os = "windows"))'.dependencies]
-netdev = "0.46.1"
+# Pinned: netdev >= 0.48.1. Older netdev compiles libc::in6_ifreq on iOS, which
+# libc >= 0.2.190 made macOS-only (n0-computer/iroh-blobs#373); iroh-blobs 0.105
+# requires that libc. Matches netwatch's netdev, so one netdev builds per target.
+# Unpin when: this vendored crate is dropped (upstream has no netdev dependency).
+# Check: `cargo tree -i netdev --target all` in engine/ and src-tauri/ lists one
+# netdev, >= 0.48.1. If netwatch moves to a newer netdev, move this with it.
+netdev = "0.48.1"
