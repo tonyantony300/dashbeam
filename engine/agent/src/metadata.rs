@@ -38,7 +38,9 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
             }
             Err(e) => return Err(e).with_context(|| format!("read {}", abs.display())),
         };
-        if !seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.clone())) {
+        // The importer shares and names the canonical path (a symlink's target).
+        let real = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+        if !seen.insert(real.clone()) {
             continue;
         }
         if meta.is_dir() {
@@ -52,7 +54,7 @@ pub fn prepare_paths(paths: &[PathBuf], cwd: &Path) -> Result<Prepared> {
             bail!("not a regular file or directory: {}", abs.display());
         }
         file_names.push(
-            abs.file_name()
+            real.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| abs.display().to_string()),
         );
@@ -115,6 +117,20 @@ mod tests {
         let msg = format!("{err:#}");
         assert!(msg.contains("path not found"), "{msg}");
         assert!(msg.contains(&missing.display().to_string()), "{msg}");
+    }
+
+    /// The importer shares a symlink under its target's name, so that is
+    /// the name to advertise.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_is_named_after_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("real.txt"), b"hello").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("alias.txt"))
+            .unwrap();
+        let p = prepare_paths(&[PathBuf::from("alias.txt")], dir.path()).unwrap();
+        assert_eq!(p.file_names, vec!["real.txt".to_string()]);
+        assert_eq!(p.metadata.file_name, "real.txt");
     }
 
     #[test]
