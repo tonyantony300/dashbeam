@@ -88,6 +88,7 @@ A message travels like a small transfer: a device that trusts the sender receive
 Limits:
 
 - One outstanding invite per device; further sends to the same device queue behind it.
+- Files from trusted devices are received one at a time: while one large download runs, another trusted device's send waits and can expire after `invite_timeout_secs`.
 - Tickets are one-time on a best-effort basis: a second peer already mid-download may also finish.
 - `dashbeam receive` and `receive_ticket` return as soon as the download starts. Use `--wait` or `wait_for_transfer` for the outcome.
 - After a send to a device ends `expired`, a late answer to that invite may be attributed to the next send to the same device. The node waits 5 s before starting that next send to make this unlikely.

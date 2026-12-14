@@ -160,6 +160,7 @@ The agent tests never touch your OS keychain. Nearby discovery is injected rathe
 
 - One outstanding invite per device (no invite id on the wire); later sends queue.
 - One-time tickets are best effort under concurrent downloaders.
+- Trusted devices are received one at a time. While one large download runs, another trusted sender's invite waits, and expires if the first takes longer than `invite_timeout_secs` (default 10 min).
 - `max_ticket_receive_bytes` trusts the size in the sender's metadata; plain `sendme` tickets carry none and are rejected when the limit is set.
 - `mcp_allowed_paths` limits where MCP clients send and share from, not what a shell-capable agent can do with the CLI directly. Paths are compared after resolving symlinks, so a link inside an allowed folder can't reach a file outside it.
 - The registry is in memory: transfer history is gone after the node restarts.
