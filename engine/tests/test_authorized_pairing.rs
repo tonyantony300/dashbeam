@@ -17,13 +17,17 @@ async fn authorized_peer_pairs_without_open_host() {
         .expect("join timed out")
         .expect("authorized join");
     // The host saves its record after it has answered the joiner.
-    common::wait_until("the host to save the pairing", Duration::from_secs(30), || {
-        b.service
-            .list_paired()
-            .unwrap()
-            .iter()
-            .any(|d| d.endpoint_id == a.endpoint_id())
-    })
+    common::wait_until(
+        "the host to save the pairing",
+        Duration::from_secs(30),
+        || {
+            b.service
+                .list_paired()
+                .unwrap()
+                .iter()
+                .any(|d| d.endpoint_id == a.endpoint_id())
+        },
+    )
     .await;
     assert!(a
         .service
