@@ -73,6 +73,7 @@ impl RelayClient {
     /// Opens a connection. `wss://` only, except loopback `ws://` for tests.
     pub async fn connect(url: &str, timeout: Duration) -> anyhow::Result<Self> {
         validate_relay_scheme(url)?;
+        install_crypto_provider();
         let connector = Connector::new().map_err(|e| anyhow!("tls connector: {e}"))?;
         let (socket, _response) = n0_future::time::timeout(
             timeout,
@@ -218,6 +219,24 @@ impl RelayClient {
     }
 }
 
+/// Installs the rustls crypto provider, once per process.
+///
+/// Both `ring` (via iroh) and `aws-lc-rs` end up compiled into the app, and when
+/// more than one is available rustls refuses to pick one: the first
+/// `ClientConfig::builder()` panics with "Could not automatically determine the
+/// process-level CryptoProvider". Our own tests never saw it because the test
+/// binary resolves features differently from the shipped app.
+///
+/// Idempotent, and harmless if a provider is already installed by someone else.
+pub fn install_crypto_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Err means another provider won the race; the goal is only that one is
+        // set, so there is nothing to handle.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 fn validate_relay_scheme(url: &str) -> anyhow::Result<()> {
     let parsed = url::Url::parse(url).map_err(|_| anyhow!("invalid relay url"))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -242,6 +261,20 @@ fn is_loopback(host: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The shipped app compiles two crypto providers and panicked on the first
+    /// TLS handshake because none was installed. Build a client config the same
+    /// way `tokio-websockets` does, after installing ours, so the regression
+    /// cannot come back silently.
+    #[test]
+    fn a_crypto_provider_is_installed_before_any_client_config() {
+        super::install_crypto_provider();
+        let _config = rustls::ClientConfig::builder();
+        assert!(
+            rustls::crypto::CryptoProvider::get_default().is_some(),
+            "rustls must have a process-level provider after installation"
+        );
+    }
+
     use super::*;
 
     #[test]
