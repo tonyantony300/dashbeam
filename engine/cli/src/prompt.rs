@@ -91,14 +91,29 @@ impl TtyApprover {
         while lines.try_recv().is_ok() {}
         eprint!("\n{question} [y/N] ");
         let _ = std::io::stderr().flush();
-        match tokio::time::timeout(self.timeout, lines.recv()).await {
+        // The caller may drop this future (the request expired, or was
+        // answered over the API); say so, so a late `y` isn't read as an
+        // answer to this question once the next one shows.
+        let open = OpenQuestion;
+        let answer = match tokio::time::timeout(self.timeout, lines.recv()).await {
             Ok(Some(answer)) => parse_answer(&answer),
             Ok(None) => false,
             Err(_) => {
                 eprintln!("\nno answer, declined");
                 false
             }
-        }
+        };
+        std::mem::forget(open);
+        answer
+    }
+}
+
+/// Lives while a question is on screen without an answer.
+struct OpenQuestion;
+
+impl Drop for OpenQuestion {
+    fn drop(&mut self) {
+        eprintln!("\n(request expired or was answered elsewhere; that question is closed)");
     }
 }
 
