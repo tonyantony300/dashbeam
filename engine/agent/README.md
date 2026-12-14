@@ -60,7 +60,7 @@ The desktop app and the agent are separate nodes with separate identities, even 
 `AgentService::start(AgentOptions { data_dir, config, allow_agent_pairing, discoverable_override, approver })`:
 
 1. Removes `IROH_SECRET` from the environment so neither the node nor its share sessions can use it.
-2. Builds relay and discovery settings from config. `discoverable_override` (`up --discoverable`) forces Nearby visibility to everyone.
+2. Builds relay and discovery settings from config. `discoverable_override` (`up --discoverable`) forces Nearby visibility to everyone; the config default is already `everyone`.
 3. Starts `NodeService::start_with(..., agent_identity_options())`. Identity is file-based in the data dir, no keychain, `device_type = "agent"`, and the default name is `"<host name> Agent"`.
 4. Applies `name` from config and hands `pairing.authorized` ids to the node (`set_authorized_peers`).
 5. Spawns the event loop, the auto-accept worker, and one join task per authorized peer (exponential backoff, 5 s up to 5 min).

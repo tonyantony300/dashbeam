@@ -2,11 +2,14 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+/// Who on the local network sees this node's name. `everyone` (the default,
+/// as in the app) lets nearby devices find it and send pair requests, which
+/// still need a yes at an `up` terminal or `pairing.authorized`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscoverabilitySetting {
-    Everyone,
     #[default]
+    Everyone,
     PairedOnly,
     Off,
 }
@@ -143,7 +146,7 @@ mod tests {
         assert_eq!(c.invite_timeout_secs, 600);
         assert_eq!(c.offline_hold_secs, 3600);
         assert_eq!(c.ticket_ttl_secs, 3600);
-        assert_eq!(c.discoverability, DiscoverabilitySetting::PairedOnly);
+        assert_eq!(c.discoverability, DiscoverabilitySetting::Everyone);
         assert_eq!(c.max_ticket_receive_bytes, None);
         assert_eq!(c.receive_dir(d.path()), d.path().join("received"));
     }

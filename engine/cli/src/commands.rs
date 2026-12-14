@@ -128,7 +128,8 @@ pub struct UpArgs {
     /// Display name (overrides config `name`).
     #[arg(long, value_name = "N")]
     pub name: Option<String>,
-    /// Be visible to everyone on the LAN (discoverability `everyone`).
+    /// Be visible by name on the local network for this run, whatever
+    /// config.toml's `discoverability` says (the default is already `everyone`).
     #[arg(long)]
     pub discoverable: bool,
     /// Let agents (MCP) send nearby pair requests, trust or untrust paired

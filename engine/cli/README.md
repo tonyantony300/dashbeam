@@ -1,6 +1,60 @@
 # dashbeam CLI and MCP server
 
-`dashbeam` is a headless DashBeam node for terminals and AI agents. It pairs with your DashBeam devices and sends or receives files over the same iroh transport as the app. It runs on macOS, Windows, and Linux, on a desktop or a headless server: no display and no TTY are required. `dashbeam mcp` and every other command auto-start the node in the background. An interactive `dashbeam up` is only for a person answering a pair prompt.
+`dashbeam` is DashBeam for the terminal and for AI agents. It sends files and messages straight to your other devices (the DashBeam apps, or another `dashbeam`) on macOS, Windows and Linux, on a desktop or a headless server. Every command starts the background node it needs; there is nothing to set up first.
+
+## Quick start
+
+Install it (needs Rust; releases that include the CLI also attach [prebuilt binaries](https://github.com/tonyantony300/dashbeam/releases)):
+
+```bash
+cargo install --locked --path engine/cli
+```
+
+### 1. Pair your devices, once
+
+Pair each device once; after that you send by name. Use the first option that fits.
+
+**On the same network: Nearby.** On the device that will say yes, keep a node open in a terminal:
+
+```bash
+dashbeam stop                    # if a node is already running in the background
+dashbeam up                      # answers pair requests; Ctrl-C when done
+```
+
+On the other device:
+
+```bash
+dashbeam nearby                  # devices on your network, by name
+dashbeam pair "Office PC"        # the first terminal asks: Pair with "…"? [y/N]
+```
+
+The DashBeam apps show `dashbeam` in their Nearby list too, and answer requests in their own window.
+
+**On different networks: a pairing code.**
+
+```bash
+dashbeam pair                    # on one device: prints a code and waits
+dashbeam pair '<code>'           # on the other (or type the code into the app)
+```
+
+The code can contain quotes, so wrap it in single quotes. Windows PowerShell 5.1 drops quotes inside arguments: show the code on the Windows machine and type it on the other one.
+
+### 2. Send
+
+```bash
+dashbeam send "Office PC" ./report.pdf    # files or folders; shows progress, Ctrl-C cancels
+```
+
+The other device accepts with `dashbeam inbox accept`, which saves into the folder it runs in (the apps show a prompt). For your own devices, skip that step: `dashbeam trust "Office PC"` on the receiving side, and its files arrive by themselves in `Downloads/DashBeam/<sender>/`.
+
+### 3. Someone who isn't paired: a one-time ticket
+
+```bash
+dashbeam share ./report.pdf      # prints a ticket and waits until it is downloaded
+dashbeam receive '<ticket>'      # on the other side; the apps, the web version and sendme open it too
+```
+
+Everything else (messages, MCP for AI agents, configuration) is below.
 
 ## Install
 
@@ -8,7 +62,7 @@
 cargo install --locked --path engine/cli    # or: cargo build --release --manifest-path engine/Cargo.toml -p dashbeam-cli
 ```
 
-On Windows a running `dashbeam.exe` can't be replaced, so stop it before reinstalling: run `dashbeam stop`, close any MCP client that runs `dashbeam mcp` (or end the `dashbeam` processes), then `cargo install` again.
+On Windows a running `dashbeam.exe` can't be replaced, so stop it before reinstalling: run `dashbeam stop`, close any MCP client that runs `dashbeam mcp` (or end the `dashbeam` processes), then `cargo install` again. To remove it: `dashbeam stop`, then `cargo uninstall dashbeam-cli`.
 
 The binary is `dashbeam` (Rust 1.91, pinned by `rust-toolchain.toml`).
 
@@ -21,7 +75,7 @@ Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-sta
 - Use `--json` on any command for raw JSON.
 
 ```bash
-dashbeam up --name "Build Box"     # optional: foreground node; --discoverable = visible to everyone on the LAN
+dashbeam up --name "Build Box"     # optional: foreground node that can answer pair requests
 dashbeam status
 ```
 
@@ -29,11 +83,21 @@ dashbeam status
 
 Pairing adds a device to your trusted network. Do it yourself; the agent should not.
 
-- **Code:** on one side run `dashbeam pair`. It prints a code (valid 5 min, `--ttl <secs>` to change) and waits until a device pairs; Ctrl-C closes pairing. On the other side run `dashbeam pair <code>`, or enter the code in the app. To pair with the desktop or Android app the other way round, show a code in the app and run `dashbeam pair <code>`.
-- **Nearby (same LAN):** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request and waits up to 2 min for the other side to accept (the request itself stays open for 10 min). An incoming pair request is accepted only if the `up` terminal is interactive and you answer `y`, or the requester is in `pairing.authorized`.
+- **Nearby (same network), the first choice:** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request and waits up to 2 min for the other side to accept (the request itself stays open for 10 min). An incoming pair request is accepted only if the `up` terminal is interactive and you answer `y`, or the requester is in `pairing.authorized`; a node running in the background declines it.
+- **Code (any network):** on one side run `dashbeam pair`. It prints a code (valid 5 min, `--ttl <secs>` to change) and waits until a device pairs; Ctrl-C closes pairing. On the other side run `dashbeam pair <code>`, or enter the code in the app. To pair with the desktop or Android app the other way round, show a code in the app and run `dashbeam pair <code>`.
 - **Config:** list the other node's endpoint id (`dashbeam id`) under `pairing.authorized` in `<data dir>/config.toml`. At startup the node pairs with it without a code, retrying with backoff; `trust = true` also trusts it once newly paired. A listed peer may also pair with this node by code or Nearby request without an open pairing host. The node reads the list only at startup: after editing it, run `dashbeam stop` (the next command starts the node again).
 
 Then `dashbeam devices`, `dashbeam trust <device>` (auto-accept its files), `dashbeam untrust <device>`, `dashbeam forget <device>` (unpair).
+
+Who sees this node on the network is the `discoverability` setting, as in the app:
+
+| `discoverability` | Other devices on the network | This node |
+|---|---|---|
+| `everyone` (default) | see its name and can send it pair requests | sees them |
+| `paired_only` | see an unnamed device; only paired ones get its name | sees them |
+| `off` | don't see it | still sees them |
+
+A server on a shared network may want `paired_only` or `off` in `config.toml`. `dashbeam up --discoverable` makes a node `everyone` for that run whatever the config says. If `dashbeam nearby` stays empty, check that `config.toml` doesn't set `off` on the other device, that both are on the same network (guest Wi-Fi usually keeps devices apart), and on Windows that the network is Private and dashbeam is allowed through the firewall.
 
 ### config.toml
 
@@ -42,7 +106,7 @@ All keys are optional; unknown keys are rejected. Defaults shown.
 ```toml
 name = "Build Box"                 # default: "<default device name> Agent"
 receive_dir = "/home/me/inbox"     # where trusted devices' files land; default below; a relative path is relative to the data dir
-discoverability = "paired_only"    # "everyone" | "paired_only" | "off"
+discoverability = "everyone"       # "everyone" | "paired_only" | "off" (see Pairing)
 invite_timeout_secs = 600          # how long an untrusted invite waits for accept/decline
 offline_hold_secs = 3600           # how long a send to an offline device waits for it (0 = fail at once)
 ticket_ttl_secs = 3600             # lifetime of share tickets
