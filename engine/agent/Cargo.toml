@@ -22,7 +22,7 @@ dirs = "6"
 dunce = "1"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4.42", default-features = false, features = ["alloc"] }
-iroh-blobs = { version = "0.104.1" }
+iroh-blobs = { version = "0.105.0" }
 
 [dev-dependencies]
 tempfile = "3"
