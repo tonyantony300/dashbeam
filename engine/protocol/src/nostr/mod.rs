@@ -26,25 +26,32 @@
 //! [`discovery_tag`], a namespaced hash, and the raw id is not repeated in the
 //! body. It is only bound to the record inside the signed message, where it
 //! cannot be dropped without invalidating the signature.
+//!
+//! # Feature gate
+//!
+//! Everything that touches secp256k1, SHA-256 or a websocket lives behind the
+//! `nostr-discovery` cargo feature. [`relays`] and [`record`] are always
+//! compiled: they are plain data and validation, and the shared discovery
+//! config needs to recognise the mode either way.
 
 pub mod record;
 pub mod relays;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(feature = "nostr-discovery", all(test, not(target_arch = "wasm32"))))]
 mod bip340_tests;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 mod event;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub mod keys;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(feature = "nostr-discovery", all(test, not(target_arch = "wasm32"))))]
 mod live;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub mod lookup;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub mod probe;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(feature = "nostr-discovery", all(test, not(target_arch = "wasm32"))))]
 pub mod testing;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub mod wire;
 
 pub use record::{
@@ -54,13 +61,13 @@ pub use record::{
 };
 pub use relays::{default_relays, parse_relays, DEFAULT_RELAYS, MAX_RELAYS};
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub use event::{build_record_event, NostrEvent};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub use keys::NostrKey;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub use lookup::{NostrLookup, NostrLookupBuilder};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "nostr-discovery", not(target_arch = "wasm32")))]
 pub use probe::probe_relays;
 
 /// Addressable (NIP-78) parameterized replaceable event kind.
@@ -79,3 +86,9 @@ pub const RECORD_TTL_SECS: u64 = 3_600;
 /// Republish interval. Comfortably inside [`RECORD_TTL_SECS`] so a record never
 /// lapses while the device is up.
 pub const REPUBLISH_SECS: u64 = 1_800;
+
+/// True when this build can actually talk to relays.
+pub const ENABLED: bool = cfg!(all(
+    feature = "nostr-discovery",
+    not(target_arch = "wasm32")
+));

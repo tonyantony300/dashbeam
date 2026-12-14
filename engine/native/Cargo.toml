@@ -12,7 +12,9 @@ rust-version = "1.91"
 name = "native"
 
 [dependencies]
-protocol = { path = "../protocol", package = "sendme-protocol" }
+protocol = { path = "../protocol", package = "sendme-protocol", features = [
+    "nostr-discovery",
+] }
 anyhow = "1.0.75"
 bao-tree = { version = "0.17", default-features = false, features = ["tokio_fsm"] }
 bytes = "1.11"

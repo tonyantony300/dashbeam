@@ -12,7 +12,9 @@ rust-version = "1.91"
 name = "wasm_io"
 
 [dependencies]
-protocol = { path = "../protocol", package = "sendme-protocol" }
+protocol = { path = "../protocol", package = "sendme-protocol", features = [
+    "nostr-discovery",
+] }
 anyhow = "1.0.75"
 getrandom = { version = "0.3", features = ["wasm_js"] }
 iroh-blobs = { version = "0.105.0", default-features = false }

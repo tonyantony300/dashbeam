@@ -394,11 +394,20 @@ pub async fn fetch_metadata(
                 DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
                 DiscoveryModeOption::Nostr { relays } => {
                     // Resolve only: fetching metadata must not announce this
-                    // device under its endpoint id.
-                    builder.address_lookup(crate::nostr::NostrLookupBuilder::resolve_only(
-                        relays.clone(),
-                        get_or_create_secret()?,
-                    ))
+                    // device. Without the `nostr-discovery` feature there is
+                    // nothing to add and nothing to announce.
+                    #[cfg(feature = "nostr-discovery")]
+                    let builder =
+                        builder.address_lookup(crate::nostr::NostrLookupBuilder::resolve_only(
+                            relays.clone(),
+                            get_or_create_secret()?,
+                        ));
+                    #[cfg(not(feature = "nostr-discovery"))]
+                    let builder = {
+                        let _ = relays;
+                        builder
+                    };
+                    builder
                 }
             };
         }

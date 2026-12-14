@@ -1,4 +1,4 @@
-﻿use crate::types::DiscoveryModeOption;
+use crate::types::DiscoveryModeOption;
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,6 +147,9 @@ pub fn build_discovery_mode(
                 if cfg!(target_arch = "wasm32") {
                     return Err("Nostr discovery is not available in the browser build".to_string());
                 }
+                if !crate::nostr::ENABLED {
+                    return Err("Nostr discovery is not compiled into this build".to_string());
+                }
                 let relays = if arg.nostr_relays.is_empty() {
                     crate::nostr::default_relays()
                 } else {
@@ -192,7 +195,7 @@ pub struct VerifyDiscoveryResponse {
 /// Checks a discovery configuration end to end.
 ///
 /// - `custom`: publishes a throwaway record (PUT) and reads it back (GET) over
-///   HTTPS, against that server only Ã¢â‚¬â€ no relay, no n0 infra. Does not validate
+///   HTTPS, against that server only â€” no relay, no n0 infra. Does not validate
 ///   NS delegation / port 53 (`dns_origin`).
 /// - `nostr`: for every configured relay, publishes a throwaway record and reads
 ///   it back, reporting each relay separately. One dead relay does not fail the
@@ -201,7 +204,15 @@ pub struct VerifyDiscoveryResponse {
 pub async fn verify_discovery(arg: DiscoveryConfigArg) -> Result<VerifyDiscoveryResponse, String> {
     let mode = build_discovery_mode(Some(arg))?;
     if let DiscoveryModeOption::Nostr { relays } = &mode {
-        return crate::nostr::probe_relays(relays, DISCOVERY_PROBE_TIMEOUT).await;
+        #[cfg(feature = "nostr-discovery")]
+        {
+            return crate::nostr::probe_relays(relays, DISCOVERY_PROBE_TIMEOUT).await;
+        }
+        #[cfg(not(feature = "nostr-discovery"))]
+        {
+            let _ = relays;
+            return Err("Nostr discovery is not compiled into this build".to_string());
+        }
     }
     verify_discovery_within(mode, DISCOVERY_PROBE_TIMEOUT).await
 }
@@ -502,8 +513,8 @@ mod tests {
         }
     }
 
-    /// The test must exercise the self-hosted server itself Ã¢â‚¬â€ publish and
-    /// lookup Ã¢â‚¬â€ not merely whether some relay is reachable.
+    /// The test must exercise the self-hosted server itself â€” publish and
+    /// lookup â€” not merely whether some relay is reachable.
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn verify_discovery_publishes_then_resolves_on_the_custom_server() {
@@ -566,6 +577,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "nostr-discovery")]
     #[test]
     fn nostr_mode_parses_a_relay_list() {
         let mode =
@@ -580,6 +592,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "nostr-discovery")]
     #[test]
     fn nostr_mode_defaults_to_the_prefilled_relays() {
         let mode = build_discovery_mode(Some(nostr_arg(&[]))).expect("empty list should default");
@@ -591,6 +604,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "nostr-discovery")]
     #[test]
     fn nostr_mode_rejects_plain_ws_and_garbage() {
         let err = build_discovery_mode(Some(nostr_arg(&["ws://relay.example.com"])))
@@ -606,10 +620,12 @@ mod tests {
         let raw = r#"{"mode":"nostr","pkarr_relay_url":null,"dns_origin":null}"#;
         let arg: DiscoveryConfigArg = serde_json::from_str(raw).expect("must deserialize");
         assert!(arg.nostr_relays.is_empty());
-        assert!(matches!(
-            build_discovery_mode(Some(arg)),
-            Ok(DiscoveryModeOption::Nostr { .. })
-        ));
+        if crate::nostr::ENABLED {
+            assert!(matches!(
+                build_discovery_mode(Some(arg)),
+                Ok(DiscoveryModeOption::Nostr { .. })
+            ));
+        }
     }
 
     #[test]
@@ -630,6 +646,7 @@ mod tests {
         assert!(matches!(default, Ok(DiscoveryModeOption::Default)));
     }
 
+    #[cfg(feature = "nostr-discovery")]
     #[tokio::test]
     async fn verify_discovery_probes_every_nostr_relay() {
         use crate::nostr::testing::FakeRelay;
