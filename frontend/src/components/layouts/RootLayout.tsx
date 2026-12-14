@@ -12,6 +12,7 @@ import { NearbyVerificationDialog } from '../pairing/NearbyVerificationDialog'
 import { PairedInviteDialog } from '../pairing/PairedInviteDialog'
 import { ReceivedMessageDialog } from '../receiver/ReceivedMessageDialog'
 import { ReceiverProvider } from '../receiver/ReceiverProvider'
+import { RelayChangeGuard } from '../settings/relay'
 import { ContextMenuSync } from '../settings/system-tray/context-menu-toggle'
 import { HAS_CONTEXT_MENU_PLATFORM } from '@/hooks/use-context-menu-support'
 import { useIsWindowsPortable } from '@/hooks/use-windows-portable'
@@ -42,6 +43,9 @@ export function RootLayout() {
 			{IS_PAIRING_CAPABLE && <NearbyInviteDialog />}
 			{IS_PAIRING_CAPABLE && <NearbyPairRequestDialog />}
 			{IS_PAIRING_CAPABLE && <NearbyVerificationDialog />}
+			{/* Above the settings route: leaving Settings unmounts SettingLayout,
+			    and this guard's exit sync must survive that navigation. */}
+			<RelayChangeGuard />
 			<SupportPromptDialog />
 			<ReceivedMessageDialog />
 			<main

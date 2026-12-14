@@ -33,16 +33,25 @@ function syncNodeNetworkSettings(args: {
 	})
 }
 
+/**
+ * How long an edit must settle before it is pushed to the device node, so
+ * typing a URL does not rebuild the endpoint on every keystroke.
+ */
+const SYNC_DEBOUNCE_MS = 800
+
 function sameStringList(a: string[], b: string[]): boolean {
 	if (a.length !== b.length) return false
 	return a.every((value, index) => value === b[index])
 }
 
-// Lives in the settings layout (mounted for the whole settings visit, across
-// every sub-tab) so we can warn when the user leaves settings after switching
-// relays or discovery away from automatic — even if they wandered through
-// other tabs first. Also applies silent network edits (URL/token) to the
-// device node when leaving settings, so pairing keeps using the latest config.
+// Lives in RootLayout, above the settings route, so it stays mounted across the
+// navigation that unmounts SettingLayout. That lifetime is load-bearing: the
+// exit effect below is what applies silent network edits (URL/token/relay-list)
+// to the device node, and while this guard lived inside the settings route the
+// unmount won before the effect could run, so those edits only reached the node
+// on restart. It still warns when the user leaves settings after switching
+// relays or discovery away from automatic, even if they wandered through other
+// tabs first.
 export function RelayChangeGuard() {
 	const { t } = useTranslation()
 	const location = useLocation()
@@ -56,6 +65,12 @@ export function RelayChangeGuard() {
 	const nostrRelays = useAppSettingStore((s) => s.nostrRelays)
 	const { isNodeReady } = useNodeCapability()
 
+	const inSettings = location.pathname.startsWith('/settings')
+	// Ignore settings writes that arrive before this visit's snapshot: on a
+	// direct page load they are the async rehydrate of saved values, not user
+	// edits.
+	const visitStartedAtRef = useRef<number | null>(null)
+
 	// Snapshot of network settings when the user entered settings. Comparing
 	// against this means we only warn/sync on an actual change.
 	const initialRelayModeRef = useRef(relayMode)
@@ -66,7 +81,7 @@ export function RelayChangeGuard() {
 	const initialPkarrRelayUrlRef = useRef(pkarrRelayUrl)
 	const initialDnsOriginRef = useRef(dnsOrigin)
 	const initialNostrRelaysRef = useRef(nostrRelays)
-	const wasInSettingsRef = useRef(location.pathname.startsWith('/settings'))
+	const wasInSettingsRef = useRef(inSettings)
 	const didSyncOnLeaveRef = useRef(false)
 
 	const relayWarningType = getRelayChangeWarningType({
@@ -80,8 +95,6 @@ export function RelayChangeGuard() {
 		initialMode: initialDiscoveryModeRef.current,
 		currentMode: discoveryMode,
 	})
-
-	const shouldWarnLeave = relayWarningType !== null || discoveryWarning
 
 	const networkSettingsChanged =
 		relayMode !== initialRelayModeRef.current ||
@@ -98,6 +111,64 @@ export function RelayChangeGuard() {
 	const shouldSyncNode =
 		IS_PAIRING_CAPABLE && isNodeReady && networkSettingsChanged
 
+	const entrySnapshot = useCallback(() => {
+		initialRelayModeRef.current = relayMode
+		initialRelayFallbackRef.current = relayFallback
+		initialRelayUrlsRef.current = relayUrls
+		initialRelayAuthTokenRef.current = relayAuthToken
+		initialDiscoveryModeRef.current = discoveryMode
+		initialPkarrRelayUrlRef.current = pkarrRelayUrl
+		initialDnsOriginRef.current = dnsOrigin
+		initialNostrRelaysRef.current = nostrRelays
+	}, [
+		relayMode,
+		relayFallback,
+		relayUrls,
+		relayAuthToken,
+		discoveryMode,
+		pkarrRelayUrl,
+		dnsOrigin,
+		nostrRelays,
+	])
+
+	// Snapshot on entry so warnings and the exit sync compare against what the
+	// user found when they opened Settings, not against app startup.
+	useEffect(() => {
+		const wasInSettings = wasInSettingsRef.current
+		wasInSettingsRef.current = inSettings
+		if (!inSettings) {
+			visitStartedAtRef.current = null
+			return
+		}
+		if (wasInSettings) return
+		entrySnapshot()
+		visitStartedAtRef.current = Date.now()
+	}, [inSettings, entrySnapshot])
+
+	// Keep the snapshot current until the user changes something: the first
+	// write of the visit may be settings finishing their async load, not an
+	// edit. Without this a direct load of Settings could sync on leave with
+	// nothing changed.
+	useEffect(() => {
+		if (!inSettings) {
+			visitStartedAtRef.current = null
+			return
+		}
+		if (visitStartedAtRef.current === null) {
+			// Mounted straight into Settings (a reload on that route): the
+			// effects above recorded nothing. Snapshot now and start the settle
+			// window here instead.
+			visitStartedAtRef.current = Date.now()
+			entrySnapshot()
+			return
+		}
+		if (Date.now() - visitStartedAtRef.current < 1500) {
+			entrySnapshot()
+		} else {
+			visitStartedAtRef.current = null
+		}
+	})
+
 	const blocker = useBlocker(
 		useCallback(
 			({
@@ -106,11 +177,32 @@ export function RelayChangeGuard() {
 			}: {
 				currentLocation: { pathname: string }
 				nextLocation: { pathname: string }
-			}) =>
-				shouldWarnLeave &&
-				currentLocation.pathname !== nextLocation.pathname &&
-				!nextLocation.pathname.startsWith('/settings'),
-			[shouldWarnLeave]
+			}) => {
+				// This guard now outlives the settings route, and the entry
+				// snapshot is refreshed without a re-render. Decide from the refs
+				// at navigation time: a render-time boolean would keep the value
+				// from before the snapshot was taken and could warn (or block) on
+				// a visit that changed nothing.
+				const warns =
+					getRelayChangeWarningType({
+						initialMode: initialRelayModeRef.current,
+						initialFallback: initialRelayFallbackRef.current,
+						currentMode: relayMode,
+						currentFallback: relayFallback,
+					}) !== null ||
+					shouldWarnDiscoveryChange({
+						initialMode: initialDiscoveryModeRef.current,
+						currentMode: discoveryMode,
+					})
+				return (
+					warns &&
+					// Only navigations out of settings are ours to block; a stale
+					// snapshot must not wedge navigation anywhere else.
+					currentLocation.pathname.startsWith('/settings') &&
+					!nextLocation.pathname.startsWith('/settings')
+				)
+			},
+			[relayMode, relayFallback, discoveryMode]
 		)
 	)
 
@@ -135,28 +227,32 @@ export function RelayChangeGuard() {
 		}
 	}
 
-	// When leaving settings without the warning dialog (e.g. URL-only edits
-	// while already on custom), still push the new config to the device node.
+	// Push the new config to the device node when leaving settings without the
+	// warning dialog (e.g. URL-only or relay-list-only edits while already on
+	// custom/Nostr). This effect can run at all only because the guard is
+	// mounted above the settings route and survives that navigation.
 	useEffect(() => {
-		const inSettings = location.pathname.startsWith('/settings')
-		const leftSettings = wasInSettingsRef.current && !inSettings
-		wasInSettingsRef.current = inSettings
-
-		if (!leftSettings) return
-		if (didSyncOnLeaveRef.current) {
-			didSyncOnLeaveRef.current = false
-			return
-		}
+		if (!inSettings) return
 		if (!shouldSyncNode) return
+		visitStartedAtRef.current = null
 
-		void syncNodeNetworkSettings({
-			relayMode,
-			relayUrls,
-			relayAuthToken,
-			relayFallback,
-		})
+		let cancelled = false
+		const id = window.setTimeout(() => {
+			if (!cancelled) {
+				void syncNodeNetworkSettings({
+					relayMode,
+					relayUrls,
+					relayAuthToken,
+					relayFallback,
+				})
+			}
+		}, SYNC_DEBOUNCE_MS)
+		return () => {
+			cancelled = true
+			window.clearTimeout(id)
+		}
 	}, [
-		location.pathname,
+		inSettings,
 		shouldSyncNode,
 		relayMode,
 		relayUrls,
