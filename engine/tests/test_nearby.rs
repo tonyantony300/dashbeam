@@ -379,6 +379,27 @@ async fn discoverability_off_stops_mdns_advertising() {
     );
 }
 
+/// Real multicast — opt-in, see `two_nodes_discover_each_other_over_mdns`.
+///
+/// `Off` hides a device but it still sees others (as the app's Settings say):
+/// it listens without advertising.
+#[tokio::test]
+#[ignore = "requires multicast on the local network"]
+async fn discoverability_off_still_sees_others() {
+    let alice = common::spawn_node_with_lan_discovery("alice").await;
+    alice.set_discoverability(Discoverability::Off).await;
+    let bob = common::spawn_node_with_lan_discovery("bob").await;
+
+    let found = common::wait_for_nearby(
+        &alice,
+        &bob.endpoint_id(),
+        std::time::Duration::from_secs(20),
+    )
+    .await
+    .expect("alice is Off but must still see bob");
+    assert_eq!(found.display_name.as_deref(), Some("bob"));
+}
+
 // The tests below seed the Nearby list via `inject_nearby_device_for_tests`
 // rather than real multicast, so they run on any CI runner. `NearbyRegistry`
 // is pure state — only the socket is skipped.

@@ -1040,7 +1040,9 @@ impl NodeService {
         paired_connections.attach_runtime(runtime.clone());
         let connections_supervisor = paired_connections.start();
 
-        let lan_discovery = if should_publish_mdns(access.read().await.discoverability) {
+        // Always listen; `Off` only stops advertising, so it still sees others.
+        let advertise = should_publish_mdns(access.read().await.discoverability);
+        let lan_discovery = {
             let endpoint = {
                 let runtime = runtime.lock().await;
                 runtime.endpoint.clone()
@@ -1053,9 +1055,8 @@ impl NodeService {
                 runtime.clone(),
                 app_handle.clone(),
                 &nearby_unavailable,
+                advertise,
             )
-        } else {
-            None
         };
 
         Ok(Self {
@@ -1175,21 +1176,19 @@ impl NodeService {
         *self.relay_mode.lock().await = relay_mode;
         *self.discovery_mode.lock().await = discovery_mode;
 
-        if should_publish_mdns(self.access.read().await.discoverability) {
-            let discovery = start_lan_discovery(
-                &endpoint,
-                self.nearby.clone(),
-                self.access.clone(),
-                self.paired_connections.clone(),
-                self.runtime.clone(),
-                self.app_handle.clone(),
-                &self.nearby_unavailable,
-            );
-            *self.lan_discovery.lock().await = discovery;
-        } else {
-            // Off is a choice, not a failure: clear any stale reason.
-            *self.nearby_unavailable.write().expect("nearby_unavailable") = None;
-        }
+        // A rebuild is how advertising starts or stops; listening never does.
+        let advertise = should_publish_mdns(self.access.read().await.discoverability);
+        let discovery = start_lan_discovery(
+            &endpoint,
+            self.nearby.clone(),
+            self.access.clone(),
+            self.paired_connections.clone(),
+            self.runtime.clone(),
+            self.app_handle.clone(),
+            &self.nearby_unavailable,
+            advertise,
+        );
+        *self.lan_discovery.lock().await = discovery;
 
         Ok(())
     }
@@ -2144,9 +2143,10 @@ fn start_lan_discovery(
     runtime: Arc<Mutex<NodeRuntime>>,
     app_handle: AppHandle,
     unavailable: &Arc<std::sync::RwLock<Option<String>>>,
+    advertise: bool,
 ) -> Option<LanDiscoveryHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
-    match LanDiscovery::start(endpoint, tx) {
+    match LanDiscovery::start(endpoint, tx, advertise) {
         Ok(pump) => {
             *unavailable.write().expect("nearby_unavailable") = None;
             let consumer =
