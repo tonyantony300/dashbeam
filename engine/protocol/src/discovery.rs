@@ -144,6 +144,11 @@ pub fn build_discovery_mode(
                 })
             }
             "nostr" => {
+                if cfg!(target_arch = "wasm32") {
+                    return Err(
+                        "Nostr discovery is not available in the browser build".to_string()
+                    );
+                }
                 let relays = if arg.nostr_relays.is_empty() {
                     crate::nostr::default_relays()
                 } else {
