@@ -102,7 +102,7 @@ queued ─▶ starting ─▶ waiting_for_accept ─▶ transferring ─▶ deli
                                                             └▶ cancelled
 ```
 
-- The call returns at once with the record; `wait_for_transfer` (or `send --wait`) gives the outcome.
+- The call returns at once with the record; `wait_for_transfer` gives the outcome (the `dashbeam send` command waits for it by default).
 - **One outstanding invite per device.** The wire's invite response has no invite id, so the agent can only tell answers apart by device. Each device gets a lane that runs its sends in order; different devices run in parallel. After an `expired` or `cancelled` send, the lane waits 5 s before the next one so a late answer is not taken as the next send's answer.
 - **Offline devices.** If the invite can't be delivered, the send holds as `waiting_for_device` (with `expires_at`) and retries when the device's presence comes back, or every 60 s, for up to `offline_hold_secs` (default 1 h; 0 fails at once). The share stays open meanwhile, so files are not re-hashed.
 - `delivered` means a receiver pulled the whole payload; a download aborted part way does not count.

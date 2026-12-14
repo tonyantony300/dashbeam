@@ -60,14 +60,16 @@ trust = true                       # also auto-accept its files (default false)
 ## Sending and receiving
 
 ```bash
-dashbeam send "My Phone" ./report.pdf ./photos --wait
+dashbeam send "My Phone" ./report.pdf         # files and folders, several at once
 dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket
-dashbeam receive <ticket> --wait              # saves into the receive dir
+dashbeam receive <ticket>                     # saves into the receive dir
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
 dashbeam inbox accept <invite_id>             # or: decline
 dashbeam cancel <transfer_id>
 ```
+
+`send`, `receive` and `msg send` wait for the result and show progress. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id; follow it with `dashbeam transfers`.
 
 A send to a device that is offline waits for it (`waiting_for_device`) and goes out when the device comes online, for up to `offline_hold_secs`; the node must keep running meanwhile. Sends to the same device stay in order behind it.
 
@@ -78,19 +80,19 @@ Files from a paired device go to `<receive_dir>/<sender name>/` (the name made f
 Short text messages between paired devices, for example two agents coordinating a handoff, or a note to your phone. They use the same format as the app's text messages, so the desktop and Android apps show them as messages and can send them to the agent. Only paired devices can send or receive them; there is no read receipt.
 
 ```bash
-dashbeam msg send "Build Box" "the build is up, grab it" [--wait]
+dashbeam msg send "Build Box" "the build is up, grab it" [--no-wait]
 dashbeam msg wait [--timeout 60]              # unread messages, each handed out once; exit code 2 if none arrived
 dashbeam msg list                             # recent history, both directions
 ```
 
-A message travels like a small transfer: a device that trusts the sender receives it at once, and any other device must accept it first (it waits in `dashbeam inbox` with a preview). `msg send` returns as soon as the message is queued; the message's `transfer_id` tracks delivery, and `--wait` waits for it. Messages are kept in memory (last 500) and are up to 64 KiB each. A device on an app version from before text messages receives the message as a `.txt` file.
+A message travels like a small transfer: a device that trusts the sender receives it at once, and any other device must accept it first (it waits in `dashbeam inbox` with a preview). `msg send` waits until the message is delivered (or declined); with `--no-wait` it returns once queued, and the message's `transfer_id` tracks delivery. Messages are kept in memory (last 500) and are up to 64 KiB each. A device on an app version from before text messages receives the message as a `.txt` file.
 
 Limits:
 
 - One outstanding invite per device; further sends to the same device queue behind it.
 - Files from trusted devices are received one at a time: while one large download runs, another trusted device's send waits and can expire after `invite_timeout_secs`.
 - Tickets are one-time on a best-effort basis: a second peer already mid-download may also finish.
-- `dashbeam receive` and `receive_ticket` return as soon as the download starts. Use `--wait` or `wait_for_transfer` for the outcome.
+- `receive_ticket` (MCP) returns as soon as the download starts; use `wait_for_transfer` for the outcome.
 - After a send to a device ends `expired`, a late answer to that invite may be attributed to the next send to the same device. The node waits 5 s before starting that next send to make this unlikely.
 - Paths are resolved when a send is queued: a symlink sends the file it pointed to then, even if it is retargeted while the send waits.
 - A nearby pair request (`dashbeam pair <device>`) stays open for 10 minutes; accepting it later, or after `dashbeam forget`, does not pair.

@@ -70,8 +70,11 @@ pub enum Cmd {
         device: String,
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Wait until the transfer finishes.
+        /// Return once queued instead of waiting for the result.
         #[arg(long)]
+        no_wait: bool,
+        /// Waiting is the default; kept so `--wait` still works.
+        #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
     /// Share files behind a one-time ticket (prints the ticket).
@@ -85,8 +88,11 @@ pub enum Cmd {
     /// Download a ticket into the receive dir.
     Receive {
         ticket: String,
-        /// Wait until the download finishes.
+        /// Return once queued instead of waiting for the result.
         #[arg(long)]
+        no_wait: bool,
+        /// Waiting is the default; kept so `--wait` still works.
+        #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
     /// List recent transfers.
@@ -163,8 +169,11 @@ pub enum MsgAction {
         /// The message; several words are joined with spaces.
         #[arg(required = true, num_args = 1..)]
         text: Vec<String>,
-        /// Wait until it is delivered (or declined).
+        /// Return once queued instead of waiting for the result.
         #[arg(long)]
+        no_wait: bool,
+        /// Waiting is the default; kept so `--wait` still works.
+        #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
     /// Wait for unread messages and print them (each is handed out once).
@@ -231,7 +240,9 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 .await?;
             emit(json, &Value::Null, || println!("forgot {device}"))
         }
-        Cmd::Send { device, wait, .. } => {
+        Cmd::Send {
+            device, no_wait, ..
+        } => {
             let (paths, cwd) = local_paths.expect("validated above");
             let mut c = node(&dir).await?;
             let rec: TransferRecord = c
@@ -242,7 +253,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                     mcp: false,
                 })
                 .await?;
-            finish_transfer(&mut c, rec, wait, json, TransferStatus::Delivered).await
+            finish_transfer(&dir, &mut c, rec, no_wait, json, TransferStatus::Delivered).await
         }
         Cmd::Share { ttl, .. } => {
             let (paths, cwd) = local_paths.expect("validated above");
@@ -274,10 +285,12 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 println!("{ticket}");
             })
         }
-        Cmd::Receive { ticket, wait } => {
+        Cmd::Receive {
+            ticket, no_wait, ..
+        } => {
             let mut c = node(&dir).await?;
             let rec: TransferRecord = c.call(Request::ReceiveTicket { ticket }).await?;
-            finish_transfer(&mut c, rec, wait, json, TransferStatus::Received).await
+            finish_transfer(&dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
         Cmd::Transfers { direction } => {
             let direction = direction.map(|d| match d {
@@ -357,14 +370,20 @@ fn status_str(s: TransferStatus) -> String {
         .unwrap_or_else(|| format!("{s:?}"))
 }
 
+/// Exit code after Ctrl-C cancels a transfer (128 + SIGINT, as shells report it).
+const EXIT_INTERRUPTED: i32 = 130;
+
+/// Prints `rec` and returns (`no_wait`), or follows it to the end: status
+/// changes, a progress line on a terminal, and Ctrl-C cancels it.
 async fn finish_transfer(
+    dir: &Path,
     c: &mut Client,
     rec: TransferRecord,
-    wait: bool,
+    no_wait: bool,
     json: bool,
     success: TransferStatus,
 ) -> Result<i32> {
-    if !wait {
+    if no_wait {
         emit(json, &rec, || {
             println!("{} {}", rec.id, status_str(rec.status));
             if let Some(e) = &rec.error {
@@ -375,30 +394,60 @@ async fn finish_transfer(
         let failed = rec.status.is_terminal() && rec.status != success;
         return Ok(if failed { 1 } else { 0 });
     }
+    let mut out = Follow::new(!json && std::io::stderr().is_terminal());
     if !json {
-        eprintln!("transfer {}: {}", rec.id, status_str(rec.status));
+        eprintln!("transfer {}", rec.id);
+        out.status(&rec);
     }
     let id = rec.id.clone();
-    let mut shown = rec.status;
+    // One listener for the whole wait, so a Ctrl-C between polls isn't missed.
+    let (int_tx, mut int_rx) = tokio::sync::mpsc::unbounded_channel();
+    let listener = tokio::spawn(async move {
+        while tokio::signal::ctrl_c().await.is_ok() {
+            if int_tx.send(()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut interrupted = false;
     let rec = loop {
-        // Short waits, so a held send's status shows while it waits.
-        let w: WaitResult = c
-            .call(Request::WaitTransfer {
-                id: id.clone(),
-                timeout_secs: 2,
-            })
-            .await?;
+        // Short waits, so status and progress show while it runs.
+        let wait = c.call::<WaitResult>(Request::WaitTransfer {
+            id: id.clone(),
+            timeout_secs: 1,
+        });
+        let w = tokio::select! {
+            w = wait => w?,
+            Some(()) = int_rx.recv() => {
+                if interrupted {
+                    out.clear();
+                    eprintln!("stopped waiting; check it with `dashbeam transfers`");
+                    listener.abort();
+                    return Ok(EXIT_INTERRUPTED);
+                }
+                interrupted = true;
+                out.clear();
+                eprintln!("cancelling… (Ctrl-C again to stop waiting)");
+                // This connection is mid-request; cancel on a fresh one.
+                let mut cancel = node(dir).await?;
+                if let Err(e) = cancel
+                    .call::<TransferRecord>(Request::CancelTransfer { id: id.clone() })
+                    .await
+                {
+                    eprintln!("dashbeam: {e:#}");
+                }
+                continue;
+            }
+        };
         if !w.still_running {
             break w.record;
         }
-        if !json && w.record.status != shown {
-            shown = w.record.status;
-            match &w.record.error {
-                Some(e) => eprintln!("{}: {}", status_str(shown), display_safe_multiline(e)),
-                None => eprintln!("{}", status_str(shown)),
-            }
+        if !json {
+            out.update(&w.record);
         }
     };
+    listener.abort();
+    out.clear();
     emit(json, &rec, || {
         println!("{}", status_str(rec.status));
         for p in &rec.saved_paths {
@@ -408,7 +457,132 @@ async fn finish_transfer(
             eprintln!("dashbeam: {}", display_safe_multiline(e));
         }
     })?;
-    Ok(if rec.status == success { 0 } else { 1 })
+    Ok(if rec.status == success {
+        0
+    } else if interrupted && rec.status == TransferStatus::Cancelled {
+        EXIT_INTERRUPTED
+    } else {
+        1
+    })
+}
+
+/// What `finish_transfer` shows on stderr while it waits.
+struct Follow {
+    /// Draw a progress line (stderr is a terminal).
+    progress: bool,
+    shown: Option<TransferStatus>,
+    /// Width of the progress line on screen, so it can be cleared.
+    drawn: usize,
+    /// Last `(bytes_done, when)`, for the speed.
+    last: Option<(u64, std::time::Instant)>,
+    speed: f64,
+}
+
+impl Follow {
+    fn new(progress: bool) -> Self {
+        Self {
+            progress,
+            shown: None,
+            drawn: 0,
+            last: None,
+            speed: 0.0,
+        }
+    }
+
+    fn update(&mut self, rec: &TransferRecord) {
+        if self.shown != Some(rec.status) {
+            self.clear();
+            self.status(rec);
+        }
+        if self.progress && rec.status == TransferStatus::Transferring && rec.total_bytes > 0 {
+            self.draw(rec.bytes_done, rec.total_bytes);
+        }
+    }
+
+    /// One line per status change, with a hint where waiting can take long.
+    fn status(&mut self, rec: &TransferRecord) {
+        self.shown = Some(rec.status);
+        let peer = rec
+            .peer
+            .as_ref()
+            .and_then(|p| p.name.clone())
+            .unwrap_or_else(|| "the device".into());
+        let peer = safe(&peer);
+        match rec.status {
+            TransferStatus::WaitingForDevice => {
+                let left = rec
+                    .expires_at_ms
+                    .map(|t| t.saturating_sub(engine::unix_now_ms()) / 1000)
+                    .map(|s| format!(" for up to {}", format_duration(s)))
+                    .unwrap_or_default();
+                eprintln!(
+                    "{peer} is offline; waiting{left} (Ctrl-C cancels, or rerun with --no-wait to leave it queued)"
+                );
+            }
+            TransferStatus::WaitingForAccept => {
+                eprintln!("waiting for {peer} to accept (Ctrl-C cancels)");
+            }
+            // The progress line says it.
+            TransferStatus::Transferring if self.progress => {}
+            s => match &rec.error {
+                Some(e) => eprintln!("{}: {}", status_str(s), display_safe_multiline(e)),
+                None => eprintln!("{}", status_str(s)),
+            },
+        }
+    }
+
+    fn draw(&mut self, done: u64, total: u64) {
+        let now = std::time::Instant::now();
+        if let Some((bytes, at)) = self.last {
+            let secs = now.duration_since(at).as_secs_f64();
+            if secs > 0.0 && done >= bytes {
+                let rate = (done - bytes) as f64 / secs;
+                // Smoothed, so one slow poll doesn't make it jump.
+                self.speed = if self.speed == 0.0 {
+                    rate
+                } else {
+                    0.7 * self.speed + 0.3 * rate
+                };
+            }
+        }
+        self.last = Some((done, now));
+        let pct = (done.min(total) as f64 / total as f64 * 100.0) as u32;
+        let mut line = format!(
+            "transferring {pct}%  {} / {}",
+            crate::prompt::format_bytes(done),
+            crate::prompt::format_bytes(total)
+        );
+        if self.speed > 0.0 {
+            line.push_str(&format!(
+                "  {}/s",
+                crate::prompt::format_bytes(self.speed as u64)
+            ));
+        }
+        // `\r` and padding instead of escape codes, so old Windows consoles work too.
+        let pad = self.drawn.saturating_sub(line.chars().count());
+        eprint!("\r{line}{}", " ".repeat(pad));
+        self.drawn = line.chars().count();
+    }
+
+    fn clear(&mut self) {
+        if self.drawn > 0 {
+            eprint!("\r{}\r", " ".repeat(self.drawn));
+            self.drawn = 0;
+        }
+    }
+}
+
+/// `90` -> "2 min", `3599` -> "1 h" (rounded to the minute).
+fn format_duration(secs: u64) -> String {
+    if secs < 60 {
+        return format!("{secs} s");
+    }
+    let mins = (secs + 30) / 60;
+    match (mins / 60, mins % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
 }
 
 // ---------------------------------------------------------------- up / stop / status
@@ -793,14 +967,19 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
 async fn msg(dir: &Path, action: MsgAction, json: bool) -> Result<i32> {
     let mut c = node(dir).await?;
     match action {
-        MsgAction::Send { device, text, wait } => {
+        MsgAction::Send {
+            device,
+            text,
+            no_wait,
+            ..
+        } => {
             let m: Message = c
                 .call(Request::SendMessage {
                     device,
                     text: text.join(" "),
                 })
                 .await?;
-            let Some(id) = m.transfer_id.clone().filter(|_| wait) else {
+            let Some(id) = m.transfer_id.clone().filter(|_| !no_wait) else {
                 return emit(json, &m, || {
                     println!(
                         "queued for {} (transfer {})",
@@ -810,7 +989,7 @@ async fn msg(dir: &Path, action: MsgAction, json: bool) -> Result<i32> {
                 });
             };
             let rec: TransferRecord = c.call(Request::GetTransfer { id }).await?;
-            finish_transfer(&mut c, rec, true, json, TransferStatus::Delivered).await
+            finish_transfer(dir, &mut c, rec, false, json, TransferStatus::Delivered).await
         }
         MsgAction::Wait { timeout } => {
             let list: Vec<Message> = c
@@ -918,5 +1097,43 @@ fn print_transfers(list: &[TransferRecord]) {
             safe(&r.file_names.join(", ")),
             format_bytes(r.total_bytes)
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Cmd, clap::Error> {
+        Cli::try_parse_from([&["dashbeam"], args].concat()).map(|c| c.command)
+    }
+
+    #[test]
+    fn send_waits_unless_told_not_to() {
+        let no_wait = |args: &[&str]| match parse(args).unwrap() {
+            Cmd::Send { no_wait, .. } | Cmd::Receive { no_wait, .. } => no_wait,
+            Cmd::Msg {
+                action: MsgAction::Send { no_wait, .. },
+            } => no_wait,
+            other => panic!("unexpected {other:?}"),
+        };
+        assert!(!no_wait(&["send", "Phone", "a.txt"]));
+        assert!(no_wait(&["send", "Phone", "a.txt", "--no-wait"]));
+        // The old flag still parses and changes nothing.
+        assert!(!no_wait(&["send", "Phone", "a.txt", "--wait"]));
+        assert!(!no_wait(&["receive", "ticket"]));
+        assert!(no_wait(&["receive", "ticket", "--no-wait"]));
+        assert!(!no_wait(&["msg", "send", "Phone", "hi", "there"]));
+        assert!(no_wait(&["msg", "send", "Phone", "hi", "--no-wait"]));
+        assert!(parse(&["send", "Phone", "a.txt", "--wait", "--no-wait"]).is_err());
+    }
+
+    #[test]
+    fn durations_read_naturally() {
+        assert_eq!(format_duration(45), "45 s");
+        assert_eq!(format_duration(90), "2 min");
+        assert_eq!(format_duration(3599), "1 h");
+        assert_eq!(format_duration(3600), "1 h");
+        assert_eq!(format_duration(5400), "1 h 30 min");
     }
 }
