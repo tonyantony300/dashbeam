@@ -1,5 +1,6 @@
 import type { StateStorage } from 'zustand/middleware'
 import type { AppSettingsState } from '../store/app-setting'
+import { DEFAULT_NOSTR_RELAYS } from './discovery-config'
 import { IS_WEB } from './platform'
 
 export const SETTING_FILE = 'settings.json'
@@ -21,6 +22,7 @@ export const defaultAppSettings: AppSettingsState = {
 	discoveryMode: 'default',
 	pkarrRelayUrl: '',
 	dnsOrigin: '',
+	nostrRelays: [...DEFAULT_NOSTR_RELAYS],
 	showBroadcastToggle: false,
 	showRelayStatus: false,
 	discoverability: 'everyone',

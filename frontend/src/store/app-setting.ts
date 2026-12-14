@@ -5,6 +5,7 @@ import {
 	migrateDownloadFolder,
 } from '../lib/download-folder-migration'
 import { IS_DESKTOP } from '../lib/platform'
+import { DEFAULT_NOSTR_RELAYS, type DiscoveryMode } from '../lib/discovery-config'
 import {
 	defaultAppSettings,
 	localSettingLazyStoreStorage,
@@ -29,9 +30,16 @@ export type AppSettingsState = {
 	relayUrls: string[]
 	relayAuthToken: string
 	relayFallback: 'strict' | 'public'
-	discoveryMode: 'default' | 'custom'
+	discoveryMode: DiscoveryMode
 	pkarrRelayUrl: string
 	dnsOrigin: string
+	/**
+	 * Relay list for `discoveryMode === 'nostr'`. Seeded from
+	 * `DEFAULT_NOSTR_RELAYS` when the user first picks the mode; persisted so an
+	 * edit survives a restart. Added without a store version bump — `merge`
+	 * spreads `currentState`, so an older file simply picks up the default.
+	 */
+	nostrRelays: string[]
 	showBroadcastToggle: boolean
 	/**
 	 * Whether the footer shows the relay status button. Off by default — the
@@ -73,9 +81,10 @@ export type AppSettingsActions = {
 	setRelayUrls: (value: string[]) => void
 	setRelayAuthToken: (value: string) => void
 	setRelayFallback: (value: 'strict' | 'public') => void
-	setDiscoveryMode: (value: 'default' | 'custom') => void
+	setDiscoveryMode: (value: DiscoveryMode) => void
 	setPkarrRelayUrl: (value: string) => void
 	setDnsOrigin: (value: string) => void
+	setNostrRelays: (value: string[]) => void
 	setShowBroadcastToggle: (value: boolean) => void
 	setShowRelayStatus: (value: boolean) => void
 	setDiscoverability: (value: 'everyone' | 'paired-only' | 'off') => void
@@ -119,6 +128,13 @@ function migrateAppSettings(
 	if (version < 1) {
 		return { ...withDownloadFolder, minimizeToTray: true }
 	}
+	// Nostr discovery was added without a version bump: `merge` takes the new
+	// field's default when the persisted file predates it. A file that *does*
+	// carry a stale value (e.g. an empty list) still needs the seeded defaults,
+	// because an empty list would leave the mode unusable.
+	if (!Array.isArray(state.nostrRelays) || state.nostrRelays.length === 0) {
+		return { ...withDownloadFolder, nostrRelays: [...DEFAULT_NOSTR_RELAYS] }
+	}
 	return withDownloadFolder
 }
 
@@ -144,10 +160,11 @@ export const useAppSettingStore = create<AppSettings>()(
 			setRelayAuthToken: (value: string) => set({ relayAuthToken: value }),
 			setRelayFallback: (value: 'strict' | 'public') =>
 				set({ relayFallback: value }),
-			setDiscoveryMode: (value: 'default' | 'custom') =>
+			setDiscoveryMode: (value: DiscoveryMode) =>
 				set({ discoveryMode: value }),
 			setPkarrRelayUrl: (value: string) => set({ pkarrRelayUrl: value }),
 			setDnsOrigin: (value: string) => set({ dnsOrigin: value }),
+			setNostrRelays: (value: string[]) => set({ nostrRelays: value }),
 			setShowBroadcastToggle: (value: boolean) =>
 				set({ showBroadcastToggle: value }),
 			setShowRelayStatus: (value: boolean) => set({ showRelayStatus: value }),

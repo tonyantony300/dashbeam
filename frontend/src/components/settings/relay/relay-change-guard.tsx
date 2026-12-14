@@ -53,6 +53,7 @@ export function RelayChangeGuard() {
 	const discoveryMode = useAppSettingStore((s) => s.discoveryMode)
 	const pkarrRelayUrl = useAppSettingStore((s) => s.pkarrRelayUrl)
 	const dnsOrigin = useAppSettingStore((s) => s.dnsOrigin)
+	const nostrRelays = useAppSettingStore((s) => s.nostrRelays)
 	const { isNodeReady } = useNodeCapability()
 
 	// Snapshot of network settings when the user entered settings. Comparing
@@ -64,6 +65,7 @@ export function RelayChangeGuard() {
 	const initialDiscoveryModeRef = useRef(discoveryMode)
 	const initialPkarrRelayUrlRef = useRef(pkarrRelayUrl)
 	const initialDnsOriginRef = useRef(dnsOrigin)
+	const initialNostrRelaysRef = useRef(nostrRelays)
 	const wasInSettingsRef = useRef(location.pathname.startsWith('/settings'))
 	const didSyncOnLeaveRef = useRef(false)
 
@@ -88,7 +90,10 @@ export function RelayChangeGuard() {
 		relayAuthToken !== initialRelayAuthTokenRef.current ||
 		discoveryMode !== initialDiscoveryModeRef.current ||
 		pkarrRelayUrl.trim() !== initialPkarrRelayUrlRef.current.trim() ||
-		dnsOrigin.trim() !== initialDnsOriginRef.current.trim()
+		dnsOrigin.trim() !== initialDnsOriginRef.current.trim() ||
+		// Editing relays while already on Nostr must reach the node too, not
+		// just switching into the mode.
+		!sameStringList(nostrRelays, initialNostrRelaysRef.current)
 
 	const shouldSyncNode =
 		IS_PAIRING_CAPABLE && isNodeReady && networkSettingsChanged
@@ -166,6 +171,9 @@ export function RelayChangeGuard() {
 		if (relayWarningType === 'custom') {
 			return t('settings.network.relay.confirmCustomTitle')
 		}
+		if (discoveryMode === 'nostr') {
+			return t('settings.network.discovery.confirmNostrTitle')
+		}
 		return t('settings.network.discovery.confirmCustomTitle')
 	})()
 
@@ -177,7 +185,11 @@ export function RelayChangeGuard() {
 			parts.push(t('settings.network.relay.confirmCustomDescriptionWithPolicy'))
 		}
 		if (discoveryWarning) {
-			parts.push(t('settings.network.discovery.confirmCustomDescription'))
+			parts.push(
+				discoveryMode === 'nostr'
+					? t('settings.network.discovery.confirmNostrDescription')
+					: t('settings.network.discovery.confirmCustomDescription')
+			)
 		}
 		return parts
 	})()

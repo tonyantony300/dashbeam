@@ -520,7 +520,20 @@
 				"confirmCustomTitle": "Use custom relays?",
 				"confirmCustomDescription": "You've chosen to use custom self-hosted relays. If your custom relays are unreachable, transfers will automatically fall back to public relays and you'll be notified. Relays only help your devices connect across difficult network conditions, and your transfers always stay end-to-end encrypted.",
 				"confirmCustomDescriptionWithPolicy": "You've chosen to use custom self-hosted relays. If they are unreachable, DashBeam will follow the fallback policy selected in Relay settings. Relays only help your devices connect across difficult network conditions, and your transfers always stay end-to-end encrypted.",
-				"confirmContinue": "Continue"
+				"modeNostr": "Nostr relays",
+			"modeNostrDesc": "Publish and resolve device addresses as signed events on Nostr relays you choose, instead of a single discovery server. Your address is still found by public key; file data never touches the relays.",
+			"nostrRelaysLabel": "Nostr relays",
+			"nostrRelaysDescription": "Relays used to publish and look up device addresses. At least one must accept writes; others provide redundancy. All relays see the IP address that publishes and the IP that looks up.",
+			"nostrRelayLabel": "Relay {{index}}",
+			"nostrAddRelay": "Add relay",
+			"nostrRemoveRelay": "Remove relay",
+			"nostrRelayInvalidHint": "Enter a wss:// relay URL",
+			"nostrNoRelaysHint": "Add at least one relay",
+			"nostrVerifySuccessDesc": "{{healthy}} of {{total}} relays verified ({{latency}} ms).",
+			"nostrPrivacyNote": "Anyone who can read these relays can see that some device updated its address, and which IP published it. They cannot see what you transfer or who you send it to.",
+			"confirmNostrTitle": "Use Nostr discovery?",
+			"confirmNostrDescription": "Both sender and receiver need at least one relay in common for devices to find each other by public key. Discovery only helps devices locate endpoints; your transfers always stay end-to-end encrypted.",
+			"confirmContinue": "Continue"
 			},
 			"discovery": {
 				"title": "Discovery server",
@@ -545,7 +558,20 @@
 				"verifyFailed": "Discovery connection failed",
 				"confirmCustomTitle": "Use custom discovery?",
 				"confirmCustomDescription": "You've chosen to use a custom self-hosted discovery server. Both sender and receiver need the same discovery URL (and DNS origin, if set) for devices to find each other by public key. Discovery only helps devices locate endpoints; your transfers always stay end-to-end encrypted.",
-				"confirmContinue": "Continue"
+				"modeNostr": "Nostr relays",
+			"modeNostrDesc": "Publish and resolve device addresses as signed events on Nostr relays you choose, instead of a single discovery server. Your address is still found by public key; file data never touches the relays.",
+			"nostrRelaysLabel": "Nostr relays",
+			"nostrRelaysDescription": "Relays used to publish and look up device addresses. At least one must accept writes; others provide redundancy. All relays see the IP address that publishes and the IP that looks up.",
+			"nostrRelayLabel": "Relay {{index}}",
+			"nostrAddRelay": "Add relay",
+			"nostrRemoveRelay": "Remove relay",
+			"nostrRelayInvalidHint": "Enter a wss:// relay URL",
+			"nostrNoRelaysHint": "Add at least one relay",
+			"nostrVerifySuccessDesc": "{{healthy}} of {{total}} relays verified ({{latency}} ms).",
+			"nostrPrivacyNote": "Anyone who can read these relays can see that some device updated its address, and which IP published it. They cannot see what you transfer or who you send it to.",
+			"confirmNostrTitle": "Use Nostr discovery?",
+			"confirmNostrDescription": "Both sender and receiver need at least one relay in common for devices to find each other by public key. Discovery only helps devices locate endpoints; your transfers always stay end-to-end encrypted.",
+			"confirmContinue": "Continue"
 			}
 		}
 	},

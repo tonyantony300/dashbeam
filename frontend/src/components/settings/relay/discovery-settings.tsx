@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { invoke } from '@/lib/platform-api'
-import { AlertCircle, Check, Loader2 } from 'lucide-react'
+import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
 import { IS_WEB } from '../../../lib/platform'
@@ -11,10 +11,18 @@ import {
 	DNS_ORIGIN_INVALID_MESSAGE_KEY,
 	MAX_DISCOVERY_URL_LENGTH,
 	MAX_DNS_ORIGIN_LENGTH,
+	MAX_NOSTR_RELAY_URL_LENGTH,
+	MAX_NOSTR_RELAYS,
+	NOSTR_RELAY_INVALID_MESSAGE_KEY,
 	isValidDiscoveryUrl,
 	isValidDnsOrigin,
+	isValidNostrRelayUrl,
 } from '../../../lib/discovery-url-validation'
-import type { VerifyDiscoveryResponse } from '../../../lib/discovery'
+import {
+	DEFAULT_NOSTR_RELAYS,
+	type DiscoveryMode,
+	type VerifyDiscoveryResponse,
+} from '../../../lib/discovery'
 import { cn } from '../../../lib/utils'
 import { Button } from '../../ui/button'
 import {
@@ -57,21 +65,37 @@ function sanitizeDnsOriginInput(value: string): string {
 	return sanitized.join('')
 }
 
-// Self-hosted discovery (a custom pkarr relay) is only wired up on native
-// platforms for v1; browsers always use the default n0 discovery.
+function sanitizeRelayUrlInput(value: string): string {
+	const sanitized: string[] = []
+	for (const char of value) {
+		if (isDisallowedUrlChar(char)) continue
+		sanitized.push(char)
+		if (sanitized.length >= MAX_NOSTR_RELAY_URL_LENGTH) break
+	}
+	return sanitized.join('')
+}
+
+type RelayProbeState = 'idle' | 'ok' | 'failed'
+
+// Self-hosted and Nostr discovery are only wired up on native platforms for
+// v1; browsers always use the default discovery.
 export function DiscoverySettings() {
 	const { t } = useTranslation()
 	const discoveryMode = useAppSettingStore((s) => s.discoveryMode)
 	const pkarrRelayUrl = useAppSettingStore((s) => s.pkarrRelayUrl)
 	const dnsOrigin = useAppSettingStore((s) => s.dnsOrigin)
+	const nostrRelays = useAppSettingStore((s) => s.nostrRelays)
 	const setDiscoveryMode = useAppSettingStore((s) => s.setDiscoveryMode)
 	const setPkarrRelayUrl = useAppSettingStore((s) => s.setPkarrRelayUrl)
 	const setDnsOrigin = useAppSettingStore((s) => s.setDnsOrigin)
+	const setNostrRelays = useAppSettingStore((s) => s.setNostrRelays)
 
 	const [isTesting, setIsTesting] = useState(false)
 	const [verifyStatus, setVerifyStatus] = useState<'idle' | 'ok' | 'failed'>(
 		'idle'
 	)
+	const [verifyResult, setVerifyResult] =
+		useState<VerifyDiscoveryResponse | null>(null)
 
 	if (IS_WEB) return null
 
@@ -82,22 +106,68 @@ export function DiscoverySettings() {
 	const isOriginInvalid =
 		trimmedOrigin.length > 0 && !isValidDnsOrigin(trimmedOrigin)
 
+	const meaningfulRelays = nostrRelays.filter((url) => url.trim().length > 0)
+	const isRelayListEmpty = meaningfulRelays.length === 0
+	const hasInvalidRelay = meaningfulRelays.some(
+		(url) => !isValidNostrRelayUrl(url)
+	)
+	const relayResults = verifyResult?.relays ?? []
+	const relayStateFor = (url: string): RelayProbeState => {
+		const match = relayResults.find(
+			(result) => result.url.replace(/\/$/, '') === url.trim().replace(/\/$/, '')
+		)
+		if (!match) return 'idle'
+		return match.ok ? 'ok' : 'failed'
+	}
+
 	const handleModeChange = (value: string) => {
-		setDiscoveryMode(value as 'default' | 'custom')
+		const next = value as DiscoveryMode
+		if (next === 'nostr' && nostrRelays.every((url) => url.trim() === '')) {
+			// Seed the editable defaults on first pick; an empty list would make
+			// the mode look broken.
+			setNostrRelays([...DEFAULT_NOSTR_RELAYS])
+		}
+		setDiscoveryMode(next)
 		setVerifyStatus('idle')
+		setVerifyResult(null)
+	}
+
+	const updateRelayAt = (index: number, value: string) => {
+		const next = [...nostrRelays]
+		next[index] = sanitizeRelayUrlInput(value)
+		setNostrRelays(next)
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+	}
+
+	const removeRelayAt = (index: number) => {
+		setNostrRelays(nostrRelays.filter((_, i) => i !== index))
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+	}
+
+	const addRelayRow = () => {
+		if (nostrRelays.length >= MAX_NOSTR_RELAYS) return
+		setNostrRelays([...nostrRelays, ''])
 	}
 
 	const updateUrl = (value: string) => {
 		setPkarrRelayUrl(sanitizeUrlInput(value))
 		setVerifyStatus('idle')
+		setVerifyResult(null)
 	}
 
 	const updateDnsOrigin = (value: string) => {
 		setDnsOrigin(sanitizeDnsOriginInput(value))
 		setVerifyStatus('idle')
+		setVerifyResult(null)
 	}
 
 	const handleTestConnection = async () => {
+		if (discoveryMode === 'nostr') {
+			await testNostrDiscovery()
+			return
+		}
 		if (!isValidFormat || isOriginInvalid) {
 			toastManager.add({
 				title: t('settings.network.discovery.verifyFailed'),
@@ -111,6 +181,7 @@ export function DiscoverySettings() {
 
 		setIsTesting(true)
 		setVerifyStatus('idle')
+		setVerifyResult(null)
 		try {
 			const result = await invoke<VerifyDiscoveryResponse>('verify_discovery', {
 				discovery: {
@@ -120,6 +191,7 @@ export function DiscoverySettings() {
 				},
 			})
 			setVerifyStatus('ok')
+			setVerifyResult(result)
 			toastManager.add({
 				title: t('settings.network.discovery.verifySuccess'),
 				description: result.url
@@ -141,6 +213,60 @@ export function DiscoverySettings() {
 			setIsTesting(false)
 		}
 	}
+
+	async function testNostrDiscovery() {
+		if (isRelayListEmpty || hasInvalidRelay) {
+			toastManager.add({
+				title: t('settings.network.discovery.verifyFailed'),
+				description: isRelayListEmpty
+					? t('settings.network.discovery.nostrNoRelaysHint')
+					: t(NOSTR_RELAY_INVALID_MESSAGE_KEY),
+				type: 'error',
+			})
+			return
+		}
+
+		setIsTesting(true)
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+		try {
+			const result = await invoke<VerifyDiscoveryResponse>('verify_discovery', {
+				discovery: {
+					mode: 'nostr',
+					pkarr_relay_url: null,
+					dns_origin: null,
+					nostr_relays: meaningfulRelays.map((url) => url.trim()),
+				},
+			})
+			const healthy = result.relays?.filter((r) => r.ok).length ?? 0
+			const total = result.relays?.length ?? meaningfulRelays.length
+			setVerifyStatus('ok')
+			setVerifyResult(result)
+			toastManager.add({
+				title: t('settings.network.discovery.verifySuccess'),
+				description: t('settings.network.discovery.nostrVerifySuccessDesc', {
+					healthy,
+					total,
+					latency: result.latencyMs,
+				}),
+				type: healthy === total ? 'success' : 'error',
+			})
+		} catch (error) {
+			setVerifyStatus('failed')
+			toastManager.add({
+				title: t('settings.network.discovery.verifyFailed'),
+				description: String(error),
+				type: 'error',
+			})
+		} finally {
+			setIsTesting(false)
+		}
+	}
+
+	const canTest =
+		discoveryMode === 'nostr'
+			? !isTesting && !isRelayListEmpty && !hasInvalidRelay
+			: !isTesting && discoveryMode === 'custom' && !isOriginInvalid
 
 	return (
 		<Frame>
@@ -192,6 +318,22 @@ export function DiscoverySettings() {
 								>
 									{t('settings.network.discovery.docsLink')}
 								</a>
+							</div>
+						</div>
+					</button>
+
+					<button
+						type="button"
+						onClick={() => handleModeChange('nostr')}
+						className="flex cursor-pointer items-start gap-3 text-left"
+					>
+						<RadioGroupItem value="nostr" className="mt-0.5" />
+						<div>
+							<div className="text-sm font-medium">
+								{t('settings.network.discovery.modeNostr')}
+							</div>
+							<div className="text-sm text-muted-foreground">
+								{t('settings.network.discovery.modeNostrDesc')}
 							</div>
 						</div>
 					</button>
@@ -269,14 +411,120 @@ export function DiscoverySettings() {
 						</FrameDescription>
 					</div>
 				)}
+
+				{discoveryMode === 'nostr' && (
+					<div className="space-y-4 rounded-lg border border-border p-4">
+						<div className="space-y-2">
+							<Label>{t('settings.network.discovery.nostrRelaysLabel')}</Label>
+							<FrameDescription>
+								{t('settings.network.discovery.nostrRelaysDescription')}
+							</FrameDescription>
+						</div>
+
+						<div className="space-y-2">
+							{nostrRelays.map((relayUrl, index) => {
+								const relayTrimmed = relayUrl.trim()
+								const relayInvalid =
+									relayTrimmed.length > 0 &&
+									!isValidNostrRelayUrl(relayTrimmed)
+								const probeState = relayStateFor(relayTrimmed)
+								const probeError = relayResults.find(
+									(result) =>
+										result.url.replace(/\/$/, '') ===
+										relayTrimmed.replace(/\/$/, '')
+								)?.error
+								const rowId = `nostr-relay-${index}`
+								return (
+									<div key={rowId} className="space-y-1">
+										<div className="flex items-center gap-2">
+											<div className="relative flex-1">
+												<Input
+													value={relayUrl}
+													onChange={(e: ChangeEvent<HTMLInputElement>) =>
+														updateRelayAt(index, e.target.value)
+													}
+													placeholder="wss://relay.example.com"
+													aria-label={t(
+														'settings.network.discovery.nostrRelayLabel',
+														{ index: index + 1 }
+													)}
+													aria-invalid={
+														relayInvalid || probeState === 'failed'
+													}
+													inputMode="url"
+													maxLength={MAX_NOSTR_RELAY_URL_LENGTH}
+													className="pr-8"
+												/>
+												{probeState === 'ok' && (
+													<Check
+														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-emerald-500"
+														aria-label={t(
+															'settings.network.discovery.urlVerified'
+														)}
+													/>
+												)}
+												{(probeState === 'failed' ||
+													(relayInvalid && probeState !== 'ok')) && (
+													<AlertCircle
+														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
+														aria-hidden="true"
+													/>
+												)}
+											</div>
+											<Button
+												variant="ghost"
+												size="icon"
+												onClick={() => removeRelayAt(index)}
+												disabled={
+													isTesting || nostrRelays.length <= 1
+												}
+												aria-label={t(
+													'settings.network.discovery.nostrRemoveRelay'
+												)}
+											>
+												<Minus className="h-4 w-4" />
+											</Button>
+										</div>
+										{relayInvalid && (
+											<p className="pl-1 text-xs text-destructive">
+												{t(NOSTR_RELAY_INVALID_MESSAGE_KEY)}
+											</p>
+										)}
+										{!relayInvalid && probeError && (
+											<p className="pl-1 text-xs text-destructive">
+												{probeError}
+											</p>
+										)}
+									</div>
+								)
+							})}
+						</div>
+
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={addRelayRow}
+							disabled={
+								isTesting || nostrRelays.length >= MAX_NOSTR_RELAYS
+							}
+						>
+							<Plus className="mr-2 h-4 w-4" />
+							{t('settings.network.discovery.nostrAddRelay')}
+						</Button>
+
+						<FrameDescription>
+							{t('settings.network.discovery.nostrPrivacyNote')}
+						</FrameDescription>
+					</div>
+				)}
 			</FramePanel>
 
 			<FrameFooter className="flex-row justify-end">
 				<Button
 					variant="secondary"
 					onClick={handleTestConnection}
-					disabled={isTesting || discoveryMode !== 'custom' || isOriginInvalid}
-					className={cn(discoveryMode !== 'custom' && 'opacity-50')}
+					disabled={!canTest}
+					className={cn(!canTest && 'opacity-50')}
 				>
 					{isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
 					{t('settings.network.discovery.testConnection')}

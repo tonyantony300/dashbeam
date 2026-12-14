@@ -1,9 +1,14 @@
 export const MAX_DISCOVERY_URL_LENGTH = 2048
 export const MAX_DNS_ORIGIN_LENGTH = 253
+/** Mirrors `MAX_RELAYS` in `engine/protocol/src/nostr/relays.rs`. */
+export const MAX_NOSTR_RELAYS = 8
+export const MAX_NOSTR_RELAY_URL_LENGTH = 2048
 export const DISCOVERY_URL_INVALID_MESSAGE_KEY =
 	'settings.network.discovery.urlInvalidHint'
 export const DNS_ORIGIN_INVALID_MESSAGE_KEY =
 	'settings.network.discovery.dnsOriginInvalidHint'
+export const NOSTR_RELAY_INVALID_MESSAGE_KEY =
+	'settings.network.discovery.nostrRelayInvalidHint'
 
 function isLoopbackHost(hostname: string): boolean {
 	return (
@@ -34,6 +39,36 @@ export function isValidDiscoveryUrl(url: string): boolean {
 
 export function discoveryUrlValidationMessageKey(url: string): string | null {
 	return isValidDiscoveryUrl(url) ? null : DISCOVERY_URL_INVALID_MESSAGE_KEY
+}
+
+/**
+ * Validate a Nostr relay URL for discovery.
+ *
+ * Mirrors `nostr::parse_relays` in the engine: `wss://` only, except loopback
+ * `ws://` so a local relay works during development. Credentials are rejected
+ * because the engine rejects them too — a URL that validates here but not
+ * there would fail at node setup instead of in the field.
+ */
+export function isValidNostrRelayUrl(url: string): boolean {
+	const trimmed = url.trim()
+	if (trimmed.length === 0 || trimmed.length > MAX_NOSTR_RELAY_URL_LENGTH) {
+		return false
+	}
+	let parsed: URL
+	try {
+		parsed = new URL(trimmed)
+	} catch {
+		return false
+	}
+	if (!parsed.hostname) return false
+	if (parsed.username || parsed.password) return false
+	if (parsed.protocol === 'wss:') return true
+	if (parsed.protocol === 'ws:' && isLoopbackHost(parsed.hostname)) return true
+	return false
+}
+
+export function nostrRelayValidationMessageKey(url: string): string | null {
+	return isValidNostrRelayUrl(url) ? null : NOSTR_RELAY_INVALID_MESSAGE_KEY
 }
 
 function isValidDnsOriginLabel(label: string): boolean {
