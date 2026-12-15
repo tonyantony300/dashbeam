@@ -20,18 +20,37 @@ import {
 } from '../../ui/alert-dialog'
 import { Button } from '../../ui/button'
 
-function syncNodeNetworkSettings(args: {
-	relayMode: 'default' | 'custom' | 'disabled'
-	relayUrls: string[]
-	relayAuthToken: string
-	relayFallback: 'strict' | 'public'
-}) {
-	return reconfigureNodeRelay(
-		buildRelayConfigArg(args),
-		getDiscoveryConfigArg()
-	).catch((error) => {
-		console.warn('Failed to reconfigure device node network settings:', error)
-	})
+/**
+ * Pushes the current network settings to the device node.
+ *
+ * `resolveOnly` turns off publishing for the modes that have such a switch.
+ * Discovery does not need this device to publish: the other side answers
+ * lookups itself. Only the pkarr mode can currently be told to stop, by
+ * omitting the relay URL (`buildDiscoveryConfigArg` already does that for a
+ * blank `pkarrRelayUrl`); the Nostr lookup has no resolve-only builder yet.
+ */
+function syncNodeNetworkSettings(
+	args: {
+		relayMode: 'default' | 'custom' | 'disabled'
+		relayUrls: string[]
+		relayAuthToken: string
+		relayFallback: 'strict' | 'public'
+	},
+	resolveOnly: boolean
+) {
+	const discovery = { ...getDiscoveryConfigArg() }
+	if (resolveOnly && discovery.mode === 'custom') {
+		discovery.pkarr_relay_url = null
+		discovery.dns_origin = null
+	}
+	return reconfigureNodeRelay(buildRelayConfigArg(args), discovery).catch(
+		(error) => {
+			console.warn(
+				'Failed to reconfigure device node network settings:',
+				error
+			)
+		}
+	)
 }
 
 /**
@@ -128,6 +147,7 @@ export function RelayChangeGuard() {
 
 	const shouldSyncNode =
 		IS_PAIRING_CAPABLE && isNodeReady && networkSettingsChanged
+
 
 	// Mirrored for the timer's fire path and the cleanup, both of which run
 	// outside this render.
@@ -228,12 +248,17 @@ export function RelayChangeGuard() {
 			didSyncOnLeaveRef.current = true
 			blocker.proceed()
 			if (IS_PAIRING_CAPABLE && isNodeReady) {
-				void syncNodeNetworkSettings({
-					relayMode,
-					relayUrls,
-					relayAuthToken,
-					relayFallback,
-				})
+				void syncNodeNetworkSettings(
+					{
+						relayMode,
+						relayUrls,
+						relayAuthToken,
+						relayFallback,
+					},
+					// Leaving through the warning is the only case where the
+					// change was confirmed: switch custom discovery on.
+					false
+				)
 			}
 		}
 	}
@@ -260,13 +285,18 @@ export function RelayChangeGuard() {
 		void dnsOrigin
 		void nostrRelays
 
+		// Not confirmed by the dialog: an unconfirmed switch to custom
+		// discovery stays resolve-only, as the warning promises.
 		const sync = () =>
-			syncNodeNetworkSettings({
-				relayMode,
-				relayUrls,
-				relayAuthToken,
-				relayFallback,
-			})
+			syncNodeNetworkSettings(
+				{
+					relayMode,
+					relayUrls,
+					relayAuthToken,
+					relayFallback,
+				},
+				true
+			)
 
 		let cancelled = false
 		const id = window.setTimeout(() => {
