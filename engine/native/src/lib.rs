@@ -34,7 +34,7 @@ pub use history::{
     TRANSFER_KIND_MESSAGE,
 };
 pub use staged_stores::StagedStores;
-pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
+pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome, NEARBY_REFRESH_MIN_MS};
 pub use lan_discovery::isolate_lan_discovery_for_tests;
 pub use node::{NodeService, NEARBY_INVITE_TTL};
 pub use receive::download;

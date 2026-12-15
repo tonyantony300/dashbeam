@@ -27,6 +27,11 @@ pub struct NearbyDevice {
 /// ids, so asking again is the only way to notice a rename.
 pub const NEARBY_IDENTITY_REFRESH_MS: u64 = 60_000;
 
+/// Shortest gap between two probes of one device when names are refreshed on
+/// demand. A peer serves a stranger one message every 2 s once its burst is
+/// spent (`rate_limit`), and an answer this recent is as fresh as a new one.
+pub const NEARBY_REFRESH_MIN_MS: u64 = 2_000;
+
 /// What the caller should do after an observation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObserveOutcome {
@@ -132,6 +137,23 @@ impl NearbyRegistry {
             },
         );
         ObserveOutcome::ProbeNeeded
+    }
+
+    /// Devices to ask for their current name now, because someone is about to
+    /// read or pick names; marks them probed at `now_ms`. Only devices that
+    /// answered before: one that never did won't answer a second time either.
+    pub fn start_refresh(&mut self, now_ms: u64) -> Vec<String> {
+        self.devices
+            .values_mut()
+            .filter(|t| {
+                t.device.identified
+                    && now_ms.saturating_sub(t.last_probe_at) >= NEARBY_REFRESH_MIN_MS
+            })
+            .map(|t| {
+                t.last_probe_at = now_ms;
+                t.device.endpoint_id.clone()
+            })
+            .collect()
     }
 
     /// `true` when this changed the entry — a first identity, or a rename.
@@ -395,6 +417,24 @@ mod tests {
         let listed = reg.list();
         assert!(listed[0].identified);
         assert_eq!(listed[0].os, None);
+    }
+
+    #[test]
+    fn a_refresh_asks_identified_devices_not_asked_just_now() {
+        let mut reg = NearbyRegistry::new();
+        let (named, silent) = (id("aa"), id("bb"));
+        reg.observe(&named, false, T0);
+        reg.observe(&silent, false, T0);
+        reg.set_identity(&named, "Laptop".into(), "laptop".into(), None);
+
+        // Just probed: a refresh now would only spend the peer's rate limit.
+        assert!(reg.start_refresh(T0 + 1_000).is_empty());
+        // Later it asks again, but never a device that didn't answer.
+        let later = T0 + NEARBY_REFRESH_MIN_MS;
+        assert_eq!(reg.start_refresh(later), vec![named.clone()]);
+        assert!(reg.start_refresh(later + 1).is_empty());
+        // The refresh counts as the latest probe for the background cadence.
+        assert_eq!(reg.observe(&named, false, later + 1), ObserveOutcome::Known);
     }
 
     #[test]

@@ -33,6 +33,8 @@ const REGISTRY_CAP: usize = 500;
 const MESSAGE_CAP: usize = 500;
 /// How long `cancel_transfer` waits for a running transfer to wind down.
 const CANCEL_WAIT: Duration = Duration::from_secs(10);
+/// How long a person waits for nearby devices to say their current names.
+const NEARBY_REFRESH_WAIT: Duration = Duration::from_secs(3);
 
 /// Who asked for a send or share; only MCP clients are held to
 /// `mcp_allowed_paths`.
@@ -251,6 +253,14 @@ impl AgentService {
 
     pub async fn list_nearby(&self) -> Vec<NearbyDevice> {
         self.node.list_nearby().await
+    }
+
+    /// Asks nearby devices for their current names, so a recent rename shows
+    /// in [`Self::list_nearby`] (waits up to a few seconds).
+    pub async fn refresh_nearby(&self) {
+        (self.node)
+            .refresh_nearby_identities(NEARBY_REFRESH_WAIT)
+            .await
     }
 
     /// Endpoint ids of paired devices seen on the local network.

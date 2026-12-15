@@ -160,6 +160,9 @@ pub enum Request {
     ListDevices,
     /// -> `[NearbyDevice]`
     ListNearby,
+    /// -> `null` once nearby devices said their current names (a few
+    /// seconds at most), so a rename shows in the next `ListNearby`.
+    RefreshNearby,
     /// -> `[String]`: endpoint ids of paired devices on the local network.
     ListPairedNearby,
     /// -> `DeviceInfo`
@@ -593,6 +596,10 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         Request::Status => serde_json::to_value(ctx.status().await?)?,
         Request::ListDevices => serde_json::to_value(svc.list_devices()?)?,
         Request::ListNearby => serde_json::to_value(svc.list_nearby().await)?,
+        Request::RefreshNearby => {
+            svc.refresh_nearby().await;
+            Value::Null
+        }
         Request::ListPairedNearby => serde_json::to_value(svc.paired_nearby().await)?,
         Request::Rename { name } => serde_json::to_value(svc.rename(&name)?)?,
         Request::SendToDevice {

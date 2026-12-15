@@ -78,6 +78,36 @@ async fn unpaired_peer_can_probe_identity_when_discoverable_to_everyone() {
     assert_eq!(identity.display_name, "bob");
 }
 
+/// A rename shows in the Nearby list as soon as someone asks for fresh names,
+/// not only once the minute-long identity cache runs out.
+#[tokio::test]
+async fn refreshing_nearby_names_picks_up_a_rename() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    alice
+        .inject_identified_nearby_device_for_tests(&bob.endpoint_id())
+        .await
+        .expect("identity probe should succeed");
+    let name = || async {
+        alice
+            .list_nearby()
+            .await
+            .into_iter()
+            .find(|d| d.endpoint_id == bob.endpoint_id())
+            .and_then(|d| d.display_name)
+    };
+    assert_eq!(name().await.as_deref(), Some("bob"));
+
+    bob.set_device_display_name("bob-renamed").unwrap();
+    // Past the gap a refresh keeps between two probes of one device.
+    tokio::time::sleep(Duration::from_millis(engine::NEARBY_REFRESH_MIN_MS)).await;
+    alice
+        .refresh_nearby_identities(Duration::from_secs(5))
+        .await;
+    assert_eq!(name().await.as_deref(), Some("bob-renamed"));
+}
+
 /// A stranger probing in a tight loop exhausts its token bucket and gets
 /// closed rather than served — see `native/src/rate_limit.rs`.
 #[tokio::test]

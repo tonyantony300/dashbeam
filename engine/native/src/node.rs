@@ -1877,6 +1877,31 @@ impl NodeService {
         self.nearby.lock().await.paired_nearby()
     }
 
+    /// Asks nearby devices for their current names now, for someone about to
+    /// read or pick one: the background only re-asks once a minute, so a
+    /// rename would show late. Waits up to `max_wait`; a later answer still
+    /// lands in the list.
+    pub async fn refresh_nearby_identities(&self, max_wait: Duration) {
+        let ids = (self.nearby.lock().await).start_refresh(protocol::identity::unix_now_ms());
+        let probes: Vec<_> = ids
+            .into_iter()
+            .map(|id| {
+                tokio::spawn(probe_and_record(
+                    id,
+                    self.runtime.clone(),
+                    self.nearby.clone(),
+                    self.app_handle.clone(),
+                ))
+            })
+            .collect();
+        let _ = tokio::time::timeout(max_wait, async {
+            for probe in probes {
+                let _ = probe.await;
+            }
+        })
+        .await;
+    }
+
     /// Why LAN discovery is unavailable, or `None` when running or `Off`. Lets
     /// the UI recover a reason whose event fired before it was listening.
     pub fn nearby_unavailable_reason(&self) -> Option<String> {
@@ -2231,48 +2256,56 @@ fn spawn_lan_event_loop(
     })
 }
 
-/// Runs `probe_identity_via` in the background and feeds a successful reply
-/// back into the registry. Old build peers or a declined probe leave the
-/// device listed but unidentified, so the user can still send to it.
+/// Runs [`probe_and_record`] in the background.
 fn spawn_identity_probe(
     endpoint_id: String,
     runtime: Arc<Mutex<NodeRuntime>>,
     nearby: Arc<Mutex<NearbyRegistry>>,
     app_handle: AppHandle,
 ) {
-    tokio::spawn(async move {
-        tracing::debug!(
-            target: "dashbeam::_events::nearby::probe_started",
-            remote = %endpoint_id,
-        );
-        match probe_identity_via(&runtime, &endpoint_id).await {
-            Ok(info) => {
-                // `Identity.os` is `#[serde(default)]`, so an old-build peer's
-                // reply arrives as `""` — normalize rather than store it.
-                let os = if info.os.is_empty() {
-                    None
-                } else {
-                    Some(info.os)
-                };
-                let updated = nearby.lock().await.set_identity(
-                    &endpoint_id,
-                    info.display_name,
-                    info.device_type,
-                    os,
-                );
-                if updated {
-                    emit_nearby(&app_handle, "nearby-device-identified", &endpoint_id);
-                }
-            }
-            Err(err) => {
-                tracing::debug!(
-                    target: "dashbeam::_events::nearby::probe_failed",
-                    remote = %endpoint_id,
-                    error = %format!("{err:#}"),
-                );
+    tokio::spawn(probe_and_record(endpoint_id, runtime, nearby, app_handle));
+}
+
+/// Asks a nearby device who it is and feeds a successful reply back into the
+/// registry. Old build peers or a declined probe leave the device listed but
+/// unidentified, so the user can still send to it.
+async fn probe_and_record(
+    endpoint_id: String,
+    runtime: Arc<Mutex<NodeRuntime>>,
+    nearby: Arc<Mutex<NearbyRegistry>>,
+    app_handle: AppHandle,
+) {
+    tracing::debug!(
+        target: "dashbeam::_events::nearby::probe_started",
+        remote = %endpoint_id,
+    );
+    match probe_identity_via(&runtime, &endpoint_id).await {
+        Ok(info) => {
+            // `Identity.os` is `#[serde(default)]`, so an old-build peer's
+            // reply arrives as `""` — normalize rather than store it.
+            let os = if info.os.is_empty() {
+                None
+            } else {
+                Some(info.os)
+            };
+            let updated = nearby.lock().await.set_identity(
+                &endpoint_id,
+                info.display_name,
+                info.device_type,
+                os,
+            );
+            if updated {
+                emit_nearby(&app_handle, "nearby-device-identified", &endpoint_id);
             }
         }
-    });
+        Err(err) => {
+            tracing::debug!(
+                target: "dashbeam::_events::nearby::probe_failed",
+                remote = %endpoint_id,
+                error = %format!("{err:#}"),
+            );
+        }
+    }
 }
 
 /// Whether `endpoint_id` is already in the paired allowlist. Nearby ignores

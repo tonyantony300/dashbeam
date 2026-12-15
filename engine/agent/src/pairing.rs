@@ -403,6 +403,55 @@ impl AgentService {
         query: &str,
         waiting: &[PairRequest],
     ) -> Result<(String, String)> {
+        match self.match_pair_target(query, waiting).await {
+            Err(ResolveError::NotFound { .. }) => {}
+            found => return found.map_err(|e| anyhow!(e.for_nearby())),
+        }
+        // A waiting request carries the name its device had when it asked,
+        // which can be newer than the one the nearby list holds.
+        let refs: Vec<(&str, &str)> = waiting
+            .iter()
+            .map(|r| (r.endpoint_id.as_str(), r.sender_name.as_str()))
+            .collect();
+        match resolve_index(&refs, query) {
+            Err(ResolveError::NotFound { .. }) => {}
+            found => {
+                return found
+                    .map(|i| {
+                        (
+                            waiting[i].endpoint_id.clone(),
+                            waiting[i].sender_name.clone(),
+                        )
+                    })
+                    .map_err(|e| anyhow!(e.for_nearby()))
+            }
+        }
+        // The list's names are fetched once a minute, so a device renamed
+        // since then answers to its new name only after asking it again.
+        self.refresh_nearby().await;
+        match self.match_pair_target(query, waiting).await {
+            Ok(found) => Ok(found),
+            Err(ResolveError::NotFound { query }) => {
+                if let Ok(d) = self.resolve_paired(&query) {
+                    bail!(
+                        "already paired with {} ({})",
+                        d.display_name,
+                        id_label(&d.endpoint_id)
+                    );
+                }
+                Err(anyhow!("no nearby device matches \"{query}\""))
+            }
+            Err(other) => Err(anyhow!(other.for_nearby())),
+        }
+    }
+
+    /// `query` among nearby devices, and those waiting with a pair request
+    /// that the nearby list has no name for.
+    async fn match_pair_target(
+        &self,
+        query: &str,
+        waiting: &[PairRequest],
+    ) -> Result<(String, String), ResolveError> {
         let mut entries: Vec<(String, String)> = self
             .list_nearby()
             .await
@@ -423,20 +472,8 @@ impl AgentService {
             .iter()
             .map(|(id, name)| (id.as_str(), name.as_str()))
             .collect();
-        match resolve_index(&refs, query) {
-            Ok(i) => Ok(entries.swap_remove(i)),
-            Err(ResolveError::NotFound { query }) => {
-                if let Ok(d) = self.resolve_paired(&query) {
-                    bail!(
-                        "already paired with {} ({})",
-                        d.display_name,
-                        id_label(&d.endpoint_id)
-                    );
-                }
-                Err(anyhow!("no nearby device matches \"{query}\""))
-            }
-            Err(other) => Err(anyhow!(other.for_nearby())),
-        }
+        let i = resolve_index(&refs, query)?;
+        Ok(entries.swap_remove(i))
     }
 
     /// Says no to a waiting pair request (by name or verification code).

@@ -703,6 +703,73 @@ async fn waiting_pair_request_can_be_declined() {
     sender.node.shutdown().await.unwrap();
 }
 
+/// `dashbeam pair <new name>` finds a device renamed after this node last
+/// asked its name: resolving asks the nearby devices again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pair_target_follows_a_rename() {
+    let sender = spawn_sender("Old Name", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
+    let id = sender.id();
+    agent
+        .node()
+        .inject_identified_nearby_device_for_tests(&id)
+        .await
+        .unwrap();
+    assert_eq!(
+        agent
+            .find_pair_target("Old Name")
+            .await
+            .unwrap()
+            .endpoint_id,
+        id
+    );
+
+    sender.node.set_device_display_name("new-name").unwrap();
+    tokio::time::sleep(Duration::from_millis(engine::NEARBY_REFRESH_MIN_MS)).await;
+    let target = agent.find_pair_target("new-name").await.unwrap();
+    assert_eq!(
+        (target.endpoint_id.as_str(), target.name.as_str()),
+        (id.as_str(), "new-name")
+    );
+    assert!(agent.find_pair_target("Old Name").await.is_err());
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+/// A pair request carries its device's current name, and that name (the one
+/// `dashbeam inbox` shows) finds it while the nearby list has an older one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_waiting_request_answers_to_its_own_name() {
+    let sender = spawn_sender("Old Name", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
+    let agent_id = agent.identity().endpoint_id;
+    let id = sender.id();
+    agent
+        .node()
+        .inject_identified_nearby_device_for_tests(&id)
+        .await
+        .unwrap();
+
+    sender.node.set_device_display_name("new-name").unwrap();
+    sender.node.inject_nearby_device_for_tests(&agent_id).await;
+    request_pair(&sender, &agent_id).await;
+    wait_for("the request to wait", || {
+        agent.pair_requests().incoming.len() == 1
+    })
+    .await;
+    assert_eq!(agent.pair_requests().incoming[0].sender_name, "new-name");
+
+    let target = agent.find_pair_target("new-name").await.unwrap();
+    assert_eq!(target.endpoint_id, id);
+    assert!(target.waiting);
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn both_sides_asking_pairs_them() {
     let sender = spawn_sender("Neighbor", Discoverability::Everyone).await;

@@ -237,6 +237,8 @@ impl DashbeamMcp {
         description = "Devices seen on the local network, read-only, for telling the user what is around. Nearby devices are not paired and cannot be sent to."
     )]
     async fn list_nearby(&self) -> CallToolResult {
+        // Best effort, as an older node doesn't know it: current names.
+        let _ = self.call(Request::RefreshNearby).await;
         respond(self.call(Request::ListNearby).await)
     }
 

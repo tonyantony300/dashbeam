@@ -296,6 +296,9 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
         Cmd::Nearby => {
             let mut c = node(&dir).await?;
             scan_if_just_started(&mut c, json).await?;
+            // Fresh names, in case a device was renamed. Best effort: a node
+            // from an older build doesn't know the request.
+            let _ = c.call::<Value>(Request::RefreshNearby).await;
             let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
             let waiting = c.call::<PairRequests>(Request::ListPairRequests).await?;
             let here: Vec<String> = c.call(Request::ListPairedNearby).await?;
