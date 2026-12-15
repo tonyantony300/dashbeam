@@ -5,8 +5,10 @@ import { whenHydrated } from '../../../lib/persist-hydration'
 import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning'
 import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
 import { canSyncNetworkSettings } from '../../../lib/relay-change-sync'
+import type { NetworkSettingsSnapshot } from '../../../lib/relay-change-sync'
+import { hasUnappliedNetworkChanges } from '../../../lib/relay-change-sync'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
-import { getDiscoveryConfigArg } from '../../../lib/discovery'
+import { buildDiscoveryConfigArg } from '../../../lib/discovery-config'
 import { reconfigureNodeRelay } from '../../../lib/pairing-api'
 import { useAppSettingStore } from '../../../store/app-setting'
 import { useNodeCapability } from '../../../hooks/useNodeCapability'
@@ -22,25 +24,29 @@ import {
 import { Button } from '../../ui/button'
 
 /**
- * Pushes the current network settings to the device node.
+ * Pushes a network-settings snapshot to the device node.
  *
- * The discovery config goes out exactly as the settings hold it. A custom
+ * The discovery config goes out exactly as the snapshot holds it. A custom
  * mode needs its pkarr URL and the backend rejects the request without one,
  * so the caller decides *when* to sync (see `canSyncNetworkSettings`) rather
  * than stripping fields out of a valid configuration here.
+ *
+ * Resolves `true` only when the node accepted the configuration, so the caller
+ * can record it as the last one applied.
  */
-function syncNodeNetworkSettings(args: {
-	relayMode: 'default' | 'custom' | 'disabled'
-	relayUrls: string[]
-	relayAuthToken: string
-	relayFallback: 'strict' | 'public'
-}) {
-	return reconfigureNodeRelay(
-		buildRelayConfigArg(args),
-		getDiscoveryConfigArg()
-	).catch((error) => {
+async function syncNodeNetworkSettings(
+	settings: NetworkSettingsSnapshot
+): Promise<boolean> {
+	try {
+		await reconfigureNodeRelay(
+			buildRelayConfigArg(settings),
+			buildDiscoveryConfigArg(settings)
+		)
+		return true
+	} catch (error) {
 		console.warn('Failed to reconfigure device node network settings:', error)
-	})
+		return false
+	}
 }
 
 /**
@@ -48,11 +54,6 @@ function syncNodeNetworkSettings(args: {
  * typing a URL does not rebuild the endpoint on every keystroke.
  */
 const SYNC_DEBOUNCE_MS = 800
-
-function sameStringList(a: string[], b: string[]): boolean {
-	if (a.length !== b.length) return false
-	return a.every((value, index) => value === b[index])
-}
 
 // Lives in RootLayout, above the settings route, so it stays mounted across the
 // navigation that unmounts SettingLayout. That lifetime is load-bearing: the
@@ -123,21 +124,37 @@ export function RelayChangeGuard() {
 		currentMode: discoveryMode,
 	})
 
-	const networkSettingsChanged =
-		relayMode !== initialRelayModeRef.current ||
-		relayFallback !== initialRelayFallbackRef.current ||
-		!sameStringList(relayUrls, initialRelayUrlsRef.current) ||
-		relayAuthToken !== initialRelayAuthTokenRef.current ||
-		discoveryMode !== initialDiscoveryModeRef.current ||
-		pkarrRelayUrl.trim() !== initialPkarrRelayUrlRef.current.trim() ||
-		dnsOrigin.trim() !== initialDnsOriginRef.current.trim() ||
-		// Editing relays while already on Nostr must reach the node too, not
-		// just switching into the mode.
-		!sameStringList(nostrRelays, initialNostrRelaysRef.current)
+	// What the user sees now, ready to compare and to send.
+	const currentSettings: NetworkSettingsSnapshot = {
+		relayMode,
+		relayUrls,
+		relayAuthToken,
+		relayFallback,
+		discoveryMode,
+		pkarrRelayUrl,
+		dnsOrigin,
+		nostrRelays,
+	}
+
+	// The last configuration the node accepted. Separate from the entry
+	// snapshot above: the debounce can apply an intermediate value, and
+	// restoring the entry value must still reach the node or it keeps the
+	// intermediate one. Seeded when Settings is entered, because that is what
+	// the node is running then.
+	const appliedSnapshotRef = useRef<NetworkSettingsSnapshot | null>(null)
+	// Bumped when `appliedSnapshotRef` changes, so a sync that lands while the
+	// user has already moved on re-runs the debounce for the newer value.
+	const [appliedVersion, setAppliedVersion] = useState(0)
+	// Orders sync requests: an older response must not record itself as applied.
+	const syncRequestRef = useRef(0)
+
+	const networkSettingsChanged = hasUnappliedNetworkChanges(
+		currentSettings,
+		appliedSnapshotRef.current
+	)
 
 	const shouldSyncNode =
 		IS_PAIRING_CAPABLE && isNodeReady && networkSettingsChanged
-
 
 	// Mirrored for the timer's fire path and the cleanup, both of which run
 	// outside this render.
@@ -152,6 +169,18 @@ export function RelayChangeGuard() {
 		initialPkarrRelayUrlRef.current = pkarrRelayUrl
 		initialDnsOriginRef.current = dnsOrigin
 		initialNostrRelaysRef.current = nostrRelays
+		// The node is running what the store held when Settings opened, so that
+		// is the first configuration it can be considered to have applied.
+		appliedSnapshotRef.current = {
+			relayMode,
+			relayUrls,
+			relayAuthToken,
+			relayFallback,
+			discoveryMode,
+			pkarrRelayUrl,
+			dnsOrigin,
+			nostrRelays,
+		}
 	}, [
 		relayMode,
 		relayFallback,
@@ -233,6 +262,24 @@ export function RelayChangeGuard() {
 		if (blocker.state === 'blocked') blocker.reset()
 	}
 
+	// Sends one snapshot and records it as applied once the node accepts it.
+	//
+	// Only the newest request may record: a slower response to an older config
+	// must not claim that the node is running it.
+	const applySettings = useCallback(
+		async (snapshot: NetworkSettingsSnapshot) => {
+			const request = ++syncRequestRef.current
+			const applied = await syncNodeNetworkSettings(snapshot)
+			if (!applied || request !== syncRequestRef.current) return
+			appliedSnapshotRef.current = snapshot
+			// Re-render so the debounce sees the new baseline; if the user
+			// already changed something else, that change is now pending and
+			// gets its own pass instead of being wedged as "already equal".
+			setAppliedVersion((version) => version + 1)
+		},
+		[]
+	)
+
 	const confirmLeave = () => {
 		if (blocker.state === 'blocked') {
 			didSyncOnLeaveRef.current = true
@@ -240,12 +287,7 @@ export function RelayChangeGuard() {
 			if (IS_PAIRING_CAPABLE && isNodeReady) {
 				// Confirmed: the dialog's "continue" is the only path that
 				// applies a newly chosen discovery mode.
-				void syncNodeNetworkSettings({
-					relayMode,
-					relayUrls,
-					relayAuthToken,
-					relayFallback,
-				})
+				void applySettings(currentSettings)
 			}
 		}
 	}
@@ -257,10 +299,12 @@ export function RelayChangeGuard() {
 	// Leaving with a pending warning is the one exception: the dialog decides,
 	// and `confirmLeave` syncs explicitly.
 	//
-	// Every input the sync reads is in the dependency list, or a failed attempt
-	// would wedge the sync: when the backend rejects an intermediate URL the
-	// state change to the corrected URL must re-run this effect, even though
-	// `shouldSyncNode` is still true.
+	// `appliedVersion` is in the list although the body never reads it: a sync
+	// that lands while the user already changed something else would otherwise
+	// leave that change with `shouldSyncNode` still true but this effect not
+	// re-running. The fields below also keep a rejected intermediate URL from
+	// wedging the sync, since correcting it changes one of them.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: rerun trigger
 	useEffect(() => {
 		if (!shouldSyncNode) return
 		if (
@@ -280,19 +324,28 @@ export function RelayChangeGuard() {
 		void dnsOrigin
 		void nostrRelays
 
+		// Built here from the fields in the dependency list, which is the same
+		// object `currentSettings` holds on this render.
+		const snapshot: NetworkSettingsSnapshot = {
+			relayMode,
+			relayUrls,
+			relayAuthToken,
+			relayFallback,
+			discoveryMode,
+			pkarrRelayUrl,
+			dnsOrigin,
+			nostrRelays,
+		}
+
 		// Confirmed custom (custom in the entry snapshot) sends its real URL;
 		// an unconfirmed switch to custom is held back for the dialog above.
-		const sync = () =>
-			syncNodeNetworkSettings({
-				relayMode,
-				relayUrls,
-				relayAuthToken,
-				relayFallback,
-			})
+		const sync = () => {
+			void applySettings(snapshot)
+		}
 
 		let cancelled = false
 		const id = window.setTimeout(() => {
-			if (!cancelled) void sync()
+			if (!cancelled) sync()
 		}, SYNC_DEBOUNCE_MS)
 		return () => {
 			cancelled = true
@@ -301,13 +354,15 @@ export function RelayChangeGuard() {
 			// now rather than dropping it. `confirmLeave` already synced in that
 			// case, so the flag stops a duplicate.
 			if (leavingSettingsRef.current && !didSyncOnLeaveRef.current) {
-				void sync()
+				sync()
 			}
 			didSyncOnLeaveRef.current = false
 		}
 	}, [
 		inSettings,
 		shouldSyncNode,
+		appliedVersion,
+		applySettings,
 		relayWarningType,
 		discoveryWarning,
 		relayMode,
