@@ -45,6 +45,20 @@ export async function selectDownloadFolder(): Promise<DownloadFolderSelectionRes
 }
 
 /**
+ * iOS only: the folder last picked with `selectDownloadFolder`, if the app
+ * still has access to it. The plugin keeps it across launches.
+ */
+export async function getDownloadFolder(): Promise<DownloadFolderSelectionResponse | null> {
+	if (!IS_TAURI) return null
+
+	return (
+		(await invoke<DownloadFolderSelectionResponse | null>(
+			'plugin:native-utils|get_download_folder'
+		)) ?? null
+	)
+}
+
+/**
  * Show a MediaStore-exported receive: a single file's `content://` URI opens it
  * directly, `relativePath` opens the folder a multi-file export landed in. With
  * no tree URI there's no SAF folder to open, so Downloads is the last resort.

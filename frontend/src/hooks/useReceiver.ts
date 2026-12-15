@@ -17,11 +17,13 @@ import {
 	isWebPreviewError,
 } from '@/lib/web-preview-error'
 import {
+	getDownloadFolder,
 	openDownloadFolder,
 	openDownloadTarget,
 	selectDownloadFolder,
 } from '@/plugins/nativeUtils'
 import { KIND_TEXT } from '@/lib/text-item'
+import { loadIosDocumentsPath } from '@/lib/receive-save-path'
 import { useAppSettingStore } from '@/store/app-setting'
 import { useReceivedMessageStore } from '@/store/received-message-store'
 import { useSupportPromptStore } from '@/store/support-prompt-store'
@@ -347,20 +349,31 @@ export function useReceiver(): UseReceiverReturn {
 	}, [])
 
 	useEffect(() => {
+		let cancelled = false
 		const initializeSavePath = async () => {
 			try {
 				if (IS_ANDROID) {
 					setSavePath(downloadsPath)
-				} else {
-					const downloadsPath = await downloadDir()
-					setSavePath(downloadsPath)
+					return
 				}
+				// On iOS the plugin remembers the picked folder; it is the
+				// one Rust can write to, so it is the one to show.
+				const [picked] = await Promise.all([
+					IS_IOS ? getDownloadFolder() : null,
+					// So our own folder is named properly from the first render.
+					loadIosDocumentsPath(),
+				])
+				const path = picked?.path || (await downloadDir())
+				if (!cancelled) setSavePath(path)
 			} catch (error) {
 				console.error('Failed to get downloads directory:', error)
-				setSavePath('')
+				if (!cancelled) setSavePath('')
 			}
 		}
 		initializeSavePath()
+		return () => {
+			cancelled = true
+		}
 	}, [downloadsPath])
 
 	useEffect(() => {

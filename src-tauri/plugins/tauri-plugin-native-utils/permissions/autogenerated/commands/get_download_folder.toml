@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-get-download-folder"
+description = "Enables the get_download_folder command without any pre-configured scope."
+commands.allow = ["get_download_folder"]
+
+[[permission]]
+identifier = "deny-get-download-folder"
+description = "Denies the get_download_folder command without any pre-configured scope."
+commands.deny = ["get_download_folder"]

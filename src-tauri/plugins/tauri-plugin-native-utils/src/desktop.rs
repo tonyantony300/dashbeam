@@ -20,6 +20,12 @@ impl<R: Runtime> NativeUtils<R> {
 }
 
 impl<R: Runtime> NativeUtils<R> {
+    pub fn get_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
+        Ok(None)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
     pub fn select_send_document(&self, _: Channel) -> crate::Result<bool> {
         Err(crate::Error::UnsupportedPlafrormError)
     }

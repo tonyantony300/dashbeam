@@ -34,6 +34,15 @@ impl<R: Runtime> NativeUtils<R> {
 }
 
 impl<R: Runtime> NativeUtils<R> {
+    /// iOS only: the picked download folder this process holds access to.
+    pub fn get_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
+        self.0
+            .run_mobile_plugin("get_download_folder", ())
+            .map_err(Into::into)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
     pub fn select_send_document(&self, channel: Channel) -> crate::Result<bool> {
         self.0
             .run_mobile_plugin("select_send_document", SelectItemArgs { channel })

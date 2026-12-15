@@ -13,6 +13,13 @@ pub(crate) async fn select_download_folder<R: Runtime>(
 }
 
 #[command]
+pub(crate) async fn get_download_folder<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<SelectDonwloadFolderResponse>> {
+    app.native_utils().get_download_folder()
+}
+
+#[command]
 pub(crate) async fn select_send_document<R: Runtime>(
     app: AppHandle<R>,
     channel: Channel,
