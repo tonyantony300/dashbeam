@@ -1492,16 +1492,20 @@ async fn pair_mode(c: &mut Client, args: PairArgs) -> Result<PairMode> {
     }
     if !t.starts_with('{') {
         let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
-        let is_nearby = nearby.iter().any(|d| {
-            d["endpoint_id"]
-                .as_str()
-                .is_some_and(|id| id.eq_ignore_ascii_case(t))
-        });
-        if is_nearby {
+        if lists_endpoint(&nearby, t) {
             return Ok(PairMode::Nearby(target));
         }
     }
     Ok(PairMode::Join(target))
+}
+
+/// Whether `ListNearby`'s JSON (camelCase, as `NearbyDevice` serializes) has `id`.
+fn lists_endpoint(nearby: &[Value], id: &str) -> bool {
+    nearby.iter().any(|d| {
+        d["endpointId"]
+            .as_str()
+            .is_some_and(|e| e.eq_ignore_ascii_case(id))
+    })
 }
 
 async fn pair(dir: &Path, args: PairArgs, json: bool) -> Result<i32> {
@@ -2237,6 +2241,23 @@ fn print_transfers(list: &[TransferRecord]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_endpoint_id_finds_its_nearby_device() {
+        let id = "71621c683203fe9788c8d96aaee7f74bee849cfc84cc52e5e58682dc7065d160";
+        let nearby = vec![serde_json::to_value(engine::NearbyDevice {
+            endpoint_id: id.to_string(),
+            fingerprint: String::new(),
+            display_name: Some("Dev B".into()),
+            device_type: Some("CLI".into()),
+            os: None,
+            identified: true,
+        })
+        .unwrap()];
+        assert!(lists_endpoint(&nearby, id));
+        assert!(lists_endpoint(&nearby, &id.to_uppercase()));
+        assert!(!lists_endpoint(&nearby, &id[..60]));
+    }
 
     fn parse(args: &[&str]) -> Result<Cmd, clap::Error> {
         Cli::try_parse_from([&["dashbeam"], args].concat()).map(|c| c.command)

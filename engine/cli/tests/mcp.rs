@@ -289,8 +289,11 @@ async fn mcp_tools_respect_allowed_paths() {
         link.starts_with("https://app.dashbeam.net/receive?ticket=blob"),
         "{rec}"
     );
-    fx.ok("cancel_transfer", json!({"transfer_id": rec["transfer_id"]}))
-        .await;
+    fx.ok(
+        "cancel_transfer",
+        json!({"transfer_id": rec["transfer_id"]}),
+    )
+    .await;
     fx.stop().await;
 }
 
