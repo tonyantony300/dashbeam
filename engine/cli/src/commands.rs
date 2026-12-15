@@ -27,11 +27,11 @@ const DEFAULT_PAIR_HOST_TTL: u64 = 300;
 #[command(
     name = "dashbeam",
     version,
-    about = "DashBeam agent node: send and receive files between paired devices"
+    about = "DashBeam for the terminal and AI agents: send files and messages between your devices"
 )]
 pub struct Cli {
-    /// Agent data dir (identity, config, socket). Default: $DASHBEAM_AGENT_DIR,
-    /// then the OS data dir's `dashbeam-agent`.
+    /// Data dir (identity, config, socket). Default: $DASHBEAM_DATA_DIR, then
+    /// the OS data dir's `dashbeam-cli`.
     #[arg(long, global = true, value_name = "DIR")]
     pub data_dir: Option<PathBuf>,
     /// Print raw JSON.
@@ -778,8 +778,12 @@ fn init_tracing(background: bool) {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("warn,agent=info,dashbeam=info,dashbeam_cli=info"));
     let ansi = !background && std::io::stderr().is_terminal();
+    // Targets name internal crates (`agent::service`); show them only when
+    // RUST_LOG asks for detail.
+    let targets = std::env::var_os("RUST_LOG").is_some();
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
+        .with_target(targets)
         .with_writer(std::io::stderr)
         .with_ansi(ansi)
         .try_init();
@@ -791,13 +795,16 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     let lock = match NodeLock::acquire(dir) {
         Ok(lock) => lock,
         Err(e) if e.to_string().contains("already running") => {
-            eprintln!("dashbeam: a node is already running for {}", dir.display());
+            eprintln!(
+                "dashbeam: a node is already running{}",
+                agent::paths::for_custom_dir(dir)
+            );
             return Ok(EXIT_ALREADY_RUNNING);
         }
         Err(e) => return Err(e),
     };
     if iroh_secret_was_set {
-        tracing::warn!("IROH_SECRET is set but ignored by the dashbeam agent");
+        tracing::warn!("IROH_SECRET is set but ignored by dashbeam");
     }
     // Our own blob-store root, cleared under the lock: nothing else uses it.
     let tmp = agent::paths::temp_path(dir);
@@ -916,7 +923,10 @@ async fn shutdown_signal() {
 
 async fn stop(dir: &Path) -> Result<i32> {
     let Some(stopping) = ipc::request_stop(dir).await? else {
-        eprintln!("no dashbeam node is running for {}", dir.display());
+        eprintln!(
+            "no dashbeam node is running{}",
+            agent::paths::for_custom_dir(dir)
+        );
         return Ok(0);
     };
     // Wait for the process to exit so a following `up` or auto-start can't race it.
@@ -971,7 +981,10 @@ async fn status(dir: &Path, json: bool) -> Result<i32> {
     let mut c = match Client::connect(dir).await {
         Ok(c) => c,
         Err(e) if ipc::is_not_running(&e) => {
-            eprintln!("no dashbeam node is running for {}", dir.display());
+            eprintln!(
+                "no dashbeam node is running{}",
+                agent::paths::for_custom_dir(dir)
+            );
             return Ok(1);
         }
         Err(e) => return Err(e),

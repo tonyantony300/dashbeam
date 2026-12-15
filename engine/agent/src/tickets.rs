@@ -64,7 +64,7 @@ impl AgentService {
                 .await
                 .context("prepare paths")??;
         if *self.stop_signal().borrow() {
-            bail!("agent is shutting down");
+            bail!("the node is shutting down");
         }
         let options = self.send_options()?;
 
@@ -167,7 +167,7 @@ impl AgentService {
                     break if delivered() {
                         (TransferStatus::Delivered, None)
                     } else {
-                        (TransferStatus::Cancelled, Some("agent shut down".to_string()))
+                        (TransferStatus::Cancelled, Some("the node shut down".to_string()))
                     };
                 }
                 _ = progress.completed.notified() => {

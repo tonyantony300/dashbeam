@@ -2,6 +2,10 @@ use anyhow::{bail, Context, Result};
 use std::path::{Component, Path, PathBuf};
 
 const APP_DIR_NAME: &str = "com.dashbeam.desktop";
+/// The default data dir's folder name, under the OS data dir.
+const DATA_DIR_NAME: &str = "dashbeam-cli";
+/// Overrides the default data dir; `--data-dir` wins over it.
+pub const DATA_DIR_ENV: &str = "DASHBEAM_DATA_DIR";
 
 /// Absolute form with `.`/`..` collapsed and symlinks resolved for every
 /// existing component; not-yet-existing tails are appended as-is.
@@ -57,30 +61,48 @@ fn ensure_not_app_dir(candidate: &Path, app_dir: &Path) -> Result<PathBuf> {
     Ok(cand)
 }
 
+/// `<OS data dir>/dashbeam-cli`, used without `--data-dir` or `DASHBEAM_DATA_DIR`.
+pub fn default_data_dir() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join(DATA_DIR_NAME))
+}
+
+fn is_default_data_dir(data_dir: &Path) -> bool {
+    let (Some(default), Ok(dir)) = (default_data_dir(), resolve_lenient(data_dir)) else {
+        return false;
+    };
+    resolve_lenient(&default).is_ok_and(|d| d == dir)
+}
+
+/// `" for <data dir>"` for a custom data dir, else empty: messages name the
+/// data dir only when the user picked one.
+pub fn for_custom_dir(data_dir: &Path) -> String {
+    if is_default_data_dir(data_dir) {
+        String::new()
+    } else {
+        format!(" for {}", data_dir.display())
+    }
+}
+
 /// Where automatic receives go when `receive_dir` is unset and the node uses
 /// the default data dir: `<Downloads>/DashBeam`, like the desktop app. `None`
-/// for a custom data dir (servers, tests, a second agent) or a machine with no
+/// for a custom data dir (servers, tests, a second node) or a machine with no
 /// Downloads folder, which keep `<data dir>/received`.
 pub fn desktop_receive_dir(data_dir: &Path) -> Option<PathBuf> {
-    let default = dirs::data_dir()?.join("dashbeam-agent");
-    if data_dir != default {
+    if !is_default_data_dir(data_dir) {
         return None;
     }
     Some(dirs::download_dir()?.join("DashBeam"))
 }
 
-/// Resolve and create the agent data dir: flag > `DASHBEAM_AGENT_DIR` > default.
+/// Resolve and create the data dir: flag > `DASHBEAM_DATA_DIR` > default.
 /// Refuses the desktop app's own dir so the two never share identity.
 pub fn resolve_data_dir(flag: Option<PathBuf>) -> Result<PathBuf> {
     let base = dirs::data_dir();
     let dir = match flag {
         Some(p) => p,
-        None => match std::env::var_os("DASHBEAM_AGENT_DIR").filter(|v| !v.is_empty()) {
+        None => match std::env::var_os(DATA_DIR_ENV).filter(|v| !v.is_empty()) {
             Some(v) => PathBuf::from(v),
-            None => base
-                .clone()
-                .context("no OS data dir; pass --data-dir")?
-                .join("dashbeam-agent"),
+            None => default_data_dir().context("no OS data dir; pass --data-dir")?,
         },
     };
     let dir = match &base {
@@ -137,24 +159,36 @@ mod tests {
         assert_eq!(desktop_receive_dir(custom.path()), None);
         if let (Some(data), Some(downloads)) = (dirs::data_dir(), dirs::download_dir()) {
             assert_eq!(
-                desktop_receive_dir(&data.join("dashbeam-agent")),
+                desktop_receive_dir(&data.join("dashbeam-cli")),
                 Some(downloads.join("DashBeam"))
             );
         }
     }
 
     #[test]
+    fn messages_name_only_a_custom_data_dir() {
+        let custom = tempfile::tempdir().unwrap();
+        assert_eq!(
+            for_custom_dir(custom.path()),
+            format!(" for {}", custom.path().display())
+        );
+        if let Some(default) = default_data_dir() {
+            assert_eq!(for_custom_dir(&default), "");
+        }
+    }
+
+    #[test]
     fn resolve_data_dir_prefers_flag_over_env() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prev = std::env::var_os("DASHBEAM_AGENT_DIR");
+        let prev = std::env::var_os(DATA_DIR_ENV);
         let env_dir = tempfile::tempdir().unwrap();
         let flag_dir = tempfile::tempdir().unwrap();
-        std::env::set_var("DASHBEAM_AGENT_DIR", env_dir.path());
+        std::env::set_var(DATA_DIR_ENV, env_dir.path());
         let got = resolve_data_dir(Some(flag_dir.path().join("a"))).unwrap();
         let got_env = resolve_data_dir(None).unwrap();
         match prev {
-            Some(v) => std::env::set_var("DASHBEAM_AGENT_DIR", v),
-            None => std::env::remove_var("DASHBEAM_AGENT_DIR"),
+            Some(v) => std::env::set_var(DATA_DIR_ENV, v),
+            None => std::env::remove_var(DATA_DIR_ENV),
         }
         assert_eq!(got, dunce::canonicalize(flag_dir.path()).unwrap().join("a"));
         assert!(got.is_dir());

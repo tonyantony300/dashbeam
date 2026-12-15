@@ -480,7 +480,7 @@ impl DashbeamMcp {
     }
 }
 
-#[tool_handler(router = self.tool_router, name = "dashbeam", instructions = "DashBeam moves files and short text messages between this machine's DashBeam agent node and the user's paired devices (their trusted network). Sending to a paired device needs no confirmation here; trusted devices receive automatically, others must accept. One-time tickets can be shared with anyone. Received files land in the node's receive folder and are never opened. This server cannot pair devices or change trust unless the node was started with --dangerously-allow-agent-pairing.")]
+#[tool_handler(router = self.tool_router, name = "dashbeam", instructions = "DashBeam moves files and short text messages between this machine's DashBeam node and the user's paired devices (their trusted network). Sending to a paired device needs no confirmation here; trusted devices receive automatically, others must accept. One-time tickets can be shared with anyone. Received files land in the node's receive folder and are never opened. This server cannot pair devices or change trust unless the node was started with --dangerously-allow-agent-pairing.")]
 impl ServerHandler for DashbeamMcp {}
 
 /// `dashbeam mcp`: serves MCP on stdin/stdout until the client disconnects.

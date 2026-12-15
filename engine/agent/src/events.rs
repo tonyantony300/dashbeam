@@ -20,7 +20,7 @@ impl ChannelEmitter {
     fn push(&self, name: &str, payload: Option<&str>) -> Result<(), String> {
         self.tx
             .send((name.to_string(), payload.map(str::to_string)))
-            .map_err(|_| "agent event loop stopped".to_string())
+            .map_err(|_| "node event loop stopped".to_string())
     }
 }
 

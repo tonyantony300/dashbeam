@@ -91,7 +91,7 @@ impl AgentService {
         // (which read it via protocol::get_or_create_secret) can't either.
         if std::env::var_os("IROH_SECRET").is_some() {
             tracing::warn!(
-                "IROH_SECRET is set but ignored by the agent; removing it from the environment"
+                "IROH_SECRET is set but ignored by dashbeam; removing it from the environment"
             );
             std::env::remove_var("IROH_SECRET");
         }
@@ -125,7 +125,7 @@ impl AgentService {
             agent_identity_options(),
         )
         .await
-        .context("start agent node")?;
+        .context("start the node")?;
         let node = Arc::new(node);
         // Existing pairings, taken before authorized joins are enabled and
         // before any pairing event is handled: only later pairings get
@@ -182,7 +182,7 @@ impl AgentService {
         tracing::info!(
             endpoint_id = %me.endpoint_id,
             name = %me.display_name,
-            "agent node started"
+            "node started"
         );
         Ok(svc)
     }

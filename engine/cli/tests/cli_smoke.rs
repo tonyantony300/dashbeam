@@ -12,7 +12,7 @@ fn dashbeam(dir: &Path, args: &[&str]) -> Output {
         .arg("--data-dir")
         .arg(dir)
         .args(args)
-        .env_remove("DASHBEAM_AGENT_DIR")
+        .env_remove("DASHBEAM_DATA_DIR")
         .stdin(Stdio::null())
         .output()
         .expect("run dashbeam")

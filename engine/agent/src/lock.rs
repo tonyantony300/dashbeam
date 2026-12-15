@@ -19,9 +19,10 @@ impl NodeLock {
             .with_context(|| format!("open {}", path.display()))?;
         match file.try_lock() {
             Ok(()) => Ok(Self { _file: file }),
-            Err(TryLockError::WouldBlock) => {
-                Err(anyhow!("agent already running for {}", data_dir.display()))
-            }
+            Err(TryLockError::WouldBlock) => Err(anyhow!(
+                "a node is already running{}",
+                crate::paths::for_custom_dir(data_dir)
+            )),
             Err(TryLockError::Error(e)) => {
                 Err(e).with_context(|| format!("lock {}", path.display()))
             }

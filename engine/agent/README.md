@@ -39,7 +39,7 @@ The desktop app and the agent are separate nodes with separate identities, even 
 | File | What it owns |
 |---|---|
 | `service.rs` | `AgentService::start` / `shutdown`, the agent identity options, the event loop that routes engine events, `cancel_transfer`. |
-| `paths.rs` | Data dir resolution (`--data-dir` > `$DASHBEAM_AGENT_DIR` > `<OS data dir>/dashbeam-agent`), the guard that refuses the app's `com.dashbeam.desktop` dir, `node.sock` / `node.lock` / `node.log` / `tmp` paths. |
+| `paths.rs` | Data dir resolution (`--data-dir` > `$DASHBEAM_DATA_DIR` > `<OS data dir>/dashbeam-cli`), the guard that refuses the app's `com.dashbeam.desktop` dir, `node.sock` / `node.lock` / `node.log` / `tmp` paths. |
 | `config.rs` | `config.toml` (`AgentConfig`, `[[pairing.authorized]]`). Unknown keys are rejected, so the dangerous flag can never be set from config. |
 | `lock.rs` | `NodeLock`: an exclusive file lock, so only one node runs per data dir. |
 | `events.rs` | `ChannelEmitter`: turns engine events into a channel the event loop reads. |

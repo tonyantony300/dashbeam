@@ -234,7 +234,7 @@ impl AgentService {
             if let Some(path) = &staged_text {
                 engine::text_item::remove_text_item(path);
             }
-            bail!("agent is shutting down");
+            bail!("the node is shutting down");
         }
 
         let key = device.endpoint_id.to_lowercase();
@@ -296,9 +296,9 @@ impl AgentService {
             self.cancels.finish(&rec.id);
             self.registry().update_live(&rec.id, |r| {
                 r.status = TransferStatus::Failed;
-                r.error = Some("agent is shutting down".into());
+                r.error = Some("the node is shutting down".into());
             });
-            bail!("agent is shutting down");
+            bail!("the node is shutting down");
         }
         Ok(rec)
     }
@@ -496,7 +496,7 @@ impl AgentService {
                 biased;
                 _ = &mut *cancel => return Some(End::ok(TransferStatus::Cancelled)),
                 _ = stop.wait_for(|s| *s) => {
-                    return Some(End::err(TransferStatus::Cancelled, "agent shut down"))
+                    return Some(End::err(TransferStatus::Cancelled, "the node shut down"))
                 }
                 _ = tokio::time::sleep_until(until) => {
                     return Some(End::err(
@@ -556,7 +556,7 @@ impl AgentService {
             biased;
             _ = &mut *cancel => return End::ok(TransferStatus::Cancelled),
             _ = stop.wait_for(|s| *s) => {
-                return End::err(TransferStatus::Cancelled, "agent shut down")
+                return End::err(TransferStatus::Cancelled, "the node shut down")
             }
             r = invite => r,
         };
@@ -611,7 +611,7 @@ impl AgentService {
                 biased;
                 _ = &mut *cancel => return End::ok(TransferStatus::Cancelled),
                 _ = stop.wait_for(|s| *s) => {
-                    return End::err(TransferStatus::Cancelled, "agent shut down")
+                    return End::err(TransferStatus::Cancelled, "the node shut down")
                 }
                 Some(accepted) = responses.recv() => {
                     if !accepted {

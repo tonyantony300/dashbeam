@@ -212,8 +212,8 @@ impl std::fmt::Display for NotRunning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "no dashbeam node is running for {}",
-            self.data_dir.display()
+            "no dashbeam node is running{}",
+            agent::paths::for_custom_dir(&self.data_dir)
         )
     }
 }
