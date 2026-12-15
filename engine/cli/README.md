@@ -14,21 +14,15 @@ cargo install --locked --path engine/cli
 
 Pair each device once; after that you send by name. Use the first option that fits.
 
-**On the same network: Nearby.** On the device that will say yes, keep a node open in a terminal:
-
-```bash
-dashbeam stop                    # if a node is already running in the background
-dashbeam up                      # answers pair requests; Ctrl-C when done
-```
-
-On the other device:
+**On the same network: Nearby.** Each device asks for the other:
 
 ```bash
 dashbeam nearby                  # devices on your network, by name
-dashbeam pair "Office PC"        # the first terminal asks: Pair with "…"? [y/N]
+dashbeam pair "Office PC"        # on this device
+dashbeam pair "My Laptop"        # then on Office PC (or accept in the app)
 ```
 
-The DashBeam apps show `dashbeam` in their Nearby list too, and answer requests in their own window.
+Whichever side runs `pair` second accepts the first one's request. Both show the same verification code (`BEFW-7AY2-KH4C`): check that they match. The DashBeam apps show `dashbeam` in their Nearby list too, and answer requests in their own window.
 
 **On different networks: a pairing code.**
 
@@ -75,7 +69,7 @@ Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-sta
 - Use `--json` on any command for raw JSON.
 
 ```bash
-dashbeam up --name "Build Box"     # optional: foreground node that can answer pair requests
+dashbeam up --name "Build Box"     # optional: foreground node that asks y/N for each pair request
 dashbeam status
 ```
 
@@ -83,7 +77,8 @@ dashbeam status
 
 Pairing adds a device to your trusted network. Do it yourself; the agent should not.
 
-- **Nearby (same network), the first choice:** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request and waits up to 2 min for the other side to accept (the request itself stays open for 10 min). An incoming pair request is accepted only if the `up` terminal is interactive and you answer `y`, or the requester is in `pairing.authorized`; a node running in the background declines it.
+- **Nearby (same network), the first choice:** `dashbeam nearby` lists devices; `dashbeam pair <device>` sends a request and waits up to 2 min for the other side to accept (the request itself stays open for 10 min), and says so if it is declined. A pair request that arrives here waits in `dashbeam inbox` for about 9 minutes: `dashbeam pair <that device>` accepts it (on a terminal it first shows the verification code to compare), and `dashbeam inbox decline <device>` declines it. It is also accepted when you had asked that device first, when the requester is in `pairing.authorized`, or with a `y` at an interactive `dashbeam up`. A device can be named by its verification code anywhere a name works.
+- **`dashbeam up` and the background node:** `dashbeam up` in a terminal stops an idle background node and runs it in the foreground instead; a busy one, or one started by hand elsewhere, is left alone.
 - **Code (any network):** on one side run `dashbeam pair`. It prints a code (valid 5 min, `--ttl <secs>` to change) and waits until a device pairs; Ctrl-C closes pairing. On the other side run `dashbeam pair <code>`, or enter the code in the app. To pair with the desktop or Android app the other way round, show a code in the app and run `dashbeam pair <code>`.
 - **Config:** list the other node's endpoint id (`dashbeam id`) under `pairing.authorized` in `<data dir>/config.toml`. At startup the node pairs with it without a code, retrying with backoff; `trust = true` also trusts it once newly paired. A listed peer may also pair with this node by code or Nearby request without an open pairing host. The node reads the list only at startup: after editing it, run `dashbeam stop` (the next command starts the node again).
 
@@ -195,7 +190,7 @@ To limit what an agent can send or put behind a ticket, list folders in `mcp_all
 - two more tools exist: `pair_with_device` (sends a pair request to a nearby device) and `trust_device` (trust or untrust a paired device);
 - invites from unpaired nearby devices wait in `list_incoming`, and `accept_incoming` accepts them, which pairs that device.
 
-Nothing is accepted automatically, even with the flag: incoming pair requests still need `pairing.authorized` or a `y` at an interactive `up` terminal. The flag is never a config key. Without it, the MCP server cannot pair, trust, or forget anything.
+Nothing is accepted automatically, even with the flag: incoming pair requests still need `pairing.authorized`, a `y` at an interactive `up` terminal, or a person running `dashbeam pair`. The flag is never a config key. Without it, the MCP server cannot pair, trust, or forget anything.
 
 ## Trust model
 

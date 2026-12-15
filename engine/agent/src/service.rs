@@ -66,6 +66,8 @@ pub struct AgentService {
     pairing_tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Lowercase ids already paired when trust was last evaluated.
     pub(crate) paired_seen: Mutex<std::collections::HashSet<String>>,
+    /// Nearby pair requests waiting here, and the ones we sent.
+    pub(crate) pair_book: crate::pairing::PairBook,
     shut_down: AtomicBool,
 }
 
@@ -165,6 +167,7 @@ impl AgentService {
             auto_worker: Mutex::new(None),
             pairing_tasks: Mutex::new(Vec::new()),
             paired_seen: Mutex::new(paired_baseline),
+            pair_book: Default::default(),
             shut_down: AtomicBool::new(false),
         });
         let handle = tokio::spawn(run_event_loop(Arc::downgrade(&svc), events_rx, stop_rx));

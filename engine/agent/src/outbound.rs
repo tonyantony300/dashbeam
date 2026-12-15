@@ -330,6 +330,13 @@ impl AgentService {
                 return;
             }
         };
+        // A no to our nearby pair request; an accept arrives as `device-paired`.
+        if !accepted
+            && resp.session_id.is_empty()
+            && self.pair_book.note_declined(&resp.endpoint_id)
+        {
+            tracing::info!(peer = %resp.endpoint_id, "pair request declined");
+        }
         let lanes = self.outbound.lanes();
         match lanes
             .get(&resp.endpoint_id.to_lowercase())

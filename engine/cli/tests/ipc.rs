@@ -75,7 +75,8 @@ async fn hello_version_mismatch_errors_with_stop_hint() {
     let v: serde_json::Value = serde_json::from_str(&line).unwrap();
     let err = v["error"].as_str().expect("error reply");
     assert!(err.contains("another version"), "{err}");
-    assert!(err.contains("protocol 1"), "{err}");
+    let protocol = format!("protocol {}", ipc::PROTOCOL_VERSION);
+    assert!(err.contains(&protocol), "{err}");
     assert!(err.contains("run `dashbeam stop`"), "{err}");
     fx.stop().await;
 }

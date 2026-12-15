@@ -51,7 +51,7 @@ const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
 
 /// How long an unanswered nearby invite or pair request is honoured: the
 /// peer may connect and its answer can pair us until then.
-const NEARBY_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
+pub const NEARBY_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 
 /// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
 const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);

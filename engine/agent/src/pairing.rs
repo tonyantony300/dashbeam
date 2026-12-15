@@ -1,12 +1,13 @@
 //! Pairing: pre-approved peers at startup (like `authorized_keys`) and the
 //! pairing API used by the CLI.
 
-use crate::devices::{resolve_device, resolve_index, ResolveError};
+use crate::devices::{id_label, resolve_device, resolve_index, ResolveError};
 use crate::service::AgentService;
 use anyhow::{anyhow, bail, Result};
 use engine::{PairedDeviceInfo, PairingTicket};
-use std::collections::HashSet;
-use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -15,6 +16,177 @@ const BACKOFF_CAP: Duration = Duration::from_secs(300);
 
 const AGENT_PAIRING_DISABLED: &str =
     "agent pairing is disabled; start the node with --dangerously-allow-agent-pairing";
+
+/// How long a pair request from a nearby device can be accepted here. A
+/// minute under the requester's own window ([`engine::NEARBY_INVITE_TTL`]), so
+/// our accept never reaches a requester that stopped waiting for it.
+const INCOMING_PAIR_TTL_MS: u64 = engine::NEARBY_INVITE_TTL.as_millis() as u64 - 60_000;
+/// How long a pair request we sent counts as wanting that device.
+const SENT_PAIR_TTL_MS: u64 = engine::NEARBY_INVITE_TTL.as_millis() as u64;
+
+/// A nearby device asked to pair and nobody has answered yet. A node without
+/// a terminal keeps it here until `dashbeam pair <device>` accepts it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub endpoint_id: String,
+    /// Chosen by the unpaired sender, so not proof of anything.
+    pub sender_name: String,
+    #[serde(default)]
+    pub device_type: String,
+    pub received_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
+/// A pair request this node sent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SentPairRequest {
+    pub endpoint_id: String,
+    pub name: String,
+    pub sent_at_ms: u64,
+    /// The other side said no.
+    pub declined: bool,
+    /// Sent by a person (the CLI, not MCP): a request back from that device
+    /// means both sides want it, so it is accepted without asking.
+    #[serde(skip)]
+    by_person: bool,
+}
+
+/// Pair requests waiting here, and those we sent.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PairRequests {
+    pub incoming: Vec<PairRequest>,
+    pub sent: Vec<SentPairRequest>,
+}
+
+/// What `pair_nearby` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairOutcome {
+    /// Asked the device; it answers on its side.
+    Requested,
+    /// The device had asked us; now paired.
+    Accepted,
+    /// The request could not reach the device.
+    NotDelivered,
+}
+
+/// The device `dashbeam pair <query>` would pair with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairTarget {
+    pub endpoint_id: String,
+    pub name: String,
+    /// It sent us a pair request that is still waiting: pairing accepts it.
+    pub waiting: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairNearbyResult {
+    pub outcome: PairOutcome,
+    pub endpoint_id: String,
+    pub name: String,
+}
+
+/// Incoming and sent pair requests, keyed by lowercase endpoint id.
+#[derive(Default)]
+pub(crate) struct PairBook {
+    incoming: Mutex<HashMap<String, PairRequest>>,
+    sent: Mutex<HashMap<String, SentPairRequest>>,
+}
+
+impl PairBook {
+    fn now() -> u64 {
+        engine::unix_now_ms()
+    }
+
+    fn incoming(&self) -> Vec<PairRequest> {
+        let now = Self::now();
+        let mut map = self.incoming.lock().expect("pair requests lock");
+        map.retain(|_, r| r.expires_at_ms > now);
+        let mut list: Vec<_> = map.values().cloned().collect();
+        list.sort_by_key(|r| r.received_at_ms);
+        list
+    }
+
+    fn sent(&self) -> Vec<SentPairRequest> {
+        let now = Self::now();
+        let mut map = self.sent.lock().expect("sent pair requests lock");
+        map.retain(|_, r| now.saturating_sub(r.sent_at_ms) < SENT_PAIR_TTL_MS);
+        let mut list: Vec<_> = map.values().cloned().collect();
+        list.sort_by_key(|r| r.sent_at_ms);
+        list
+    }
+
+    pub(crate) fn hold(&self, endpoint_id: &str, sender_name: &str, device_type: &str) {
+        let now = Self::now();
+        self.incoming.lock().expect("pair requests lock").insert(
+            endpoint_id.to_lowercase(),
+            PairRequest {
+                endpoint_id: endpoint_id.to_string(),
+                sender_name: sender_name.to_string(),
+                device_type: device_type.to_string(),
+                received_at_ms: now,
+                expires_at_ms: now + INCOMING_PAIR_TTL_MS,
+            },
+        );
+    }
+
+    fn take_incoming(&self, endpoint_id: &str) -> Option<PairRequest> {
+        self.incoming
+            .lock()
+            .expect("pair requests lock")
+            .remove(&endpoint_id.to_lowercase())
+            .filter(|r| r.expires_at_ms > Self::now())
+    }
+
+    fn note_sent(&self, endpoint_id: &str, name: &str, by_person: bool) {
+        self.sent.lock().expect("sent pair requests lock").insert(
+            endpoint_id.to_lowercase(),
+            SentPairRequest {
+                endpoint_id: endpoint_id.to_string(),
+                name: name.to_string(),
+                sent_at_ms: Self::now(),
+                declined: false,
+                by_person,
+            },
+        );
+    }
+
+    /// A person here asked `endpoint_id` to pair, recently enough to still count.
+    pub(crate) fn wanted_by_person(&self, endpoint_id: &str) -> bool {
+        self.sent()
+            .iter()
+            .any(|r| r.by_person && !r.declined && r.endpoint_id.eq_ignore_ascii_case(endpoint_id))
+    }
+
+    /// Records a no to our request; `false` if we had none open to that device.
+    pub(crate) fn note_declined(&self, endpoint_id: &str) -> bool {
+        match self
+            .sent
+            .lock()
+            .expect("sent pair requests lock")
+            .get_mut(&endpoint_id.to_lowercase())
+        {
+            Some(r) => {
+                r.declined = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Paired one way or another: nothing is waiting on either side any more.
+    pub(crate) fn settled(&self, endpoint_id: &str) {
+        let key = endpoint_id.to_lowercase();
+        self.incoming
+            .lock()
+            .expect("pair requests lock")
+            .remove(&key);
+        self.sent
+            .lock()
+            .expect("sent pair requests lock")
+            .remove(&key);
+    }
+}
 
 impl AgentService {
     /// Starts one join task per `pairing.authorized` entry; returns their handles.
@@ -108,26 +280,136 @@ impl AgentService {
         Ok(())
     }
 
-    /// Sends a pair request to a nearby device; `false` when it wasn't delivered.
-    pub async fn pair_nearby(&self, query: &str) -> Result<bool> {
-        let nearby = self.list_nearby().await;
-        let entries: Vec<(&str, &str)> = nearby
+    /// Pair requests waiting here for an answer, and the ones we sent.
+    pub fn pair_requests(&self) -> PairRequests {
+        let paired = active_paired_ids(&self.node()).unwrap_or_default();
+        let unpaired = |id: &str| !paired.contains(&id.to_lowercase());
+        PairRequests {
+            incoming: (self.pair_book.incoming().into_iter())
+                .filter(|r| unpaired(&r.endpoint_id))
+                .collect(),
+            sent: (self.pair_book.sent().into_iter())
+                .filter(|r| unpaired(&r.endpoint_id))
+                .collect(),
+        }
+    }
+
+    /// What [`Self::pair_nearby`] would do with `query`, without doing it.
+    pub async fn find_pair_target(&self, query: &str) -> Result<PairTarget> {
+        let waiting = self.pair_requests().incoming;
+        let (endpoint_id, name) = self.resolve_pair_target(query, &waiting).await?;
+        let waiting = waiting
             .iter()
-            .map(|d| {
-                (
-                    d.endpoint_id.as_str(),
-                    d.display_name.as_deref().unwrap_or(""),
-                )
-            })
+            .any(|r| r.endpoint_id.eq_ignore_ascii_case(&endpoint_id));
+        Ok(PairTarget {
+            endpoint_id,
+            name,
+            waiting,
+        })
+    }
+
+    /// Pairs with a nearby device, for a person at the CLI: accepts its
+    /// waiting pair request if it sent one, else sends ours. Both sides
+    /// running `dashbeam pair <the other>` pairs them, in either order.
+    pub async fn pair_nearby(&self, query: &str) -> Result<PairNearbyResult> {
+        let waiting = self.pair_requests().incoming;
+        let (id, name) = self.resolve_pair_target(query, &waiting).await?;
+        if self.pair_book.take_incoming(&id).is_some() {
+            self.node().accept_nearby_invite(&id).await?;
+            self.pair_book.settled(&id);
+            self.apply_authorized_trust();
+            return Ok(PairNearbyResult {
+                outcome: PairOutcome::Accepted,
+                endpoint_id: id,
+                name,
+            });
+        }
+        self.send_pair_request(id, name, true).await
+    }
+
+    async fn send_pair_request(
+        &self,
+        id: String,
+        name: String,
+        by_person: bool,
+    ) -> Result<PairNearbyResult> {
+        let delivered = self.node().request_nearby_pair(&id).await?;
+        if delivered {
+            self.pair_book.note_sent(&id, &name, by_person);
+        }
+        Ok(PairNearbyResult {
+            outcome: if delivered {
+                PairOutcome::Requested
+            } else {
+                PairOutcome::NotDelivered
+            },
+            endpoint_id: id,
+            name,
+        })
+    }
+
+    /// The `(endpoint id, name)` `query` names among nearby devices and
+    /// devices waiting with a pair request.
+    async fn resolve_pair_target(
+        &self,
+        query: &str,
+        waiting: &[PairRequest],
+    ) -> Result<(String, String)> {
+        let mut entries: Vec<(String, String)> = self
+            .list_nearby()
+            .await
+            .into_iter()
+            .map(|d| (d.endpoint_id, d.display_name.unwrap_or_default()))
             .collect();
-        let i = resolve_index(&entries, query).map_err(|e| match e {
+        for r in waiting {
+            match entries
+                .iter_mut()
+                .find(|(id, _)| id.eq_ignore_ascii_case(&r.endpoint_id))
+            {
+                Some((_, name)) if name.is_empty() => name.clone_from(&r.sender_name),
+                Some(_) => {}
+                None => entries.push((r.endpoint_id.clone(), r.sender_name.clone())),
+            }
+        }
+        let refs: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|(id, name)| (id.as_str(), name.as_str()))
+            .collect();
+        match resolve_index(&refs, query) {
+            Ok(i) => Ok(entries.swap_remove(i)),
+            Err(ResolveError::NotFound { query }) => {
+                if let Ok(d) = self.resolve_paired(&query) {
+                    bail!(
+                        "already paired with {} ({})",
+                        d.display_name,
+                        id_label(&d.endpoint_id)
+                    );
+                }
+                Err(anyhow!("no nearby device matches \"{query}\""))
+            }
+            Err(other) => Err(anyhow!(other.for_nearby())),
+        }
+    }
+
+    /// Says no to a waiting pair request (by name or verification code).
+    pub async fn decline_pair_request(&self, query: &str) -> Result<PairRequest> {
+        let waiting = self.pair_requests().incoming;
+        let refs: Vec<(&str, &str)> = waiting
+            .iter()
+            .map(|r| (r.endpoint_id.as_str(), r.sender_name.as_str()))
+            .collect();
+        let i = resolve_index(&refs, query).map_err(|e| match e {
             ResolveError::NotFound { query } => {
-                anyhow!("no nearby device matches \"{query}\"")
+                anyhow!("no pair request matches \"{query}\"")
             }
             other => anyhow!(other.for_nearby()),
         })?;
-        let id = nearby[i].endpoint_id.clone();
-        self.node().request_nearby_pair(&id).await
+        let req = waiting[i].clone();
+        self.pair_book.take_incoming(&req.endpoint_id);
+        self.node()
+            .decline_nearby_invite(&req.endpoint_id, false)
+            .await?;
+        Ok(req)
     }
 
     pub fn trust(&self, query: &str, trusted: bool) -> Result<PairedDeviceInfo> {
@@ -145,10 +427,14 @@ impl AgentService {
         Ok(())
     }
 
-    /// `pair_nearby` for agent callers; gated by `--dangerously-allow-agent-pairing`.
+    /// Sends a pair request for agent callers; gated by
+    /// `--dangerously-allow-agent-pairing`. Unlike [`Self::pair_nearby`] it
+    /// never accepts a waiting request: that takes a person.
     pub async fn agent_pair_nearby(&self, query: &str) -> Result<bool> {
         self.require_agent_pairing()?;
-        self.pair_nearby(query).await
+        let (id, name) = self.resolve_pair_target(query, &[]).await?;
+        let r = self.send_pair_request(id, name, false).await?;
+        Ok(r.outcome == PairOutcome::Requested)
     }
 
     /// `trust` for agent callers; gated by `--dangerously-allow-agent-pairing`.

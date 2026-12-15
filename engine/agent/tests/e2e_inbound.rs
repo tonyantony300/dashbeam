@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use agent::approver::{async_trait, Approver, DenyAll};
 use agent::config::{AgentConfig, AuthorizedPeer, DiscoverabilitySetting};
+use agent::pairing::PairOutcome;
 use agent::registry::{Direction, TransferRecord, TransferStatus};
 use agent::service::{AgentOptions, AgentService};
 use engine::{
@@ -597,18 +598,140 @@ async fn flag_holds_nearby_invite_for_accept_incoming() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn flag_does_not_accept_nearby_pair_request() {
+async fn pair_request_waits_for_a_person_not_the_flag() {
     let sender = spawn_sender("Stranger", Discoverability::Everyone).await;
     let agent_dir = tempfile::tempdir().unwrap();
     let agent = start_agent_with(agent_dir.path(), everyone(AgentConfig::default()), true).await;
     let agent_id = agent.identity().endpoint_id;
+    let id = sender.id();
 
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
 
-    wait_for("the sender to see the decline", || declined(&sender)).await;
+    // Nobody at a terminal: it waits instead of being declined.
+    wait_for("the request to wait", || {
+        agent.pair_requests().incoming.len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!declined(&sender));
     assert!(agent.list_devices().unwrap().is_empty());
-    assert!(sender.node.list_paired().unwrap().is_empty());
+    let waiting = agent.pair_requests().incoming.remove(0);
+    assert_eq!(
+        (waiting.endpoint_id.as_str(), waiting.sender_name.as_str()),
+        (id.as_str(), "Stranger")
+    );
+
+    // The agent flag never accepts it.
+    let _ = agent.agent_pair_nearby(&id).await;
+    assert!(agent.list_devices().unwrap().is_empty());
+
+    // A person running `dashbeam pair <it>` does.
+    let target = agent.find_pair_target(&id).await.unwrap();
+    assert!(target.waiting);
+    let r = agent.pair_nearby(&id).await.unwrap();
+    assert_eq!(r.outcome, PairOutcome::Accepted);
+    wait_for("both sides to pair", || {
+        knows(&agent.list_devices().unwrap(), &id)
+            && knows(&sender.node.list_paired().unwrap(), &agent_id)
+    })
+    .await;
+    assert!(agent.pair_requests().incoming.is_empty());
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_pair_request_can_be_declined() {
+    let sender = spawn_sender("Stranger", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
+    let agent_id = agent.identity().endpoint_id;
+
+    sender.node.inject_nearby_device_for_tests(&agent_id).await;
+    request_pair(&sender, &agent_id).await;
+    wait_for("the request to wait", || {
+        agent.pair_requests().incoming.len() == 1
+    })
+    .await;
+
+    let code = engine::short_fingerprint(&sender.id()).unwrap();
+    let r = agent.decline_pair_request(&code).await.unwrap();
+    assert_eq!(r.endpoint_id, sender.id());
+    wait_for("the sender to see the decline", || declined(&sender)).await;
+    assert!(agent.pair_requests().incoming.is_empty());
+    assert!(agent.list_devices().unwrap().is_empty());
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn both_sides_asking_pairs_them() {
+    let sender = spawn_sender("Neighbor", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
+    let agent_id = agent.identity().endpoint_id;
+    let id = sender.id();
+
+    // A person here asks first; the other device asks back.
+    agent.node().inject_nearby_device_for_tests(&id).await;
+    let mut r = agent.pair_nearby(&id).await.unwrap();
+    let end = tokio::time::Instant::now() + DEADLINE;
+    while r.outcome != PairOutcome::Requested {
+        assert!(
+            tokio::time::Instant::now() < end,
+            "pair request never delivered"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        r = agent.pair_nearby(&id).await.unwrap();
+    }
+    sender.node.inject_nearby_device_for_tests(&agent_id).await;
+    request_pair(&sender, &agent_id).await;
+
+    wait_for("both sides to pair", || {
+        knows(&agent.list_devices().unwrap(), &id)
+            && knows(&sender.node.list_paired().unwrap(), &agent_id)
+    })
+    .await;
+    assert!(!declined(&sender));
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn declined_pair_request_is_reported() {
+    let sender = spawn_sender("Neighbor", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
+    let agent_id = agent.identity().endpoint_id;
+    let id = sender.id();
+
+    agent.node().inject_nearby_device_for_tests(&id).await;
+    let end = tokio::time::Instant::now() + DEADLINE;
+    while agent.pair_nearby(&id).await.unwrap().outcome != PairOutcome::Requested {
+        assert!(
+            tokio::time::Instant::now() < end,
+            "pair request never delivered"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    sender
+        .node
+        .decline_nearby_invite(&agent_id, false)
+        .await
+        .unwrap();
+    wait_for("the agent to see the decline", || {
+        agent
+            .pair_requests()
+            .sent
+            .iter()
+            .any(|r| r.declined && r.endpoint_id == id)
+    })
+    .await;
+    assert!(agent.list_devices().unwrap().is_empty());
 
     agent.shutdown().await.unwrap();
     sender.node.shutdown().await.unwrap();

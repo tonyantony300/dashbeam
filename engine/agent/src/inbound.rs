@@ -46,6 +46,8 @@ pub(crate) struct PairRequestPayload {
     pub remote_endpoint_id: String,
     #[serde(default)]
     pub sender_name: String,
+    #[serde(default)]
+    pub device_type: String,
 }
 
 /// How long to wait for a sender's metadata when filling in file names.
@@ -326,7 +328,10 @@ impl AgentService {
                 let svc = self.clone();
                 tokio::spawn(async move {
                     let info = pending_info(&invite, svc.config().invite_timeout_secs);
-                    if let Err(e) = svc.accept_invite(&info, invite.blob_ticket, true, None).await {
+                    if let Err(e) = svc
+                        .accept_invite(&info, invite.blob_ticket, true, None)
+                        .await
+                    {
                         tracing::warn!(
                             sender = %info.endpoint_id,
                             "could not accept pre-approved nearby invite: {e:#}"
@@ -622,7 +627,10 @@ impl AgentService {
         let id = info.endpoint_id.clone();
         // Forgotten while the invite waited: accepting would download from it anyway.
         if !nearby && !self.is_paired(&id) {
-            bail!("{} is no longer paired; its invite can't be accepted", info.sender_name);
+            bail!(
+                "{} is no longer paired; its invite can't be accepted",
+                info.sender_name
+            );
         }
         if nearby {
             self.node()
@@ -668,9 +676,10 @@ impl AgentService {
         }
     }
 
-    /// `nearby-pair-request-received`: accepted only for `pairing.authorized`
-    /// ids or a human's yes. `--dangerously-allow-agent-pairing` does not
-    /// accept pair requests.
+    /// `nearby-pair-request-received`: accepted for `pairing.authorized` ids,
+    /// for a device a person here also asked to pair, or on a terminal yes.
+    /// With nobody to ask, it waits for `dashbeam pair <device>`.
+    /// `--dangerously-allow-agent-pairing` never accepts pair requests.
     pub(crate) fn on_pair_request(self: &Arc<Self>, payload: Option<&str>) {
         let Some(payload) = payload else { return };
         let req = match serde_json::from_str::<PairRequestPayload>(payload) {
@@ -684,7 +693,17 @@ impl AgentService {
         tokio::spawn(async move {
             let id = req.remote_endpoint_id.as_str();
             let authorized = svc.is_authorized(id);
-            let accept = authorized || {
+            let wanted = svc.pair_book.wanted_by_person(id);
+            if !authorized && !wanted && !svc.approver().answers_pair_requests() {
+                svc.pair_book.hold(id, &req.sender_name, &req.device_type);
+                tracing::info!(
+                    sender = %id,
+                    "pair request from \"{}\" waits for `dashbeam pair`",
+                    req.sender_name
+                );
+                return;
+            }
+            let accept = authorized || wanted || {
                 let timeout = Duration::from_secs(svc.config().invite_timeout_secs);
                 let ask = svc.approver().approve_pairing(&req.sender_name, id);
                 let mut stop = svc.stop_signal();
@@ -701,6 +720,9 @@ impl AgentService {
             match res {
                 Ok(()) => {
                     tracing::info!(sender = %id, accept, "answered nearby pair request");
+                    if accept {
+                        svc.pair_book.settled(id);
+                    }
                     if accept && !authorized {
                         svc.approver().paired(&req.sender_name, id);
                     }

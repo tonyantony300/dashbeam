@@ -3,7 +3,7 @@
 //! (`0600`). Windows uses a randomly named pipe, open only to the current user
 //! and to local clients; `node.sock` is a marker file holding its name.
 //!
-//! 1. Client sends `{"hello":{"version":1}}`; the server answers
+//! 1. Client sends `{"hello":{"version":N}}`; the server answers
 //!    `{"ok":NodeInfo}` or, on a version mismatch, `{"error":"…"}` and closes.
 //!    `{"hello":{"version":N,"stop":true}}` stops the node whatever `N` is, so
 //!    `dashbeam stop` works across versions; keep that in every future version.
@@ -29,7 +29,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Upper bound for `wait_*` requests.
 pub const MAX_WAIT_SECS: u64 = 120;
 /// How long a client waits for the hello reply.
@@ -68,6 +68,8 @@ pub struct StatusInfo {
     pub pending_invites: usize,
     #[serde(default)]
     pub unread_messages: usize,
+    #[serde(default)]
+    pub pending_pair_requests: usize,
 }
 
 /// Reply to [`Request::WaitTransfer`]: the record plus whether it timed out
@@ -158,8 +160,15 @@ pub enum Request {
     StopHostPairing,
     /// -> `null`
     Join { code: String },
-    /// -> `bool` (whether the request was delivered)
+    /// -> `PairNearbyResult`: accepts the device's waiting pair request, or
+    /// sends ours.
     PairNearby { device: String },
+    /// -> `PairTarget`: what `PairNearby` would pair with, changing nothing.
+    FindPairTarget { device: String },
+    /// -> `PairRequests`
+    ListPairRequests,
+    /// -> `PairRequest`
+    DeclinePairRequest { device: String },
     /// -> `PairedDeviceInfo`
     Trust { device: String, trusted: bool },
     /// -> `null`
@@ -281,6 +290,7 @@ impl Ctx {
                 .count(),
             pending_invites: self.svc.list_incoming().len(),
             unread_messages: self.svc.messages().unread_count(),
+            pending_pair_requests: self.svc.pair_requests().incoming.len(),
         })
     }
 
@@ -581,7 +591,14 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
             svc.join(&code).await?;
             Value::Null
         }
-        Request::PairNearby { device } => Value::Bool(svc.pair_nearby(&device).await?),
+        Request::PairNearby { device } => serde_json::to_value(svc.pair_nearby(&device).await?)?,
+        Request::FindPairTarget { device } => {
+            serde_json::to_value(svc.find_pair_target(&device).await?)?
+        }
+        Request::ListPairRequests => serde_json::to_value(svc.pair_requests())?,
+        Request::DeclinePairRequest { device } => {
+            serde_json::to_value(svc.decline_pair_request(&device).await?)?
+        }
         Request::Trust { device, trusted } => serde_json::to_value(svc.trust(&device, trusted)?)?,
         Request::Forget { device } => {
             svc.forget(&device).await?;

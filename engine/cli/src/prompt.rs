@@ -39,6 +39,39 @@ pub fn parse_answer(line: &str) -> bool {
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
+/// Asks a `[Y/n]` question on stderr; empty is yes, closed stdin is no.
+pub async fn confirm(question: String) -> bool {
+    tokio::task::spawn_blocking(move || {
+        eprint!("{question} [Y/n] ");
+        let _ = std::io::stderr().flush();
+        let mut line = String::new();
+        match std::io::stdin().lock().read_line(&mut line) {
+            Ok(0) | Err(_) => false,
+            Ok(_) => line.trim().is_empty() || parse_answer(&line),
+        }
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// `name` as a command-line argument to show in a hint: bare when it is
+/// plain, quoted when it has spaces, else `fallback` (the verification code)
+/// when quoting it would differ between shells.
+pub fn cli_arg(name: &str, fallback: &str) -> String {
+    let name = display_safe(name);
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
+    if !name.is_empty() && name.chars().all(plain) {
+        name
+    } else if !name.trim().is_empty()
+        && name.chars().all(|c| plain(c) || c == ' ')
+        && name.trim() == name
+    {
+        format!("\"{name}\"")
+    } else {
+        fallback.to_string()
+    }
+}
+
 pub fn format_bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
@@ -185,6 +218,16 @@ mod tests {
         );
         assert_eq!(format_bytes(999), "999 B");
         assert_eq!(format_bytes(1_500_000), "1.5 MB");
+    }
+
+    #[test]
+    fn cli_args_stay_safe_to_paste() {
+        assert_eq!(cli_arg("windows", "CODE"), "windows");
+        assert_eq!(cli_arg("Office PC", "CODE"), "\"Office PC\"");
+        assert_eq!(cli_arg("Tony's Mac", "CODE"), "CODE");
+        assert_eq!(cli_arg("a$b", "CODE"), "CODE");
+        assert_eq!(cli_arg(" pad", "CODE"), "CODE");
+        assert_eq!(cli_arg("", "CODE"), "CODE");
     }
 
     #[test]

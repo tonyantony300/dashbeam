@@ -218,9 +218,11 @@ fn autostart_during_node_shutdown_window_succeeds() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let stream = dashbeam_cli::ipc::transport::connect(&sock).await.unwrap();
         let (r, mut w) = dashbeam_cli::ipc::transport::split(stream);
-        w.write_all(b"{\"hello\":{\"version\":1}}\n{\"op\":\"shutdown\"}\n")
-            .await
-            .unwrap();
+        let lines = format!(
+            "{{\"hello\":{{\"version\":{}}}}}\n{{\"op\":\"shutdown\"}}\n",
+            dashbeam_cli::ipc::PROTOCOL_VERSION
+        );
+        w.write_all(lines.as_bytes()).await.unwrap();
         let mut lines = BufReader::new(r).lines();
         let _hello = lines.next_line().await.unwrap();
         let reply = lines.next_line().await.unwrap().unwrap();

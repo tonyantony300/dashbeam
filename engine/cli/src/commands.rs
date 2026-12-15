@@ -10,6 +10,7 @@ use agent::config::AgentConfig;
 use agent::inbound::PendingInvite;
 use agent::lock::NodeLock;
 use agent::messages::Message;
+use agent::pairing::{PairNearbyResult, PairOutcome, PairRequest, PairRequests, PairTarget};
 use agent::registry::{Direction, TransferRecord, TransferStatus};
 use agent::{AgentOptions, AgentService};
 use anyhow::{bail, Context, Result};
@@ -791,14 +792,27 @@ fn init_tracing(background: bool) {
 async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> {
     init_tracing(args.background);
     ipc::check_socket_path(dir)?;
+    let interactive = !args.background && std::io::stdin().is_terminal();
     let lock = match NodeLock::acquire(dir) {
         Ok(lock) => lock,
         Err(e) if e.to_string().contains("already running") => {
-            eprintln!(
-                "dashbeam: a node is already running{}",
-                agent::paths::for_custom_dir(dir)
-            );
-            return Ok(EXIT_ALREADY_RUNNING);
+            // A person at a terminal wants this node here; scripts keep exit 2.
+            let taken = match interactive {
+                true => take_over(dir).await?,
+                false => None,
+            };
+            match taken {
+                Some(lock) => lock,
+                None => {
+                    if !interactive {
+                        eprintln!(
+                            "dashbeam: a node is already running{}",
+                            agent::paths::for_custom_dir(dir)
+                        );
+                    }
+                    return Ok(EXIT_ALREADY_RUNNING);
+                }
+            }
         }
         Err(e) => return Err(e),
     };
@@ -821,7 +835,6 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     if config.receive_dir.is_none() {
         config.receive_dir = agent::paths::desktop_receive_dir(dir);
     }
-    let interactive = !args.background && std::io::stdin().is_terminal();
     let approver: Arc<dyn Approver> = if interactive {
         Arc::new(TtyApprover::new(Duration::from_secs(
             config.invite_timeout_secs,
@@ -920,13 +933,73 @@ async fn shutdown_signal() {
     }
 }
 
+/// `up` at a terminal while another node holds the data dir: a background
+/// node with nothing running is stopped so this terminal can run it; one
+/// started by hand, or busy, is left alone. `None` (said why) leaves it.
+async fn take_over(dir: &Path) -> Result<Option<NodeLock>> {
+    let mut c = match Client::connect(dir).await {
+        Ok(c) => c,
+        // Holding the lock without a socket: starting or stopping. Give it a moment.
+        Err(e) if ipc::is_not_running(&e) => {
+            for _ in 0..40 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Ok(lock) = NodeLock::acquire(dir) {
+                    return Ok(Some(lock));
+                }
+            }
+            eprintln!("dashbeam: another node is starting or stopping; try again in a moment");
+            return Ok(None);
+        }
+        Err(e) => return Err(e.context("reach the running node (run `dashbeam stop` first)")),
+    };
+    let st: StatusInfo = c.call(Request::Status).await?;
+    if st.info.started_by == StartedBy::Hand {
+        eprintln!(
+            "dashbeam: a node is already running in another terminal (pid {}); stop it there or run `dashbeam stop`",
+            st.info.pid
+        );
+        return Ok(None);
+    }
+    if st.active_transfers > 0 {
+        eprintln!(
+            "dashbeam: the background node is busy with {} transfer(s); run `dashbeam up` once they finish, or `dashbeam stop` to cancel them",
+            st.active_transfers
+        );
+        return Ok(None);
+    }
+    drop(c);
+    eprintln!("stopping the background node to run it here");
+    stop_node(dir).await?;
+    match NodeLock::acquire(dir) {
+        Ok(lock) => Ok(Some(lock)),
+        // Something auto-started a new one in between.
+        Err(e) if e.to_string().contains("already running") => {
+            eprintln!(
+                "dashbeam: another node started meanwhile; run `dashbeam stop`, then `dashbeam up`"
+            );
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 async fn stop(dir: &Path) -> Result<i32> {
-    let Some(stopping) = ipc::request_stop(dir).await? else {
+    if !stop_node(dir).await? {
         eprintln!(
             "no dashbeam node is running{}",
             agent::paths::for_custom_dir(dir)
         );
         return Ok(0);
+    }
+    println!("stopped");
+    Ok(0)
+}
+
+/// Stops the node serving `dir` and waits for its process to exit; `false`
+/// when none was running.
+async fn stop_node(dir: &Path) -> Result<bool> {
+    let Some(stopping) = ipc::request_stop(dir).await? else {
+        return Ok(false);
     };
     // Wait for the process to exit so a following `up` or auto-start can't race it.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -943,8 +1016,7 @@ async fn stop(dir: &Path) -> Result<i32> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    println!("stopped");
-    Ok(0)
+    Ok(true)
 }
 
 #[cfg(unix)]
@@ -1014,6 +1086,12 @@ async fn status(dir: &Path, json: bool) -> Result<i32> {
             st.active_transfers, st.pending_invites
         );
         println!("  messages   {} unread", st.unread_messages);
+        if st.pending_pair_requests > 0 {
+            println!(
+                "  pairing    {} request(s) waiting; see `dashbeam inbox`",
+                st.pending_pair_requests
+            );
+        }
         if st.info.agent_pairing_allowed {
             println!("  agent pairing ALLOWED (--dangerously-allow-agent-pairing)");
         }
@@ -1080,8 +1158,8 @@ async fn pair(dir: &Path, args: PairArgs, json: bool) -> Result<i32> {
                 eprintln!("waiting for a device to pair (Ctrl-C closes pairing)…");
             }
             let deadline = tokio::time::Instant::now() + Duration::from_secs(ttl);
-            match wait_paired(&mut c, &before, deadline, json).await? {
-                Waited::Paired => Ok(0),
+            match wait_paired(&mut c, &before, deadline, json, None).await? {
+                Waited::Paired | Waited::Declined => Ok(0),
                 Waited::Interrupted => {
                     // This connection may be mid-request; close on a fresh one.
                     let _: Value = node(dir).await?.call(Request::StopHostPairing).await?;
@@ -1105,68 +1183,127 @@ async fn pair(dir: &Path, args: PairArgs, json: bool) -> Result<i32> {
                 print_paired(&new);
             })
         }
-        PairMode::Nearby(device) => {
-            let delivered: bool = c
-                .call(Request::PairNearby {
-                    device: device.clone(),
+        PairMode::Nearby(device) => pair_nearby(&mut c, &before, &device, json).await,
+    }
+}
+
+/// `pair <nearby device>`: accepts its waiting pair request (after showing
+/// its verification code on a terminal), or sends ours and waits.
+async fn pair_nearby(
+    c: &mut Client,
+    before: &[PairedDeviceInfo],
+    device: &str,
+    json: bool,
+) -> Result<i32> {
+    let target: PairTarget = c
+        .call(Request::FindPairTarget {
+            device: device.to_string(),
+        })
+        .await?;
+    let name = safe(&target.name);
+    let code = short_fingerprint(&target.endpoint_id);
+    if target.waiting && !json && std::io::stdin().is_terminal() {
+        let q = format!(
+            "\"{name}\" asked to pair, verification code {code}. Check that {name} shows the same code. Pair?"
+        );
+        if !crate::prompt::confirm(q).await {
+            let _: Value = c
+                .call(Request::DeclinePairRequest {
+                    device: target.endpoint_id.clone(),
                 })
                 .await?;
-            if !delivered {
-                eprintln!(
-                    "dashbeam: the pair request could not be delivered to {}",
-                    safe(&device)
-                );
-                return Ok(1);
+            eprintln!("declined {name} ({code})");
+            return Ok(1);
+        }
+    }
+    let r: PairNearbyResult = c
+        .call(Request::PairNearby {
+            device: target.endpoint_id.clone(),
+        })
+        .await?;
+    if json {
+        println!("{}", serde_json::to_string(&r)?);
+    }
+    match r.outcome {
+        PairOutcome::Accepted => {
+            if !json {
+                println!("paired with {name} ({code})");
             }
-            if json {
-                println!("{delivered}");
-            } else {
-                let me: DeviceInfo = c.call(Request::Identity).await?;
-                let device = safe(&device);
-                eprintln!(
-                    "pair request sent to {device}; it should show \"{}\" with verification code {}",
-                    safe(&me.display_name),
-                    short_fingerprint(&me.endpoint_id)
-                );
-                eprintln!("waiting for {device} to accept (Ctrl-C stops waiting)…");
-            }
-            let deadline = tokio::time::Instant::now() + NEARBY_PAIR_WAIT;
-            match wait_paired(&mut c, &before, deadline, json).await? {
-                Waited::Paired => Ok(0),
-                Waited::Interrupted => Ok(EXIT_INTERRUPTED),
-                Waited::TimedOut => {
-                    eprintln!(
-                        "dashbeam: no answer within {}; the request stays open for 10 min, so check `dashbeam devices` later",
-                        format_duration(NEARBY_PAIR_WAIT.as_secs())
-                    );
-                    Ok(1)
-                }
-            }
+            return Ok(0);
+        }
+        PairOutcome::NotDelivered => {
+            eprintln!("dashbeam: the pair request could not be delivered to {name}");
+            return Ok(1);
+        }
+        PairOutcome::Requested => {}
+    }
+    if !json {
+        let me: DeviceInfo = c.call(Request::Identity).await?;
+        let my_code = short_fingerprint(&me.endpoint_id);
+        eprintln!("pair request sent to {name}");
+        eprintln!(
+            "on {name}, accept it in the app or run: dashbeam pair {}",
+            crate::prompt::cli_arg(&me.display_name, &my_code)
+        );
+        eprintln!(
+            "{name} will show \"{}\" with verification code {my_code}",
+            safe(&me.display_name)
+        );
+        eprintln!("waiting for {name} to accept (Ctrl-C stops waiting)…");
+    }
+    let deadline = tokio::time::Instant::now() + NEARBY_PAIR_WAIT;
+    match wait_paired(c, before, deadline, json, Some(&target.endpoint_id)).await? {
+        Waited::Paired => Ok(0),
+        Waited::Declined => {
+            eprintln!("dashbeam: {name} declined the pair request");
+            Ok(1)
+        }
+        Waited::Interrupted => Ok(EXIT_INTERRUPTED),
+        Waited::TimedOut => {
+            eprintln!(
+                "dashbeam: no answer within {}; {name} can still accept for a few minutes, so check `dashbeam devices` later",
+                format_duration(NEARBY_PAIR_WAIT.as_secs())
+            );
+            Ok(1)
         }
     }
 }
 
 enum Waited {
     Paired,
+    Declined,
     Interrupted,
     TimedOut,
 }
 
-/// Polls until a device not in `before` is paired (and prints it), Ctrl-C,
-/// or `deadline`.
+/// Polls until a device not in `before` is paired (and prints it), the pair
+/// request we sent to `asked` is declined, Ctrl-C, or `deadline`.
 async fn wait_paired(
     c: &mut Client,
     before: &[PairedDeviceInfo],
     deadline: tokio::time::Instant,
     json: bool,
+    asked: Option<&str>,
 ) -> Result<Waited> {
     let mut ctrl_c = Interrupts::listen();
     while tokio::time::Instant::now() < deadline {
         let poll = async {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            c.call::<Vec<PairedDeviceInfo>>(Request::ListDevices).await
+            let devices = c
+                .call::<Vec<PairedDeviceInfo>>(Request::ListDevices)
+                .await?;
+            let declined = match asked {
+                Some(id) => c
+                    .call::<PairRequests>(Request::ListPairRequests)
+                    .await?
+                    .sent
+                    .iter()
+                    .any(|r| r.declined && r.endpoint_id.eq_ignore_ascii_case(id)),
+                None => false,
+            };
+            anyhow::Ok((devices, declined))
         };
-        let now = tokio::select! {
+        let (now, declined) = tokio::select! {
             now = poll => now?,
             () = ctrl_c.next() => return Ok(Waited::Interrupted),
         };
@@ -1176,6 +1313,9 @@ async fn wait_paired(
                 print_paired(&new);
             }
             return Ok(Waited::Paired);
+        }
+        if declined {
+            return Ok(Waited::Declined);
         }
     }
     Ok(Waited::TimedOut)
@@ -1225,9 +1365,18 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
     match action {
         None => {
             let pending: Vec<PendingInvite> = c.call(Request::ListIncoming).await?;
+            let pairs = c.call::<PairRequests>(Request::ListPairRequests).await?;
             emit(json, &pending, || {
-                if pending.is_empty() {
+                if pending.is_empty() && pairs.incoming.is_empty() {
                     println!("no pending invites");
+                }
+                for r in &pairs.incoming {
+                    let code = short_fingerprint(&r.endpoint_id);
+                    println!(
+                        "pair      {} ({code}) wants to pair; accept with: dashbeam pair {}",
+                        safe(&r.sender_name),
+                        crate::prompt::cli_arg(&r.sender_name, &code)
+                    );
                 }
                 for p in &pending {
                     let what = match &p.text_preview {
@@ -1256,7 +1405,13 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
             no_wait,
         }) => {
             let save_to = save_dir(out)?;
-            let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
+            let (invite_id, from) = match resolve_invite(&mut c, invite.as_deref()).await {
+                Ok(found) => found,
+                Err(e) => match pair_request_hint(&mut c, invite.as_deref()).await? {
+                    Some(hint) => bail!("{e:#}\n{hint}"),
+                    None => return Err(e),
+                },
+            };
             if !json {
                 eprintln!(
                     "accepting from {from} into {}",
@@ -1272,11 +1427,55 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
             finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received).await
         }
         Some(InboxAction::Decline { invite }) => {
-            let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
+            let (invite_id, from) = match resolve_invite(&mut c, invite.as_deref()).await {
+                Ok(found) => found,
+                // Not an invite: maybe a pair request.
+                Err(e) => {
+                    let pairs = c.call::<PairRequests>(Request::ListPairRequests).await?;
+                    let query = match (invite.as_deref(), pairs.incoming.as_slice()) {
+                        (Some(q), _) => q.to_string(),
+                        (None, [one]) => one.endpoint_id.clone(),
+                        _ => return Err(e),
+                    };
+                    let Ok(r) = c
+                        .call::<PairRequest>(Request::DeclinePairRequest { device: query })
+                        .await
+                    else {
+                        return Err(e);
+                    };
+                    return emit(json, &r, || {
+                        println!(
+                            "declined the pair request from {} ({})",
+                            safe(&r.sender_name),
+                            short_fingerprint(&r.endpoint_id)
+                        )
+                    });
+                }
+            };
             let _: Value = c.call(Request::DeclineIncoming { invite_id }).await?;
             emit(json, &Value::Null, || println!("declined {from}"))
         }
     }
+}
+
+/// For `inbox accept` that found no invite: a waiting pair request it could
+/// have meant, and how to accept it.
+async fn pair_request_hint(c: &mut Client, query: Option<&str>) -> Result<Option<String>> {
+    let pairs = c.call::<PairRequests>(Request::ListPairRequests).await?;
+    let matches = |r: &&PairRequest| {
+        query.is_none_or(|q| {
+            r.sender_name.trim().eq_ignore_ascii_case(q.trim())
+                || short_fingerprint(&r.endpoint_id).eq_ignore_ascii_case(q.trim())
+        })
+    };
+    Ok(pairs.incoming.iter().find(matches).map(|r| {
+        let code = short_fingerprint(&r.endpoint_id);
+        format!(
+            "{} ({code}) asked to pair; accept with: dashbeam pair {}",
+            safe(&r.sender_name),
+            crate::prompt::cli_arg(&r.sender_name, &code)
+        )
+    }))
 }
 
 async fn msg(dir: &Path, action: MsgAction, json: bool) -> Result<i32> {

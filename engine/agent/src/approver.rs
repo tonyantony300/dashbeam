@@ -23,6 +23,12 @@ pub trait Approver: Send + Sync {
         true
     }
 
+    /// Whether `approve_pairing` is asked at all. `false` keeps nearby pair
+    /// requests waiting for `dashbeam pair <device>` instead.
+    fn answers_pair_requests(&self) -> bool {
+        true
+    }
+
     /// A pairing this approver said yes to is now saved.
     fn paired(&self, _name: &str, _endpoint_id: &str) {}
 }
@@ -51,6 +57,11 @@ impl Approver for DenyAll {
     fn answers_paired_invites(&self) -> bool {
         false
     }
+
+    // Pair requests wait for a person to run `dashbeam pair`.
+    fn answers_pair_requests(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +75,6 @@ mod tests {
         assert!(!a.approve_pairing("x", "id").await);
         assert!(!a.approve_invite("x", "id", 1, 10).await);
         assert!(!a.answers_paired_invites());
+        assert!(!a.answers_pair_requests());
     }
 }

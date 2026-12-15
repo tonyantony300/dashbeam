@@ -10,7 +10,7 @@ pub mod lock;
 pub mod messages;
 pub mod metadata;
 mod outbound;
-mod pairing;
+pub mod pairing;
 pub mod paths;
 pub mod registry;
 pub mod service;
