@@ -1,7 +1,7 @@
 //! Auto-starting the node: connect if one is running, else spawn a detached
 //! `dashbeam up --background` and wait for its socket.
 
-use crate::ipc::{self, Client};
+use crate::ipc::{self, Build, Client, Request, StartedBy, StatusInfo};
 use agent::lock::NodeLock;
 use anyhow::{bail, Context, Result};
 use std::path::Path;
@@ -19,11 +19,35 @@ pub const EXIT_ALREADY_RUNNING: i32 = 2;
 /// only when the node lock proves no node owns it.
 pub async fn ensure_node(data_dir: &Path) -> Result<Client> {
     match Client::connect(data_dir).await {
-        Ok(c) => return Ok(c),
+        Ok(c) => return refresh_if_outdated(data_dir, c).await,
         Err(e) if ipc::is_not_running(&e) => {}
         Err(e) => return Err(e),
     }
+    start_node(data_dir).await
+}
 
+/// A node from an older build (dashbeam was upgraded or reinstalled since it
+/// started): restarted when it started in the background and nothing waits
+/// on it, else kept, with a warning.
+async fn refresh_if_outdated(data_dir: &Path, mut c: Client) -> Result<Client> {
+    let Some(why) = c.hello().build.outdated_for(Build::current()) else {
+        return Ok(c);
+    };
+    if c.hello().started_by == StartedBy::Auto {
+        let st: StatusInfo = c.call(Request::Status).await?;
+        if st.active_transfers == 0 && st.pending_invites == 0 && st.pending_pair_requests == 0 {
+            drop(c);
+            eprintln!("dashbeam: {why}; restarting it");
+            stop_node(data_dir).await?;
+            return start_node(data_dir).await;
+        }
+    }
+    eprintln!("dashbeam: warning: {why}; run `dashbeam stop` once it is idle to restart it");
+    Ok(c)
+}
+
+/// Starts a background node for `data_dir` and connects to it.
+async fn start_node(data_dir: &Path) -> Result<Client> {
     let mut child = spawn_if_unlocked(data_dir)?;
     let log = agent::paths::log_path(data_dir);
     let deadline = tokio::time::Instant::now() + START_TIMEOUT;
@@ -60,6 +84,59 @@ pub async fn ensure_node(data_dir: &Path) -> Result<Client> {
                 log.display()
             );
         }
+    }
+}
+
+/// Stops the node serving `dir` and waits for its process to exit; `false`
+/// when none was running.
+pub async fn stop_node(dir: &Path) -> Result<bool> {
+    let Some(stopping) = ipc::request_stop(dir).await? else {
+        return Ok(false);
+    };
+    // Wait for the process to exit so a following `up` or auto-start can't race it.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let gone = match stopping.pid {
+            Some(pid) => !process_alive(pid),
+            None => NodeLock::acquire(dir).is_ok(),
+        };
+        if gone {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            bail!("the dashbeam node did not exit within 30s");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // Signal 0 only checks existence; EPERM still means it exists.
+    // SAFETY: kill(2) with signal 0 sends nothing.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        let _ = CloseHandle(handle);
+        ok != 0 && code == STILL_ACTIVE as u32
     }
 }
 

@@ -53,6 +53,64 @@ pub struct NodeInfo {
     pub started_by: StartedBy,
     pub pid: u32,
     pub data_dir: PathBuf,
+    /// The node's build; see [`Build::current`].
+    #[serde(default)]
+    pub build: Build,
+}
+
+/// Which `dashbeam` a process runs: a node started from a binary that has
+/// since been replaced (`cargo install`, an upgrade) differs from its clients.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Build {
+    pub app_version: String,
+    #[serde(default)]
+    pub exe: Option<PathBuf>,
+    /// The executable's modification time (unix ms) when the process started.
+    #[serde(default)]
+    pub exe_modified_ms: Option<u64>,
+}
+
+impl Build {
+    /// This process's build, read once.
+    pub fn current() -> &'static Build {
+        static BUILD: std::sync::OnceLock<Build> = std::sync::OnceLock::new();
+        BUILD.get_or_init(|| {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| std::fs::canonicalize(p).ok());
+            let exe_modified_ms = exe
+                .as_ref()
+                .and_then(|p| std::fs::metadata(p).ok())
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64);
+            Build {
+                app_version: env!("CARGO_PKG_VERSION").to_string(),
+                exe,
+                exe_modified_ms,
+            }
+        })
+    }
+
+    /// Why a node of build `self` is older than a client of build `client`;
+    /// `None` when they match. Different paths with one version are fine.
+    pub fn outdated_for(&self, client: &Build) -> Option<String> {
+        if self.app_version != client.app_version {
+            let theirs = match self.app_version.as_str() {
+                "" => "an older version".to_string(),
+                v => format!("version {v}"),
+            };
+            return Some(format!(
+                "the running node is {theirs}, this is {}",
+                client.app_version
+            ));
+        }
+        let replaced = self.exe.is_some()
+            && self.exe == client.exe
+            && self.exe_modified_ms.is_some()
+            && self.exe_modified_ms != client.exe_modified_ms;
+        replaced.then(|| "the running node was started before dashbeam was reinstalled".into())
+    }
 }
 
 /// Reply to [`Request::Status`]: the hello info (with a fresh `node`) plus counts.
@@ -70,6 +128,9 @@ pub struct StatusInfo {
     pub unread_messages: usize,
     #[serde(default)]
     pub pending_pair_requests: usize,
+    /// Who on the local network can see this node's name.
+    #[serde(default)]
+    pub discoverability: Option<engine::Discoverability>,
 }
 
 /// Reply to [`Request::WaitTransfer`]: the record plus whether it timed out
@@ -269,10 +330,11 @@ impl Ctx {
             started_by: self.started_by,
             pid: std::process::id(),
             data_dir: self.svc.data_dir().to_path_buf(),
+            build: Build::current().clone(),
         }
     }
 
-    fn status(&self) -> Result<StatusInfo> {
+    async fn status(&self) -> Result<StatusInfo> {
         let devices = self.svc.list_devices()?;
         let active = |d: &&engine::PairedDeviceInfo| d.pairing_status.is_active();
         Ok(StatusInfo {
@@ -291,6 +353,7 @@ impl Ctx {
             pending_invites: self.svc.list_incoming().len(),
             unread_messages: self.svc.messages().unread_count(),
             pending_pair_requests: self.svc.pair_requests().incoming.len(),
+            discoverability: Some(self.svc.node().discoverability().await),
         })
     }
 
@@ -513,7 +576,7 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
     let unknown = |id: &str| anyhow!("no transfer with id {id}");
     let v = match req {
         Request::Identity => serde_json::to_value(svc.identity())?,
-        Request::Status => serde_json::to_value(ctx.status()?)?,
+        Request::Status => serde_json::to_value(ctx.status().await?)?,
         Request::ListDevices => serde_json::to_value(svc.list_devices()?)?,
         Request::ListNearby => serde_json::to_value(svc.list_nearby().await)?,
         Request::Rename { name } => serde_json::to_value(svc.rename(&name)?)?,
@@ -729,5 +792,40 @@ pub async fn request_stop(data_dir: &Path) -> Result<Option<Stopping>> {
         })),
         Err(e) if is_not_running(&e) => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod build_tests {
+    use super::Build;
+    use std::path::PathBuf;
+
+    fn build(v: &str, exe: &str, at: u64) -> Build {
+        Build {
+            app_version: v.into(),
+            exe: Some(PathBuf::from(exe)),
+            exe_modified_ms: Some(at),
+        }
+    }
+
+    #[test]
+    fn a_node_is_outdated_after_an_upgrade_or_reinstall() {
+        let me = build("0.8.0", "/bin/dashbeam", 2);
+        assert_eq!(me.outdated_for(&me), None);
+        assert!(build("0.7.3", "/bin/dashbeam", 2)
+            .outdated_for(&me)
+            .unwrap()
+            .contains("version 0.7.3, this is 0.8.0"));
+        // Same version, binary replaced in place.
+        assert!(build("0.8.0", "/bin/dashbeam", 1)
+            .outdated_for(&me)
+            .is_some());
+        // Same version run from another copy: fine.
+        assert_eq!(build("0.8.0", "/other/dashbeam", 1).outdated_for(&me), None);
+        // A node too old to say its build.
+        assert!(Build::default()
+            .outdated_for(&me)
+            .unwrap()
+            .contains("an older version"));
     }
 }

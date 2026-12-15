@@ -23,6 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How long a freshly started node listens before `nearby` lists devices.
+const NEARBY_SCAN_SECS: u64 = 4;
+
 /// Default lifetime of the code `dashbeam pair` shows.
 const DEFAULT_PAIR_HOST_TTL: u64 = 300;
 
@@ -257,8 +260,18 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
             emit(json, &devices, || print_devices(&devices))
         }
         Cmd::Nearby => {
-            let nearby: Vec<Value> = node(&dir).await?.call(Request::ListNearby).await?;
-            emit(json, &nearby, || print_nearby(&nearby))
+            let mut c = node(&dir).await?;
+            // A node that just started hasn't heard from the network yet.
+            let st: StatusInfo = c.call(Request::Status).await?;
+            if st.uptime_secs < NEARBY_SCAN_SECS {
+                if !json && std::io::stderr().is_terminal() {
+                    eprintln!("looking for devices on this network…");
+                }
+                tokio::time::sleep(Duration::from_secs(NEARBY_SCAN_SECS - st.uptime_secs)).await;
+            }
+            let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
+            let waiting = c.call::<PairRequests>(Request::ListPairRequests).await?;
+            emit(json, &nearby, || print_nearby(&nearby, &waiting))
         }
         Cmd::Pair(args) => pair(&dir, args, json).await,
         Cmd::Trust { device } => trust(&dir, device, true, json).await,
@@ -1214,7 +1227,7 @@ async fn take_over(dir: &Path) -> Result<Option<NodeLock>> {
     }
     drop(c);
     eprintln!("stopping the background node to run it here");
-    stop_node(dir).await?;
+    daemon::stop_node(dir).await?;
     match NodeLock::acquire(dir) {
         Ok(lock) => Ok(Some(lock)),
         // Something auto-started a new one in between.
@@ -1229,7 +1242,7 @@ async fn take_over(dir: &Path) -> Result<Option<NodeLock>> {
 }
 
 async fn stop(dir: &Path) -> Result<i32> {
-    if !stop_node(dir).await? {
+    if !daemon::stop_node(dir).await? {
         eprintln!(
             "no dashbeam node is running{}",
             agent::paths::for_custom_dir(dir)
@@ -1238,59 +1251,6 @@ async fn stop(dir: &Path) -> Result<i32> {
     }
     println!("stopped");
     Ok(0)
-}
-
-/// Stops the node serving `dir` and waits for its process to exit; `false`
-/// when none was running.
-async fn stop_node(dir: &Path) -> Result<bool> {
-    let Some(stopping) = ipc::request_stop(dir).await? else {
-        return Ok(false);
-    };
-    // Wait for the process to exit so a following `up` or auto-start can't race it.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        let gone = match stopping.pid {
-            Some(pid) => !process_alive(pid),
-            None => NodeLock::acquire(dir).is_ok(),
-        };
-        if gone {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            bail!("the dashbeam node did not exit within 30s");
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    Ok(true)
-}
-
-#[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return false;
-    };
-    // Signal 0 only checks existence; EPERM still means it exists.
-    // SAFETY: kill(2) with signal 0 sends nothing.
-    let rc = unsafe { libc::kill(pid, 0) };
-    rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(windows)]
-fn process_alive(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let mut code = 0;
-        let ok = GetExitCodeProcess(handle, &mut code);
-        let _ = CloseHandle(handle);
-        ok != 0 && code == STILL_ACTIVE as u32
-    }
 }
 
 async fn status(dir: &Path, json: bool) -> Result<i32> {
@@ -1312,14 +1272,26 @@ async fn status(dir: &Path, json: bool) -> Result<i32> {
             StartedBy::Auto => "automatically",
         };
         println!(
-            "running (pid {}, started {how}, up {}s)",
-            st.info.pid, st.uptime_secs
+            "running (pid {}, started {how}, up {})",
+            st.info.pid,
+            format_duration(st.uptime_secs)
         );
         println!("  name       {}", st.info.node.display_name);
         println!(
             "  code       {}",
             short_fingerprint(&st.info.node.endpoint_id)
         );
+        if let Some(d) = st.discoverability {
+            let who = match d {
+                engine::Discoverability::Everyone => "everyone on this network",
+                engine::Discoverability::PairedOnly => "paired devices on this network",
+                engine::Discoverability::Off => "nobody (hidden from this network)",
+            };
+            println!("  seen by    {who}");
+        }
+        if !st.info.build.app_version.is_empty() {
+            println!("  version    {}", st.info.build.app_version);
+        }
         println!("  data dir   {}", st.info.data_dir.display());
         println!("  receive    {}", st.receive_dir.display());
         println!(
@@ -1938,36 +1910,104 @@ fn print_messages(list: &[Message]) {
     }
 }
 
+/// Rows padded into columns two spaces apart (the last column unpadded).
+fn print_table(rows: &[Vec<String>]) {
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let width = |i: usize| {
+        rows.iter()
+            .filter_map(|r| r.get(i))
+            .map(|c| c.chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let widths: Vec<usize> = (0..cols).map(width).collect();
+    for row in rows {
+        let mut line = String::new();
+        for (i, cell) in row.iter().enumerate() {
+            if i + 1 == row.len() {
+                line.push_str(cell);
+            } else {
+                let pad = widths[i] - cell.chars().count();
+                line.push_str(&format!("{cell}{}  ", " ".repeat(pad)));
+            }
+        }
+        println!("{}", line.trim_end());
+    }
+}
+
 fn print_devices(devices: &[PairedDeviceInfo]) {
     if devices.is_empty() {
         println!("no paired devices");
     }
-    for d in devices {
-        let online = if d.online { "online" } else { "offline" };
-        let trusted = if d.trusted { "trusted" } else { "untrusted" };
-        let status = if d.pairing_status.is_active() {
-            String::new()
-        } else {
-            format!("  ({:?})", d.pairing_status)
-        };
-        println!(
-            "{}  [{}]  {online}  {trusted}  {}{status}",
-            safe(&d.display_name),
-            safe(&d.device_type),
-            short_fingerprint(&d.endpoint_id)
-        );
-    }
+    let rows: Vec<Vec<String>> = devices
+        .iter()
+        .map(|d| {
+            let mut state = vec![
+                if d.online { "online" } else { "offline" }.to_string(),
+                if d.trusted { "trusted" } else { "untrusted" }.to_string(),
+            ];
+            if !d.pairing_status.is_active() {
+                state.push(format!("({:?})", d.pairing_status));
+            }
+            vec![
+                safe(&d.display_name),
+                device_type_label(&d.device_type),
+                short_fingerprint(&d.endpoint_id),
+                state.join(", "),
+            ]
+        })
+        .collect();
+    print_table(&rows);
 }
 
-fn print_nearby(nearby: &[Value]) {
-    if nearby.is_empty() {
+fn print_nearby(nearby: &[Value], waiting: &PairRequests) {
+    if nearby.is_empty() && waiting.incoming.is_empty() {
         println!("no nearby devices");
     }
-    for d in nearby {
-        let s = |k: &str| safe(d[k].as_str().unwrap_or("?"));
-        let name = safe(d["displayName"].as_str().unwrap_or("(unidentified)"));
-        println!("{name}  [{}]  {}", s("deviceType"), s("fingerprint"));
+    let asked = |id: &str| {
+        waiting
+            .incoming
+            .iter()
+            .any(|r| r.endpoint_id.eq_ignore_ascii_case(id))
+    };
+    let mut rows: Vec<Vec<String>> = nearby
+        .iter()
+        .map(|d| {
+            let id = d["endpointId"].as_str().unwrap_or("");
+            vec![
+                safe(d["displayName"].as_str().unwrap_or("(unidentified)")),
+                device_type_label(d["deviceType"].as_str().unwrap_or("?")),
+                safe(d["fingerprint"].as_str().unwrap_or("?")),
+                if asked(id) { "asked to pair" } else { "" }.to_string(),
+            ]
+        })
+        .collect();
+    // Asked from out of sight (another subnet, or gone quiet since).
+    for r in &waiting.incoming {
+        if !nearby
+            .iter()
+            .any(|d| d["endpointId"].as_str() == Some(r.endpoint_id.as_str()))
+        {
+            rows.push(vec![
+                safe(&r.sender_name),
+                device_type_label(&r.device_type),
+                short_fingerprint(&r.endpoint_id),
+                "asked to pair".to_string(),
+            ]);
+        }
     }
+    print_table(&rows);
+}
+
+/// A device type as people read it: `[laptop]`, and `[cli]` for a
+/// `dashbeam` node (`agent` on the wire, which the apps already know).
+fn device_type_label(t: &str) -> String {
+    let t = match t {
+        agent::service::AGENT_DEVICE_TYPE => "cli",
+        "" => "?",
+        other => other,
+    };
+    format!("[{}]", safe(t))
 }
 
 fn print_transfers(list: &[TransferRecord]) {
@@ -2142,6 +2182,13 @@ mod tests {
         );
         let r = record(Direction::Outbound, TransferStatus::Declined);
         assert_eq!(activity_line(&r), "report.pdf (2.0 MB) to mac[2K: declined");
+    }
+
+    #[test]
+    fn device_types_read_as_people_say_them() {
+        assert_eq!(device_type_label("agent"), "[cli]");
+        assert_eq!(device_type_label("laptop"), "[laptop]");
+        assert_eq!(device_type_label(""), "[?]");
     }
 
     #[test]
