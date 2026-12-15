@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent::approver::DenyAll;
+use agent::approver::{async_trait, Approver, DenyAll};
 use agent::config::{AgentConfig, AuthorizedPeer, DiscoverabilitySetting};
 use agent::registry::{Direction, TransferRecord, TransferStatus};
 use agent::service::{AgentOptions, AgentService};
@@ -609,6 +609,65 @@ async fn flag_does_not_accept_nearby_pair_request() {
     wait_for("the sender to see the decline", || declined(&sender)).await;
     assert!(agent.list_devices().unwrap().is_empty());
     assert!(sender.node.list_paired().unwrap().is_empty());
+
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+/// Says yes to pairing, as a person at `dashbeam up` would, and records
+/// `paired` calls.
+#[derive(Default)]
+struct YesToPairing {
+    paired: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl Approver for YesToPairing {
+    async fn approve_pairing(&self, _name: &str, _endpoint_id: &str) -> bool {
+        true
+    }
+
+    async fn approve_invite(&self, _: &str, _: &str, _: u32, _: u64) -> bool {
+        false
+    }
+
+    fn paired(&self, name: &str, endpoint_id: &str) {
+        self.paired
+            .lock()
+            .unwrap()
+            .push((name.to_string(), endpoint_id.to_string()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approved_nearby_pair_request_reports_paired() {
+    let sender = spawn_sender("Stranger", Discoverability::Everyone).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let approver = Arc::new(YesToPairing::default());
+    let agent = AgentService::start(AgentOptions {
+        data_dir: agent_dir.path().to_path_buf(),
+        config: everyone(AgentConfig::default()),
+        allow_agent_pairing: false,
+        discoverable_override: false,
+        approver: approver.clone(),
+    })
+    .await
+    .expect("agent start");
+    let agent_id = agent.identity().endpoint_id;
+
+    sender.node.inject_nearby_device_for_tests(&agent_id).await;
+    request_pair(&sender, &agent_id).await;
+
+    let id = sender.id();
+    wait_for("the approver to hear of the pairing", || {
+        !approver.paired.lock().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(
+        *approver.paired.lock().unwrap(),
+        vec![("Stranger".to_string(), id.clone())]
+    );
+    assert!(knows(&agent.list_devices().unwrap(), &id));
 
     agent.shutdown().await.unwrap();
     sender.node.shutdown().await.unwrap();

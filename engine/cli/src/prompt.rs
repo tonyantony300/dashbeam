@@ -149,6 +149,20 @@ impl Approver for TtyApprover {
     fn answers_paired_invites(&self) -> bool {
         true
     }
+
+    fn paired(&self, name: &str, endpoint_id: &str) {
+        eprintln!("{}", paired_message(name, endpoint_id));
+    }
+}
+
+/// Shown once a pair request answered here is saved: `up` keeps running, so
+/// say how to leave.
+fn paired_message(name: &str, endpoint_id: &str) -> String {
+    format!(
+        "Paired with \"{}\" ({}). Press Ctrl-C to stop this node, or leave it running to receive.",
+        display_safe(name),
+        short_fingerprint(endpoint_id)
+    )
 }
 
 #[cfg(test)]
@@ -165,6 +179,15 @@ mod tests {
         assert_eq!(short_fingerprint("0123456789abcdef"), "01234567");
         assert_eq!(format_bytes(999), "999 B");
         assert_eq!(format_bytes(1_500_000), "1.5 MB");
+    }
+
+    #[test]
+    fn paired_message_names_the_device_and_how_to_stop() {
+        assert_eq!(
+            paired_message("windows\x1b[2K", "090b6f831a51f829"),
+            "Paired with \"windows[2K\" (090b6f83). Press Ctrl-C to stop this node, \
+             or leave it running to receive."
+        );
     }
 
     #[test]

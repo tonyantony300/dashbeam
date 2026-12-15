@@ -22,6 +22,9 @@ pub trait Approver: Send + Sync {
     fn answers_paired_invites(&self) -> bool {
         true
     }
+
+    /// A pairing this approver said yes to is now saved.
+    fn paired(&self, _name: &str, _endpoint_id: &str) {}
 }
 
 /// Default for non-interactive nodes: says no to everything.

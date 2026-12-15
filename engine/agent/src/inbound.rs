@@ -683,7 +683,8 @@ impl AgentService {
         let svc = self.clone();
         tokio::spawn(async move {
             let id = req.remote_endpoint_id.as_str();
-            let accept = svc.is_authorized(id) || {
+            let authorized = svc.is_authorized(id);
+            let accept = authorized || {
                 let timeout = Duration::from_secs(svc.config().invite_timeout_secs);
                 let ask = svc.approver().approve_pairing(&req.sender_name, id);
                 let mut stop = svc.stop_signal();
@@ -698,7 +699,12 @@ impl AgentService {
                 svc.node().decline_nearby_invite(id, false).await
             };
             match res {
-                Ok(()) => tracing::info!(sender = %id, accept, "answered nearby pair request"),
+                Ok(()) => {
+                    tracing::info!(sender = %id, accept, "answered nearby pair request");
+                    if accept && !authorized {
+                        svc.approver().paired(&req.sender_name, id);
+                    }
+                }
                 Err(e) => tracing::warn!(sender = %id, accept, "nearby pair request: {e:#}"),
             }
         });
