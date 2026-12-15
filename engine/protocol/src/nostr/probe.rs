@@ -10,44 +10,84 @@
 
 use std::time::Duration;
 
+use n0_future::time;
 use tracing::debug;
 use url::Url;
 
 use super::event::build_record_event;
 use super::record::EndpointRecord;
-use super::wire::{Filter, RelayClient};
+use super::wire::{deadline_after, Filter, RelayClient};
 use super::{accept_record, discovery_tag, KIND_ENDPOINT_RECORD};
 use crate::discovery::{RelayProbeResult, VerifyDiscoveryResponse};
 
-/// Probe timeout for one relay: connect, publish, acknowledge, look up.
+/// Default budget for one probe when the caller does not supply one (tests).
+/// Production passes the settings UI's 15 s budget from `discovery.rs`.
+#[cfg(test)]
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Probes every relay in parallel and summarizes the result.
+///
+/// `budget` is the whole probe's budget, not per step and not per relay:
+/// connect, publish, acknowledge, reconnect, query and cleanup on every relay
+/// share one deadline. Relays that finish in time keep their result; the rest
+/// are reported as timed out when the deadline passes.
 pub async fn probe_relays(
     relays: &[Url],
-    _deadline: Duration,
+    budget: Duration,
 ) -> Result<VerifyDiscoveryResponse, String> {
     if relays.is_empty() {
         return Err("Nostr discovery needs at least one relay".to_string());
     }
     let started = std::time::Instant::now();
-    let mut handles = Vec::with_capacity(relays.len());
-    for url in relays {
+    let deadline = deadline_after(budget);
+    // Keyed by input position so a panicked or aborted worker still gets its
+    // own row, in the order the URLs were passed.
+    let mut workers = tokio::task::JoinSet::new();
+    for (index, url) in relays.iter().enumerate() {
         let url = url.clone();
-        handles.push(tokio::spawn(async move { probe_one(url).await }));
+        workers.spawn(async move { (index, probe_one(url, deadline).await) });
     }
-    let mut results = Vec::with_capacity(handles.len());
-    for handle in handles {
-        match handle.await {
-            Ok(result) => results.push(result),
-            Err(err) => results.push(RelayProbeResult {
-                url: String::new(),
-                ok: false,
-                latency_ms: 0,
-                error: Some(format!("probe task failed: {err}")),
-            }),
+
+    let mut slots: Vec<Option<RelayProbeResult>> = vec![None; relays.len()];
+    let mut expired = false;
+    loop {
+        let remaining = deadline.saturating_duration_since(time::Instant::now());
+        if remaining.is_zero() {
+            expired = true;
+            break;
+        }
+        match tokio::time::timeout(remaining, workers.join_next()).await {
+            Ok(Some(Ok((index, result)))) => slots[index] = Some(result),
+            Ok(Some(Err(err))) => debug!("nostr probe task failed: {err}"),
+            Ok(None) => break,
+            Err(_) => {
+                expired = true;
+                break;
+            }
         }
     }
+
+    if expired {
+        // Stop whatever is still in flight; relays that finished keep their
+        // results, the rest are filled in below.
+        workers.abort_all();
+        while workers.join_next().await.is_some() {}
+    }
+
+    let timeout_reason = format!("timed out after {}s", budget.as_secs_f32().ceil() as u64);
+    let results: Vec<RelayProbeResult> = relays
+        .iter()
+        .enumerate()
+        .map(|(index, url)| {
+            slots[index].take().unwrap_or_else(|| RelayProbeResult {
+                url: url.to_string(),
+                ok: false,
+                latency_ms: started.elapsed().as_millis() as u64,
+                error: Some(timeout_reason.clone()),
+            })
+        })
+        .collect();
+
     if results.iter().all(|r| !r.ok) {
         let reasons = results
             .iter()
@@ -63,7 +103,7 @@ pub async fn probe_relays(
     })
 }
 
-async fn probe_one(url: Url) -> RelayProbeResult {
+async fn probe_one(url: Url, deadline: time::Instant) -> RelayProbeResult {
     let started = std::time::Instant::now();
     let mut result = RelayProbeResult {
         url: url.to_string(),
@@ -71,35 +111,46 @@ async fn probe_one(url: Url) -> RelayProbeResult {
         latency_ms: 0,
         error: None,
     };
-    match probe_on(&url).await {
-        Ok(()) => {
+    // The wire calls already take `deadline`; this guard also covers the local
+    // work between them so a relay can never report past the shared budget.
+    let outcome = tokio::time::timeout(
+        deadline.saturating_duration_since(time::Instant::now()),
+        probe_on(&url, deadline),
+    )
+    .await;
+    match outcome {
+        Ok(Ok(())) => {
             result.ok = true;
             result.latency_ms = started.elapsed().as_millis() as u64;
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             debug!("nostr probe of {url} failed: {err:#}");
             result.error = Some(err.to_string());
+            result.latency_ms = started.elapsed().as_millis() as u64;
+        }
+        Err(_) => {
+            result.error = Some("timed out".to_string());
             result.latency_ms = started.elapsed().as_millis() as u64;
         }
     }
     result
 }
 
-async fn probe_on(url: &Url) -> anyhow::Result<()> {
+async fn probe_on(url: &Url, deadline: time::Instant) -> anyhow::Result<()> {
     // Throwaway key per probe: the record is never resolved by anyone else, and
     // a probe leaves nothing in the index that could be mistaken for a device.
     let secret = crate::types::probe_secret_key();
     let record = EndpointRecord::new(None, vec![], now_secs(), 300);
     let (event, body) = build_record_event(&secret, &record, now_secs())?;
 
-    let mut client = RelayClient::connect(url.as_str(), PROBE_TIMEOUT).await?;
-    client.publish(&event, PROBE_TIMEOUT).await?;
-    client.close().await;
+    let mut client = RelayClient::connect(url.as_str(), deadline).await?;
+    client.publish(&event, deadline).await?;
+    client.close(deadline).await;
 
-    let mut client = RelayClient::connect(url.as_str(), PROBE_TIMEOUT).await?;
+    let mut client = RelayClient::connect(url.as_str(), deadline).await?;
     let filter = Filter::for_tag(KIND_ENDPOINT_RECORD, &discovery_tag(&secret.public()));
-    let events = client.query(&filter, PROBE_TIMEOUT).await?;
-    client.close().await;
+    let events = client.query(&filter, deadline).await?;
+    client.close(deadline).await;
 
     let Some(found) = events.iter().find(|e| e.id == event.id) else {
         return Err(anyhow::anyhow!(
@@ -188,5 +239,66 @@ mod tests {
     #[tokio::test]
     async fn empty_relay_list_is_rejected() {
         assert!(probe_relays(&[], PROBE_TIMEOUT).await.is_err());
+    }
+
+    /// A silent relay must not stretch the probe past the caller's budget.
+    /// The old code gave every step its own 15 s timeout.
+    ///
+    /// The deadline is checked with a real clock rather than paused time: the
+    /// probe's wire calls take `n0_future::time::Instant`, which is
+    /// `std::time::Instant` and does not follow Tokio's paused clock, so a
+    /// paused-clock test would only measure the timeout wrapper.
+    #[tokio::test]
+    async fn a_silent_relay_does_not_outlive_the_caller_budget() {
+        let silent = FakeRelay::spawn_with(super::super::testing::Behaviour {
+            silent: true,
+            ..Default::default()
+        })
+        .await;
+        let started = std::time::Instant::now();
+        let err = probe_relays(
+            &[Url::parse(&silent.url).unwrap()],
+            Duration::from_millis(400),
+        )
+        .await
+        .expect_err("a silent relay cannot verify");
+        let elapsed = started.elapsed();
+        assert!(err.contains("No relay accepted"), "{err}");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "probe outlived its 400 ms budget: {elapsed:?}"
+        );
+    }
+
+    /// When the budget runs out, relays that already answered keep their
+    /// result and the unfinished one is reported as timed out, in input order.
+    #[tokio::test]
+    async fn budget_expiry_keeps_finished_relays_and_marks_the_rest() {
+        let good = FakeRelay::spawn().await;
+        let silent = FakeRelay::spawn_with(super::super::testing::Behaviour {
+            silent: true,
+            ..Default::default()
+        })
+        .await;
+        let relays = vec![
+            Url::parse(&silent.url).unwrap(),
+            Url::parse(&good.url).unwrap(),
+        ];
+        let started = std::time::Instant::now();
+        let response = probe_relays(&relays, Duration::from_millis(600))
+            .await
+            .expect("one healthy relay is enough even after the deadline");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "probe outlived its 600 ms budget: {elapsed:?}"
+        );
+        assert_eq!(response.relays.len(), 2, "order and count preserved");
+        // `Url::to_string` adds a trailing slash the fake relay's URL lacks.
+        assert_eq!(response.relays[0].url, format!("{}/", silent.url));
+        assert!(!response.relays[0].ok);
+        assert!(response.relays[0].error.is_some());
+        assert_eq!(response.relays[1].url, format!("{}/", good.url));
+        assert!(response.relays[1].ok, "{:?}", response.relays);
     }
 }

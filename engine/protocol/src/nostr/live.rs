@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use super::lookup::NostrLookup;
-use super::wire::{Filter, RelayClient};
+use super::wire::{deadline_after, Filter, RelayClient};
 use super::{accept_record, build_record_event, discovery_tag, EndpointRecord};
 use crate::nostr::KIND_ENDPOINT_RECORD;
 
@@ -45,23 +45,25 @@ async fn live_relays_accept_and_return_a_record() {
         let record = EndpointRecord::new(None, vec![], now_secs(), 300);
         let (event, body) = build_record_event(&secret, &record, now_secs()).expect("build");
 
-        let mut client = RelayClient::connect(url.as_str(), LIVE_TIMEOUT)
+        let deadline = deadline_after(LIVE_TIMEOUT);
+        let mut client = RelayClient::connect(url.as_str(), deadline)
             .await
             .unwrap_or_else(|err| panic!("{url}: connect failed: {err:#}"));
-        if let Err(err) = client.publish(&event, LIVE_TIMEOUT).await {
+        if let Err(err) = client.publish(&event, deadline).await {
             panic!("{url}: publish rejected: {err:#}");
         }
-        client.close().await;
+        client.close(deadline).await;
 
-        let mut client = RelayClient::connect(url.as_str(), LIVE_TIMEOUT)
+        let deadline = deadline_after(LIVE_TIMEOUT);
+        let mut client = RelayClient::connect(url.as_str(), deadline)
             .await
             .unwrap_or_else(|err| panic!("{url}: reconnect failed: {err:#}"));
         let filter = Filter::for_tag(KIND_ENDPOINT_RECORD, &discovery_tag(&secret.public()));
         let events = client
-            .query(&filter, LIVE_TIMEOUT)
+            .query(&filter, deadline)
             .await
             .unwrap_or_else(|err| panic!("{url}: lookup failed: {err:#}"));
-        client.close().await;
+        client.close(deadline).await;
 
         let found = events
             .iter()

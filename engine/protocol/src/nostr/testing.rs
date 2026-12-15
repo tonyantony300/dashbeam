@@ -22,10 +22,16 @@ use tokio_websockets::{Message, ServerBuilder};
 pub struct Behaviour {
     /// Reject every `EVENT` with an `OK` of `false`.
     pub reject_writes: bool,
+    /// Accept `EVENT` silently: never send the `OK`, and never answer `REQ`.
+    /// The peer keeps the socket open, so only the client's deadline ends it.
+    pub silent_writes: bool,
     /// Do not answer `REQ` (forces the client's timeout path).
     pub silent: bool,
     /// Reply to `REQ` with these raw event objects instead of stored ones.
     pub canned: Option<&'static str>,
+    /// Flood every `REQ` with `n` synthetic events before `EOSE`, ignoring the
+    /// filter's `limit` and the store.
+    pub flood: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +214,10 @@ async fn serve(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
+                if behaviour.silent_writes {
+                    // Swallow the write: no OK now, and stay connected.
+                    continue;
+                }
                 if behaviour.reject_writes {
                     let reply = json!(["OK", id, false, "blocked: test"]);
                     let _ =
@@ -247,7 +257,31 @@ async fn serve(
                     .and_then(Value::as_str)
                     .unwrap_or("sub")
                     .to_string();
-                if behaviour.silent {
+                if behaviour.silent || behaviour.silent_writes {
+                    continue;
+                }
+                if let Some((count, content_bytes)) = behaviour.flood {
+                    for i in 0..count {
+                        let event = json!({
+                            "id": format!("{i:064x}"),
+                            "pubkey": format!("{:064x}", i + 1),
+                            "created_at": 1_700_000_000u64,
+                            "kind": 30078u64,
+                            "tags": [],
+                            "content": "x".repeat(content_bytes),
+                            "sig": "00".repeat(64),
+                        });
+                        let msg = json!(["EVENT", sub_id, event]);
+                        if n0_future::SinkExt::send(&mut ws, Message::text(msg.to_string()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    let eose = json!(["EOSE", sub_id]);
+                    let _ =
+                        n0_future::SinkExt::send(&mut ws, Message::text(eose.to_string())).await;
                     continue;
                 }
                 let filter = value.get(2).cloned().unwrap_or(Value::Null);

@@ -44,7 +44,7 @@ use url::Url;
 
 use super::event::{build_record_event, NostrEvent};
 use super::relays::MAX_RELAYS;
-use super::wire::{Filter, RelayClient};
+use super::wire::{deadline_after, Filter, RelayClient};
 use super::{
     accept_record, discovery_tag, EndpointRecord, KIND_ENDPOINT_RECORD, RECORD_TTL_SECS,
     REPUBLISH_SECS,
@@ -332,17 +332,21 @@ impl NostrLookup {
     }
 
     /// Publishes to every relay in parallel; failures are logged, not raised.
+    ///
+    /// One deadline covers the relay's connect, publish, and close, and every
+    /// relay gets the same deadline so a slow one cannot stretch the fan-out.
     async fn publish_all(relays: Vec<Url>, event: NostrEvent) {
+        let deadline = deadline_after(RELAY_TIMEOUT);
         let mut handles = Vec::with_capacity(relays.len());
         for url in relays {
             let event = event.clone();
             handles.push(tokio::spawn(async move {
-                match RelayClient::connect(url.as_str(), RELAY_TIMEOUT).await {
+                match RelayClient::connect(url.as_str(), deadline).await {
                     Ok(mut client) => {
-                        if let Err(err) = client.publish(&event, RELAY_TIMEOUT).await {
+                        if let Err(err) = client.publish(&event, deadline).await {
                             debug!("nostr publish to {url} failed: {err:#}");
                         }
-                        client.close().await;
+                        client.close(deadline).await;
                     }
                     Err(err) => debug!("nostr connect to {url} failed: {err:#}"),
                 }
@@ -381,7 +385,7 @@ impl NostrLookup {
         // One deadline for the parent and every worker. A worker must not hold
         // its socket for a fresh RELAY_TIMEOUT after the parent has stopped
         // listening; each step gets whatever budget is left.
-        let deadline = time::Instant::now() + RELAY_TIMEOUT + GRACE;
+        let deadline = deadline_after(RELAY_TIMEOUT + GRACE);
         let (tx, mut rx) = mpsc::channel::<Option<EndpointRecord>>(MAX_RELAYS);
         // All workers stop when this function returns, however it returns:
         // dropping a stream used to leave a silent relay's socket open until
@@ -484,11 +488,7 @@ async fn query_one_relay(
     tag: &str,
     deadline: time::Instant,
 ) -> Option<EndpointRecord> {
-    let budget = deadline.saturating_duration_since(time::Instant::now());
-    if budget.is_zero() {
-        return None;
-    }
-    let mut client = match RelayClient::connect(url, budget).await {
+    let mut client = match RelayClient::connect(url, deadline).await {
         Ok(client) => client,
         Err(err) => {
             debug!("nostr resolve: could not reach {url}: {err:#}");
@@ -496,15 +496,14 @@ async fn query_one_relay(
         }
     };
     let filter = Filter::for_tag(KIND_ENDPOINT_RECORD, tag);
-    let budget = deadline.saturating_duration_since(time::Instant::now());
-    let events = match client.query(&filter, budget).await {
+    let events = match client.query(&filter, deadline).await {
         Ok(events) => events,
         Err(err) => {
             debug!("nostr resolve on {url} failed: {err:#}");
             Vec::new()
         }
     };
-    client.close().await;
+    client.close(deadline).await;
     events
         .into_iter()
         .filter_map(|event| accept_from_event(endpoint_id, tag, &event))
