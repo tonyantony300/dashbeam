@@ -32,7 +32,7 @@ Native on macOS, Windows, and Linux, including headless servers. It never uses t
                 └──────────────────────────┘
 ```
 
-The desktop app and the agent are separate nodes with separate identities, even on the same machine. The app shows the agent as a paired device whose `device_type` is `"agent"` (bot icon, "Agent" label).
+The desktop app and the agent are separate nodes with separate identities, even on the same machine. The agent reports `device_type = "CLI"`, and the apps show it with a terminal icon and a "CLI" label. Builds from before that reported `"agent"`; `service::is_cli_device_type` and the apps accept both.
 
 ## Modules
 
@@ -53,7 +53,7 @@ The desktop app and the agent are separate nodes with separate identities, even 
 | `inbound.rs` | Invites arriving from other devices: auto-accept, hold for an answer, or decline; downloads; nearby pair requests. |
 | `tickets.rs` | `share_ticket` (one-time, expiring blob ticket) and `receive_ticket`. |
 | `tempstore.rs` | Housekeeping for blob stores under `<data dir>/tmp`: swept at startup, partial downloads pruned after 24 h idle. The CLI points `engine::storage::TEMP_DIR` there so the agent never shares the OS temp dir with the desktop app. |
-| `pairing.rs` | Pairing code / host / join, Nearby pair requests, trust, forget, `pairing.authorized` auto-pairing at startup, and the flag-gated `agent_*` variants. |
+| `pairing.rs` | Pairing code / host / join, trust, forget, `pairing.authorized` auto-pairing at startup, and the flag-gated `agent_*` variants. `PairBook` tracks Nearby pair requests both ways: incoming ones held for a person to answer (9 min, at most 32), and the ones a person sent, so two devices that ask for each other pair. |
 
 ## Lifecycle
 
@@ -61,7 +61,7 @@ The desktop app and the agent are separate nodes with separate identities, even 
 
 1. Removes `IROH_SECRET` from the environment so neither the node nor its share sessions can use it.
 2. Builds relay and discovery settings from config. `discoverable_override` (`up --discoverable`) forces Nearby visibility to everyone; the config default is already `everyone`.
-3. Starts `NodeService::start_with(..., agent_identity_options())`. Identity is file-based in the data dir, no keychain, `device_type = "agent"`, and the default name is `"<host name> Agent"`.
+3. Starts `NodeService::start_with(..., agent_identity_options())`. Identity is file-based in the data dir, no keychain, `device_type = "CLI"`, and the default name is `"<host name> CLI"`.
 4. Applies `name` from config and hands `pairing.authorized` ids to the node (`set_authorized_peers`).
 5. Spawns the event loop, the auto-accept worker, and one join task per authorized peer (exponential backoff, 5 s up to 5 min).
 
@@ -78,7 +78,7 @@ The CLI is what takes the `NodeLock`, opens the socket, and picks the approver (
 | Not paired (or a pairing no longer active), but in `pairing.authorized` | Accepted without asking, which pairs it. |
 | Not paired, not authorized | Declined, unless an interactive terminal says yes. With `--dangerously-allow-agent-pairing` it is held so an agent can `accept_incoming` it, which pairs that device. |
 
-Incoming **pair requests** (Nearby) are accepted only for `pairing.authorized` ids or a human's `y`. The dangerous flag never changes that. All the flag does is add the `agent_pair_nearby` / `agent_trust` calls and let agents accept held nearby invites.
+Incoming **pair requests** (Nearby) are accepted at once only for `pairing.authorized` ids, or when a person on this node had already asked that device (`dashbeam pair <device>`, never an agent). Otherwise an interactive `dashbeam up` asks y/N, and a background node holds the request in the `PairBook` until a person accepts it with `dashbeam pair` (a `y` on a terminal, or the exact verification code or endpoint id without one), declines it from `dashbeam inbox`, or it expires. The dangerous flag never changes that. All the flag does is add the `agent_pair_nearby` / `agent_trust` calls and let agents accept held nearby invites.
 
 `trust = true` on an authorized peer is applied once, when that peer newly pairs. A manual `untrust` sticks; forgetting and re-pairing counts as new again.
 
@@ -112,6 +112,8 @@ queued ─▶ starting ─▶ waiting_for_accept ─▶ transferring ─▶ deli
 
 Invites arrive as the engine's `paired-invite-received` event and are routed by the table above. Trusted invites go through one auto-accept worker (queue cap 20, duplicates dropped). Pending invites keep one FIFO per sender; `list_incoming` shows the oldest per device, with `expires_at` and the `file_names` a background metadata fetch fills in. Downloads get their `file_names` the same way, so a transfer that fails still says what it was.
 
+A waiting `dashbeam receive` holds a **receive claim** on its folder (`claim_next_receive`, renewed every second and released when the command exits, or 5 s after renewals stop). While it holds one, trusted auto-receives and invites accepted at an interactive `up` download into that folder instead of `<receive_dir>/<sender>/`.
+
 Downloads into the same folder run one at a time, because the engine's "does the file exist? then copy" step could otherwise overwrite. Existing files are never overwritten; conflicts get renamed, and `saved_paths` lists the real per-file paths. Sender names are sanitized into one safe folder name. Received files are never opened or executed.
 
 ### Tickets (`share_ticket`, `receive_ticket`)
@@ -136,6 +138,22 @@ Made in `engine/native` for the agent; the desktop app keeps its old behavior th
 - `NodeService::set_authorized_peers`: authorized peers can pair by code or Nearby request without an open pairing host.
 - The facade (`engine/src/lib.rs`) re-exports `default_display_name`.
 
+## The CLI around it (`engine/cli`)
+
+| File | What it owns |
+|---|---|
+| `commands.rs` | The clap command tree and what each command prints. Everything but `up` is a socket client. Results go to stdout, progress and hints to stderr. |
+| `ipc.rs`, `ipc/transport.rs` | The node socket: the `Request` enum, the hello handshake with `PROTOCOL_VERSION`, the Unix socket or Windows named pipe. |
+| `daemon.rs` | Auto-starting a detached `dashbeam up --background`, the `Build` stamp that restarts an idle node left from an older build, `stop_node`. |
+| `mcp.rs` | The MCP server (rmcp). Each tool forwards to the node over the socket. |
+| `prompt.rs` | Terminal prompts (`TtyApprover`), the live status line, the share QR code, `display_safe` for peer-chosen text. |
+
+Rules that keep it working across versions and safe:
+
+- Bump `PROTOCOL_VERSION` in `ipc.rs` when a request or reply changes in a way the other side can't read. A client that meets a different version tells the user to run `dashbeam stop`, so the hello with `stop: true` must keep working in every version.
+- The MCP tool list is the security boundary for agents. `tests/mcp.rs` pins the exact tool set with and without `--dangerously-allow-agent-pairing`, so a new tool means updating that list on purpose.
+- Anything a peer chooses (device names, file names, message text) goes through `prompt::display_safe` before it reaches a terminal.
+
 ## Tests
 
 ```bash
@@ -151,10 +169,10 @@ The env vars keep `engine/target` from growing huge. Tests bind real endpoints, 
 | `tests/e2e_core.rs` | agent identity type, separate data dir, config name, rename |
 | `tests/e2e_pairing.rs` | authorized peers pair at startup, `trust = true` once, manual untrust sticks, forget then re-pair, flag-gated wrappers |
 | `tests/e2e_send.rs` | trusted delivery, decline, expiry, late decline after expiry, per-device queueing, unknown device, cancel |
-| `tests/e2e_inbound.rs` | trusted auto-receive, pending accept / decline / expiry, hostile sender names, nearby invites with and without the flag, pre-approved nearby |
+| `tests/e2e_inbound.rs` | trusted auto-receive, receive claims, pending accept / decline / expiry, hostile sender names, nearby invites with and without the flag, pre-approved nearby, held / declined / mutual pair requests |
 | `tests/e2e_tickets.rs` | one-time ticket, expiry, cancel, size cap, sendme compatibility |
 
-The agent tests never touch your OS keychain. Nearby discovery is injected rather than using real mDNS, so a two-machine LAN check is still a manual step.
+The agent tests never touch your OS keychain. Nearby devices are injected (`inject_nearby_device_for_tests`) rather than found over mDNS, so a two-machine LAN check is still a manual step. Every test node still advertises over mDNS, so each test binary calls `engine::isolate_lan_discovery_for_tests()` first: it sets `DASHBEAM_TEST_MDNS_SERVICE` to a per-process service name, which keeps test nodes out of real devices' Nearby lists. Call it in any new test file that starts a node.
 
 ## Known limits
 
