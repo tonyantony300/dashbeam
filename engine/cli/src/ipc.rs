@@ -231,8 +231,13 @@ pub enum Request {
     /// -> `null`
     Join { code: String },
     /// -> `PairNearbyResult`: accepts the device's waiting pair request, or
-    /// sends ours.
-    PairNearby { device: String },
+    /// sends ours. `device` is what the person typed; `confirmed` is the
+    /// endpoint id they said yes to after comparing its verification code.
+    PairNearby {
+        device: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmed: Option<String>,
+    },
     /// -> `PairTarget`: what `PairNearby` would pair with, changing nothing.
     FindPairTarget { device: String },
     /// -> `PairRequests`
@@ -673,7 +678,9 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
             svc.join(&code).await?;
             Value::Null
         }
-        Request::PairNearby { device } => serde_json::to_value(svc.pair_nearby(&device).await?)?,
+        Request::PairNearby { device, confirmed } => {
+            serde_json::to_value(svc.pair_nearby(&device, confirmed.as_deref()).await?)?
+        }
         Request::FindPairTarget { device } => {
             serde_json::to_value(svc.find_pair_target(&device).await?)?
         }

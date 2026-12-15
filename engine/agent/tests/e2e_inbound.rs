@@ -654,10 +654,18 @@ async fn pair_request_waits_for_a_person_not_the_flag() {
     let _ = agent.agent_pair_nearby(&id).await;
     assert!(agent.list_devices().unwrap().is_empty());
 
-    // A person running `dashbeam pair <it>` does.
+    // A person running `dashbeam pair <it>` does, once they chose it: its
+    // self-picked name alone, or a yes given for another device, is refused.
     let target = agent.find_pair_target(&id).await.unwrap();
     assert!(target.waiting);
-    let r = agent.pair_nearby(&id).await.unwrap();
+    assert!(agent.pair_nearby("Stranger", None).await.is_err());
+    assert!(agent
+        .pair_nearby("Stranger", Some(&agent_id))
+        .await
+        .is_err());
+    assert_eq!(agent.pair_requests().incoming.len(), 1);
+    assert!(agent.list_devices().unwrap().is_empty());
+    let r = agent.pair_nearby("Stranger", Some(&id)).await.unwrap();
     assert_eq!(r.outcome, PairOutcome::Accepted);
     wait_for("both sides to pair", || {
         knows(&agent.list_devices().unwrap(), &id)
@@ -705,7 +713,7 @@ async fn both_sides_asking_pairs_them() {
 
     // A person here asks first; the other device asks back.
     agent.node().inject_nearby_device_for_tests(&id).await;
-    let mut r = agent.pair_nearby(&id).await.unwrap();
+    let mut r = agent.pair_nearby(&id, None).await.unwrap();
     let end = tokio::time::Instant::now() + DEADLINE;
     while r.outcome != PairOutcome::Requested {
         assert!(
@@ -713,7 +721,7 @@ async fn both_sides_asking_pairs_them() {
             "pair request never delivered"
         );
         tokio::time::sleep(Duration::from_secs(1)).await;
-        r = agent.pair_nearby(&id).await.unwrap();
+        r = agent.pair_nearby(&id, None).await.unwrap();
     }
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
@@ -739,7 +747,7 @@ async fn declined_pair_request_is_reported() {
 
     agent.node().inject_nearby_device_for_tests(&id).await;
     let end = tokio::time::Instant::now() + DEADLINE;
-    while agent.pair_nearby(&id).await.unwrap().outcome != PairOutcome::Requested {
+    while agent.pair_nearby(&id, None).await.unwrap().outcome != PairOutcome::Requested {
         assert!(
             tokio::time::Instant::now() < end,
             "pair request never delivered"

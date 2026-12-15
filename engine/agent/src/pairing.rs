@@ -1,7 +1,7 @@
 //! Pairing: pre-approved peers at startup (like `authorized_keys`) and the
 //! pairing API used by the CLI.
 
-use crate::devices::{id_label, resolve_device, resolve_index, ResolveError};
+use crate::devices::{id_label, names_identity, resolve_device, resolve_index, ResolveError};
 use crate::service::AgentService;
 use anyhow::{anyhow, bail, Result};
 use engine::{PairedDeviceInfo, PairingTicket};
@@ -89,6 +89,13 @@ pub struct PairNearbyResult {
     pub outcome: PairOutcome,
     pub endpoint_id: String,
     pub name: String,
+}
+
+/// Whether accepting `id`'s waiting pair request is a person's choice: they
+/// named it by its verification code or full endpoint id, or compared its
+/// code and said yes (`confirmed`).
+fn person_chose(query: &str, id: &str, confirmed: Option<&str>) -> bool {
+    names_identity(query, id) || confirmed.is_some_and(|c| c.eq_ignore_ascii_case(id))
 }
 
 /// Incoming and sent pair requests, keyed by lowercase endpoint id.
@@ -330,10 +337,32 @@ impl AgentService {
     /// Pairs with a nearby device, for a person at the CLI: accepts its
     /// waiting pair request if it sent one, else sends ours. Both sides
     /// running `dashbeam pair <the other>` pairs them, in either order.
-    pub async fn pair_nearby(&self, query: &str) -> Result<PairNearbyResult> {
+    ///
+    /// An unpaired device picks its own name, so a waiting request is
+    /// accepted only when a person chose that device: `query` is its
+    /// verification code or full endpoint id, or `confirmed` is the endpoint
+    /// id of the device whose code a person compared before saying yes.
+    pub async fn pair_nearby(
+        &self,
+        query: &str,
+        confirmed: Option<&str>,
+    ) -> Result<PairNearbyResult> {
         let waiting = self.pair_requests().incoming;
         let (id, name) = self.resolve_pair_target(query, &waiting).await?;
-        if self.pair_book.take_incoming(&id).is_some() {
+        if confirmed.is_some_and(|c| !c.eq_ignore_ascii_case(&id)) {
+            bail!("\"{query}\" now names a different device; run the command again");
+        }
+        let is_waiting = waiting
+            .iter()
+            .any(|r| r.endpoint_id.eq_ignore_ascii_case(&id));
+        if is_waiting && !person_chose(query, &id, confirmed) {
+            let code = id_label(&id);
+            bail!(
+                "{name} ({code}) asked to pair; to accept it without a terminal, name it by its verification code: dashbeam pair {code}"
+            );
+        }
+        // Only a request the checks above saw: one arriving meanwhile waits.
+        if is_waiting && self.pair_book.take_incoming(&id).is_some() {
             self.node().accept_nearby_invite(&id).await?;
             self.pair_book.settled(&id);
             self.apply_authorized_trust();
@@ -557,6 +586,28 @@ mod tests {
 
     fn id(n: usize) -> String {
         format!("{n:064x}")
+    }
+
+    #[test]
+    fn only_a_person_chooses_a_waiting_pair_request() {
+        let a = id(1);
+        let code = engine::short_fingerprint(&a).unwrap();
+        // Named by what a person copied from the device.
+        assert!(person_chose(&a, &a, None));
+        assert!(person_chose(&a.to_uppercase(), &a, None));
+        assert!(person_chose(&code, &a, None));
+        assert!(person_chose(
+            &code.to_lowercase().replace('-', ""),
+            &a,
+            None
+        ));
+        // Or confirmed after comparing the code.
+        assert!(person_chose("Office PC", &a, Some(&a)));
+        assert!(person_chose("Office PC", &a, Some(&a.to_uppercase())));
+        // A name, an id prefix, or a yes for another device is not enough.
+        assert!(!person_chose("Office PC", &a, None));
+        assert!(!person_chose(&a[..12], &a, None));
+        assert!(!person_chose("Office PC", &a, Some(&id(2))));
     }
 
     #[test]
