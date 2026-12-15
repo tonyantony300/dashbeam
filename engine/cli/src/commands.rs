@@ -150,6 +150,9 @@ pub struct UpArgs {
     /// config key.
     #[arg(long)]
     pub dangerously_allow_agent_pairing: bool,
+    /// Also print the node's log lines (`RUST_LOG` picks them in detail).
+    #[arg(short, long)]
+    pub verbose: bool,
     /// Started by a client's auto-start; logs go to the data dir's node.log.
     #[arg(long, hide = true)]
     pub background: bool,
@@ -352,7 +355,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
         Cmd::Msg { action } => msg(&dir, action, json).await,
         Cmd::Mcp => {
             // stdout carries the protocol; logs go to stderr.
-            init_tracing(true);
+            init_tracing(true, false);
             crate::mcp::serve_stdio(&dir).await?;
             Ok(0)
         }
@@ -914,10 +917,17 @@ fn format_duration(secs: u64) -> String {
 
 // ---------------------------------------------------------------- up / stop / status
 
-fn init_tracing(background: bool) {
+/// Logs to stderr: the node's info lines in the background log (and with
+/// `quiet` false); in a terminal running `up`, only our own warnings, since
+/// networking libraries warn about every failed handshake. `RUST_LOG` wins.
+fn init_tracing(background: bool, quiet: bool) {
     use tracing_subscriber::EnvFilter;
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("warn,agent=info,dashbeam=info,dashbeam_cli=info"));
+    let default = if quiet && !background {
+        "off,agent=warn,dashbeam_cli=warn,engine=warn,native=warn,protocol=warn"
+    } else {
+        "warn,agent=info,dashbeam=info,dashbeam_cli=info"
+    };
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));
     let ansi = !background && std::io::stderr().is_terminal();
     // Targets name internal crates (`agent::service`); show them only when
     // RUST_LOG asks for detail.
@@ -931,7 +941,7 @@ fn init_tracing(background: bool) {
 }
 
 async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> {
-    init_tracing(args.background);
+    init_tracing(args.background, !args.verbose);
     ipc::check_socket_path(dir)?;
     let interactive = !args.background && std::io::stdin().is_terminal();
     let lock = match NodeLock::acquire(dir) {
@@ -988,6 +998,10 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     } else {
         StartedBy::Hand
     };
+    let visibility = match args.discoverable {
+        true => agent::config::DiscoverabilitySetting::Everyone,
+        false => config.discoverability,
+    };
     let svc = AgentService::start(AgentOptions {
         data_dir: dir.to_path_buf(),
         config,
@@ -1028,14 +1042,104 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
         me.display_name,
         me.endpoint_id
     );
+    let reporter = (!args.background).then(|| {
+        print_up_banner(&me, visibility, interactive);
+        tokio::spawn(report_activity(svc.clone()))
+    });
     let served = server.run(shutdown_signal()).await;
     tracing::info!("shutting down");
+    if let Some(r) = reporter {
+        r.abort();
+        eprintln!("stopping…");
+    }
     pruner.abort();
     let stopped = svc.shutdown().await;
     drop(lock);
     served?;
     stopped?;
     Ok(0)
+}
+
+/// What a person sees when `up` starts in the foreground.
+fn print_up_banner(
+    me: &DeviceInfo,
+    visibility: agent::config::DiscoverabilitySetting,
+    interactive: bool,
+) {
+    use agent::config::DiscoverabilitySetting as Vis;
+    let name = safe(&me.display_name);
+    eprintln!(
+        "dashbeam is running as \"{name}\", verification code {}",
+        short_fingerprint(&me.endpoint_id)
+    );
+    eprintln!(
+        "{}",
+        match visibility {
+            Vis::Everyone => format!("devices on this network see it as \"{name}\""),
+            Vis::PairedOnly => "only paired devices on this network see it".to_string(),
+            Vis::Off => "hidden from devices on this network".to_string(),
+        }
+    );
+    if interactive {
+        eprintln!("pair requests and files from untrusted devices are asked here; Ctrl-C stops");
+    } else {
+        eprintln!("Ctrl-C stops");
+    }
+}
+
+/// Prints each transfer the foreground node finishes, inbound or outbound,
+/// since its log lines no longer show there.
+async fn report_activity(svc: Arc<AgentService>) {
+    let mut rx = svc.registry().subscribe();
+    let mut done: std::collections::HashSet<String> = svc
+        .registry()
+        .list(None, None)
+        .into_iter()
+        .filter(|r| r.status.is_terminal())
+        .map(|r| r.id)
+        .collect();
+    while rx.changed().await.is_ok() {
+        for r in svc.registry().list(None, None) {
+            if !r.status.is_terminal() || !done.insert(r.id.clone()) {
+                continue;
+            }
+            eprintln!("{}", activity_line(&r));
+        }
+    }
+}
+
+/// `received report.pdf (2.0 MB) from mac: /path/report.pdf` and the like.
+fn activity_line(r: &TransferRecord) -> String {
+    let peer = safe(&peer_name(r));
+    if r.message {
+        return match r.direction {
+            Direction::Inbound => format!("message from {peer} (`dashbeam msg list`)"),
+            Direction::Outbound => format!("message to {peer}: {}", status_str(r.status)),
+        };
+    }
+    let mut what = match r.file_names.as_slice() {
+        [one] => safe(one),
+        names => format!("{} items", names.len()),
+    };
+    if r.total_bytes > 0 {
+        what.push_str(&format!(" ({})", format_bytes(r.total_bytes)));
+    }
+    let status = status_str(r.status);
+    let mut line = match (r.direction, r.kind) {
+        (Direction::Inbound, TransferKind::Paired) => format!("{status} {what} from {peer}"),
+        (Direction::Inbound, TransferKind::Ticket) => format!("{status} {what} from a ticket"),
+        (Direction::Outbound, TransferKind::Paired) => format!("{what} to {peer}: {status}"),
+        (Direction::Outbound, TransferKind::Ticket) => format!("ticket for {what}: {status}"),
+    };
+    if let [path] = r.saved_paths.as_slice() {
+        line.push_str(&format!(": {}", safe(&path.display().to_string())));
+    } else if let Some(first) = r.saved_paths.first().and_then(|p| p.parent()) {
+        line.push_str(&format!(": {}", safe(&first.display().to_string())));
+    }
+    if let Some(e) = &r.error {
+        line.push_str(&format!(" ({})", safe(e)));
+    }
+    line
 }
 
 async fn shutdown_signal() {
@@ -2015,6 +2119,29 @@ mod tests {
         // Another page's ticket parameter is not a receive link.
         let other = "https://app.dashbeam.net/settings?ticket=x";
         assert_eq!(ticket_from_arg(other), other);
+    }
+
+    fn record(direction: Direction, status: TransferStatus) -> TransferRecord {
+        serde_json::from_value(serde_json::json!({
+            "id": "7b77f42b-dc4c", "seq": 1, "direction": direction, "kind": "paired",
+            "peer": {"name": "mac\u{1b}[2K", "endpoint_id": null},
+            "file_names": ["report.pdf"], "total_bytes": 2_000_000, "bytes_done": 0,
+            "status": status, "created_at_ms": 0, "updated_at_ms": 0, "error": null,
+            "saved_paths": [], "ticket": null, "expires_at_ms": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn activity_lines_name_what_where_and_who() {
+        let mut r = record(Direction::Inbound, TransferStatus::Received);
+        r.saved_paths = vec![PathBuf::from("/d/report.pdf")];
+        assert_eq!(
+            activity_line(&r),
+            "received report.pdf (2.0 MB) from mac[2K: /d/report.pdf"
+        );
+        let r = record(Direction::Outbound, TransferStatus::Declined);
+        assert_eq!(activity_line(&r), "report.pdf (2.0 MB) to mac[2K: declined");
     }
 
     #[test]

@@ -190,7 +190,8 @@ impl Registry {
         self.bump(&mut st)
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
+    /// Changes whenever a record is added or updated (the latest seq).
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.inner.seq_tx.subscribe()
     }
 

@@ -62,7 +62,7 @@ The binary is `dashbeam` (Rust 1.91, pinned by `rust-toolchain.toml`).
 
 ## The node
 
-Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-starts it if it is not running. `dashbeam up` runs it in the foreground (Ctrl-C to stop); `dashbeam status` shows whether it is up and how it started; `dashbeam stop` shuts it down.
+Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-starts it if it is not running. `dashbeam up` runs it in the foreground (Ctrl-C to stop) and prints each transfer as it finishes; `-v` adds the node's log lines, which a background node writes to `node.log`. `dashbeam status` shows whether it is up and how it started; `dashbeam stop` shuts it down.
 
 - Data dir: `--data-dir`, then `$DASHBEAM_DATA_DIR`, then `<OS data dir>/dashbeam-cli` (`~/Library/Application Support/dashbeam-cli` on macOS, `%APPDATA%\dashbeam-cli` on Windows, `~/.local/share/dashbeam-cli` on Linux). It holds identity, `config.toml`, the control socket (`node.sock`), `node.log`, `received/` (when receives land here, see below) and `tmp/` (blob stores for sends in progress). A download is staged in a hidden `.dashbeam-recv-*` folder inside its destination folder, and a failed one stays there so a re-send of the same files resumes. When it starts, the node removes partial downloads left by an earlier run, and while it runs it drops any left untouched for 24 hours. On macOS and Linux `node.sock` is a Unix socket (mode 0600). On Windows it is a marker file naming a local named pipe that only your user can open.
 - `dashbeam` has its own identity, separate from the desktop app's. It never touches the OS keychain, ignores `IROH_SECRET`, and never uses the desktop app's data dir.
