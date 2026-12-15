@@ -160,6 +160,8 @@ pub enum Request {
     ListDevices,
     /// -> `[NearbyDevice]`
     ListNearby,
+    /// -> `[String]`: endpoint ids of paired devices on the local network.
+    ListPairedNearby,
     /// -> `DeviceInfo`
     Rename { name: String },
     /// -> `TransferRecord`. `mcp` holds the paths to `mcp_allowed_paths`.
@@ -586,6 +588,7 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         Request::Status => serde_json::to_value(ctx.status().await?)?,
         Request::ListDevices => serde_json::to_value(svc.list_devices()?)?,
         Request::ListNearby => serde_json::to_value(svc.list_nearby().await)?,
+        Request::ListPairedNearby => serde_json::to_value(svc.paired_nearby().await)?,
         Request::Rename { name } => serde_json::to_value(svc.rename(&name)?)?,
         Request::SendToDevice {
             device,

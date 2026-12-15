@@ -95,7 +95,7 @@ async fn request_roundtrip_identity() {
 
     let me: engine::DeviceInfo = client.call(Request::Identity).await.unwrap();
     assert_eq!(me.endpoint_id, fx.svc.identity().endpoint_id);
-    assert_eq!(me.device_type, "agent");
+    assert_eq!(me.device_type, "CLI");
 
     // Errors come back as `{"error":…}` and the connection stays usable.
     let err = client

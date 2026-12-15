@@ -208,7 +208,7 @@ impl DashbeamMcp {
 #[tool_router(router = base_tools)]
 impl DashbeamMcp {
     #[tool(
-        description = "This DashBeam agent node's own identity: display_name, endpoint_id, device_type (\"agent\"), and agent_pairing_allowed. online is true while the node is running."
+        description = "This DashBeam agent node's own identity: display_name, endpoint_id, device_type (\"CLI\"), and agent_pairing_allowed. online is true while the node is running."
     )]
     async fn get_identity(&self) -> CallToolResult {
         respond(

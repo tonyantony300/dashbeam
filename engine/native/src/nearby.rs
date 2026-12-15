@@ -64,6 +64,9 @@ struct TrackedDevice {
 pub struct NearbyRegistry {
     /// `BTreeMap` so `list()` is ordered and the UI doesn't reshuffle rows.
     devices: BTreeMap<String, TrackedDevice>,
+    /// Paired devices seen on the local network, and when (unix ms). Kept
+    /// apart: they never show as Nearby, but "it is right here" is still news.
+    paired_seen: BTreeMap<String, u64>,
 }
 
 impl NearbyRegistry {
@@ -102,6 +105,7 @@ impl NearbyRegistry {
         if peer_is_paired {
             // Pairing can happen while a device sits in the list, so drop it.
             self.devices.remove(endpoint_id);
+            self.paired_seen.insert(endpoint_id.to_string(), now_ms);
             return ObserveOutcome::Paired;
         }
         if let Some(tracked) = self.devices.get_mut(endpoint_id) {
@@ -169,6 +173,7 @@ impl NearbyRegistry {
 
     /// Returns `true` if a device was actually removed.
     pub fn expire(&mut self, endpoint_id: &str) -> bool {
+        self.paired_seen.remove(endpoint_id);
         let removed = self.devices.remove(endpoint_id).is_some();
         tracing::debug!(
             target: "dashbeam::_events::nearby::expire",
@@ -186,18 +191,35 @@ impl NearbyRegistry {
             .collect()
     }
 
+    /// Endpoint ids of paired devices on the local network right now.
+    pub fn paired_nearby(&self) -> Vec<String> {
+        self.paired_seen.keys().cloned().collect()
+    }
+
     pub fn clear(&mut self) {
         tracing::debug!(
             target: "dashbeam::_events::nearby::clear",
             dropped = self.devices.len(),
         );
         self.devices.clear();
+        self.paired_seen.clear();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_devices_seen_nearby_are_kept_apart() {
+        let id = "090b6f831a51f8297d32bba1249f80c2d0c92f3664a0ad70adf2a50839f72564";
+        let mut reg = NearbyRegistry::new();
+        assert_eq!(reg.observe(id, true, 1), ObserveOutcome::Paired);
+        assert!(reg.list().is_empty());
+        assert_eq!(reg.paired_nearby(), vec![id.to_string()]);
+        reg.expire(id);
+        assert!(reg.paired_nearby().is_empty());
+    }
 
     fn id(byte: &str) -> String {
         byte.repeat(32)

@@ -13,6 +13,7 @@ export function deviceTypeIcon(
 			return Tablet
 		case 'phone':
 			return Smartphone
+		case 'cli':
 		case 'agent':
 			return Terminal
 		default:

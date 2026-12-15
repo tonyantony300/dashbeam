@@ -219,7 +219,7 @@ async fn tool_descriptions_state_the_trust_model() {
 async fn get_identity_returns_agent_device() {
     let fx = Fixture::start(false).await;
     let me = fx.ok("get_identity", json!({})).await;
-    assert_eq!(me["device_type"], "agent");
+    assert_eq!(me["device_type"], "CLI");
     assert_eq!(me["endpoint_id"], fx.svc.identity().endpoint_id);
     assert_eq!(me["display_name"], fx.svc.identity().display_name);
     assert_eq!(me["online"], true);

@@ -23,8 +23,35 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long a freshly started node listens before `nearby` lists devices.
+/// How long a freshly started node listens before `nearby` lists devices,
+/// at most, and at least once something answered.
 const NEARBY_SCAN_SECS: u64 = 4;
+const NEARBY_SCAN_MIN: Duration = Duration::from_millis(1500);
+
+/// A node that just started hasn't heard from the network yet: wait until a
+/// device has answered (and a moment more), or [`NEARBY_SCAN_SECS`] in all.
+/// An older node keeps a live list, so it answers at once.
+async fn scan_if_just_started(c: &mut Client, json: bool) -> Result<()> {
+    let st: StatusInfo = c.call(Request::Status).await?;
+    if st.uptime_secs >= NEARBY_SCAN_SECS {
+        return Ok(());
+    }
+    if !json && std::io::stderr().is_terminal() {
+        eprintln!("looking for devices on this network…");
+    }
+    let start = tokio::time::Instant::now();
+    let deadline = start + Duration::from_secs(NEARBY_SCAN_SECS - st.uptime_secs);
+    while tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
+        let here: Vec<String> = c.call(Request::ListPairedNearby).await?;
+        let named = nearby.iter().any(|d| d["displayName"].is_string());
+        if (named || !here.is_empty()) && start.elapsed() >= NEARBY_SCAN_MIN {
+            break;
+        }
+    }
+    Ok(())
+}
 
 /// Default lifetime of the code `dashbeam pair` shows.
 const DEFAULT_PAIR_HOST_TTL: u64 = 300;
@@ -283,17 +310,21 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
         }
         Cmd::Nearby => {
             let mut c = node(&dir).await?;
-            // A node that just started hasn't heard from the network yet.
-            let st: StatusInfo = c.call(Request::Status).await?;
-            if st.uptime_secs < NEARBY_SCAN_SECS {
-                if !json && std::io::stderr().is_terminal() {
-                    eprintln!("looking for devices on this network…");
-                }
-                tokio::time::sleep(Duration::from_secs(NEARBY_SCAN_SECS - st.uptime_secs)).await;
-            }
+            scan_if_just_started(&mut c, json).await?;
             let nearby: Vec<Value> = c.call(Request::ListNearby).await?;
             let waiting = c.call::<PairRequests>(Request::ListPairRequests).await?;
-            emit(json, &nearby, || print_nearby(&nearby, &waiting))
+            let here: Vec<String> = c.call(Request::ListPairedNearby).await?;
+            let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
+            let paired: Vec<&PairedDeviceInfo> = devices
+                .iter()
+                .filter(|d| {
+                    d.pairing_status.is_active()
+                        && here
+                            .iter()
+                            .any(|id| id.eq_ignore_ascii_case(&d.endpoint_id))
+                })
+                .collect();
+            emit(json, &nearby, || print_nearby(&nearby, &waiting, &paired))
         }
         Cmd::Pair(args) => pair(&dir, args, json).await,
         Cmd::Trust { device } => trust(&dir, device, true, json).await,
@@ -632,7 +663,7 @@ async fn peer_runs_cli(c: &mut Client, rec: &TransferRecord) -> Option<bool> {
     let d = devices
         .iter()
         .find(|d| d.endpoint_id.eq_ignore_ascii_case(&id))?;
-    Some(d.device_type == agent::service::AGENT_DEVICE_TYPE)
+    Some(agent::service::is_cli_device_type(&d.device_type))
 }
 
 /// What `finish_transfer` shows on stderr while it waits.
@@ -2089,50 +2120,80 @@ fn print_devices(devices: &[PairedDeviceInfo]) {
     print_table(&rows);
 }
 
-fn print_nearby(nearby: &[Value], waiting: &PairRequests) {
-    if nearby.is_empty() && waiting.incoming.is_empty() {
-        println!("no nearby devices");
-    }
+fn print_nearby(nearby: &[Value], waiting: &PairRequests, paired: &[&PairedDeviceInfo]) {
     let asked = |id: &str| {
         waiting
             .incoming
             .iter()
             .any(|r| r.endpoint_id.eq_ignore_ascii_case(id))
     };
-    let mut rows: Vec<Vec<String>> = nearby
-        .iter()
-        .map(|d| {
-            let id = d["endpointId"].as_str().unwrap_or("");
-            vec![
-                safe(d["displayName"].as_str().unwrap_or("(unidentified)")),
-                device_type_label(d["deviceType"].as_str().unwrap_or("?")),
-                safe(d["fingerprint"].as_str().unwrap_or("?")),
-                if asked(id) { "asked to pair" } else { "" }.to_string(),
-            ]
-        })
-        .collect();
+    // (name, code) of each unpaired device, for the hint below the table.
+    let mut new: Vec<(String, String)> = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for d in nearby {
+        let id = d["endpointId"].as_str().unwrap_or("");
+        let name = d["displayName"].as_str().unwrap_or("(unidentified)");
+        let code = safe(d["fingerprint"].as_str().unwrap_or("?"));
+        new.push((name.to_string(), code.clone()));
+        rows.push(vec![
+            safe(name),
+            device_type_label(d["deviceType"].as_str().unwrap_or("?")),
+            code,
+            if asked(id) { "asked to pair" } else { "" }.to_string(),
+        ]);
+    }
     // Asked from out of sight (another subnet, or gone quiet since).
     for r in &waiting.incoming {
         if !nearby
             .iter()
             .any(|d| d["endpointId"].as_str() == Some(r.endpoint_id.as_str()))
         {
+            let code = short_fingerprint(&r.endpoint_id);
+            new.push((r.sender_name.clone(), code.clone()));
             rows.push(vec![
                 safe(&r.sender_name),
                 device_type_label(&r.device_type),
-                short_fingerprint(&r.endpoint_id),
+                code,
                 "asked to pair".to_string(),
             ]);
         }
     }
+    for d in paired {
+        rows.push(vec![
+            safe(&d.display_name),
+            device_type_label(&d.device_type),
+            short_fingerprint(&d.endpoint_id),
+            "paired".to_string(),
+        ]);
+    }
     print_table(&rows);
+    // What to do next, on stderr so the table alone can be piped.
+    match new.as_slice() {
+        [] if paired.is_empty() => println!("no nearby devices"),
+        [] => eprintln!("no new devices nearby"),
+        [(name, code)] => {
+            let verb = if waiting.incoming.is_empty() {
+                "pair"
+            } else {
+                "accept"
+            };
+            eprintln!(
+                "to {verb}: dashbeam pair {}",
+                crate::prompt::cli_arg(name, code)
+            );
+        }
+        _ if !waiting.incoming.is_empty() => {
+            eprintln!("to pair or accept: dashbeam pair <name or code>")
+        }
+        _ => eprintln!("to pair: dashbeam pair <name or code>"),
+    }
 }
 
 /// A device type as people read it: `[laptop]`, and `[cli]` for a
 /// `dashbeam` node (`agent` on the wire, which the apps already know).
 fn device_type_label(t: &str) -> String {
     let t = match t {
-        agent::service::AGENT_DEVICE_TYPE => "cli",
+        t if agent::service::is_cli_device_type(t) => "cli",
         "" => "?",
         other => other,
     };
@@ -2319,6 +2380,7 @@ mod tests {
     #[test]
     fn device_types_read_as_people_say_them() {
         assert_eq!(device_type_label("agent"), "[cli]");
+        assert_eq!(device_type_label("CLI"), "[cli]");
         assert_eq!(device_type_label("laptop"), "[laptop]");
         assert_eq!(device_type_label(""), "[?]");
     }

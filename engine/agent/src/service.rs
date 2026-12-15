@@ -19,8 +19,14 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-/// Device type the agent pins in its identity.
-pub const AGENT_DEVICE_TYPE: &str = "agent";
+/// Device type `dashbeam` pins in its identity. Released apps print an
+/// unknown type as it is ("CLI Windows"), so it reads well there too.
+pub const CLI_DEVICE_TYPE: &str = "CLI";
+
+/// `dashbeam` as a peer reports itself: `CLI`, or `agent` from older builds.
+pub fn is_cli_device_type(device_type: &str) -> bool {
+    device_type.eq_ignore_ascii_case(CLI_DEVICE_TYPE) || device_type.eq_ignore_ascii_case("agent")
+}
 /// Transfers kept in the in-memory registry.
 const REGISTRY_CAP: usize = 500;
 /// Text messages kept in memory.
@@ -80,7 +86,7 @@ pub fn default_agent_name() -> String {
 pub fn agent_identity_options() -> IdentityOptions {
     IdentityOptions {
         honor_env_secret: false,
-        device_type: Some(AGENT_DEVICE_TYPE.to_string()),
+        device_type: Some(CLI_DEVICE_TYPE.to_string()),
         default_display_name: Some(default_agent_name()),
     }
 }
@@ -245,6 +251,11 @@ impl AgentService {
 
     pub async fn list_nearby(&self) -> Vec<NearbyDevice> {
         self.node.list_nearby().await
+    }
+
+    /// Endpoint ids of paired devices seen on the local network.
+    pub async fn paired_nearby(&self) -> Vec<String> {
+        self.node.paired_nearby().await
     }
 
     /// Persists the new display name. A `name` in config.toml still wins on next start.

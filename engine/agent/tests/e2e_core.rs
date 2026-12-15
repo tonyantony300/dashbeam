@@ -22,7 +22,7 @@ async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
     .expect("agent start");
 
     let me = svc.identity();
-    assert_eq!(me.device_type, "agent");
+    assert_eq!(me.device_type, "CLI");
     assert!(me.display_name.ends_with(" CLI"), "{}", me.display_name);
     assert!(agent_dir.path().join("identity.key").exists());
     assert!(!svc.allow_agent_pairing());
@@ -47,7 +47,7 @@ async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
     .await
     .expect("plain node start");
     assert_ne!(plain.device_info().endpoint_id, me.endpoint_id);
-    assert_ne!(plain.device_info().device_type, "agent");
+    assert_ne!(plain.device_info().device_type, "CLI");
 
     plain.shutdown().await.unwrap();
     svc.shutdown().await.unwrap();

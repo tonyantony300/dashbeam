@@ -1872,6 +1872,11 @@ impl NodeService {
         self.nearby.lock().await.list()
     }
 
+    /// Endpoint ids of paired devices seen on the local network.
+    pub async fn paired_nearby(&self) -> Vec<String> {
+        self.nearby.lock().await.paired_nearby()
+    }
+
     /// Why LAN discovery is unavailable, or `None` when running or `Off`. Lets
     /// the UI recover a reason whose event fired before it was listening.
     pub fn nearby_unavailable_reason(&self) -> Option<String> {
