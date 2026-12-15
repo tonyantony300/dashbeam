@@ -565,6 +565,27 @@ async fn a_change_during_the_debounce_joins_the_same_publish() {
     );
 }
 
+/// A relay holding an older usable record and a newer addressless one must
+/// still yield the usable record: both are valid events, and the addressless
+/// one used to win the per-relay `ts` ranking and then be dropped.
+#[tokio::test]
+async fn an_addressless_newer_record_does_not_hide_the_usable_one_on_same_relay() {
+    let secret = SecretKey::from([48u8; 32]);
+    let relay = FakeRelay::spawn().await;
+    let now = now_secs();
+    let usable = EndpointRecord::new(None, vec!["192.0.2.7:1111".to_string()], now, 600);
+    let addressless = EndpointRecord::new(None, vec![], now + 10, 600);
+    relay.inject_raw(serde_json::to_value(event_for(&secret, &usable)).unwrap());
+    relay.inject_raw(serde_json::to_value(event_for(&secret, &addressless)).unwrap());
+
+    let reader = lookup_for(&SecretKey::from([49u8; 32]), &[&relay.url], true);
+    let item = resolve_first(&reader, secret.public())
+        .await
+        .expect("the usable record must resolve");
+    let addrs: Vec<String> = item.ip_addrs().map(|a| a.to_string()).collect();
+    assert_eq!(addrs, vec!["192.0.2.7:1111".to_string()]);
+}
+
 #[tokio::test]
 async fn resolve_uses_the_cache_on_repeat_lookups() {
     let relay = FakeRelay::spawn().await;

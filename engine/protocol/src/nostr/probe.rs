@@ -69,9 +69,16 @@ pub async fn probe_relays(
 
     if expired {
         // Stop whatever is still in flight; relays that finished keep their
-        // results, the rest are filled in below.
+        // results, the rest are filled in below. A worker may have completed
+        // between the deadline check and `abort_all()` (or just before the
+        // parent resumed): its result is still in the join queue, so keep it
+        // instead of discarding it with the cancellations.
         workers.abort_all();
-        while workers.join_next().await.is_some() {}
+        while let Some(joined) = workers.join_next().await {
+            if let Ok((index, result)) = joined {
+                slots[index] = Some(result);
+            }
+        }
     }
 
     let timeout_reason = format!("timed out after {}s", budget.as_secs_f32().ceil() as u64);

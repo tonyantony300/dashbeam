@@ -528,9 +528,14 @@ async fn query_one_relay(
         }
     };
     client.close(deadline).await;
+    // Only records that can produce an address take part in the ranking, as in
+    // the cross-relay loop above: a newer record with neither a relay nor
+    // addresses would otherwise win on `ts` and yield nothing while an older
+    // usable record from the same relay was discarded.
     events
         .into_iter()
         .filter_map(|event| accept_from_event(endpoint_id, tag, &event))
+        .filter(|record| record_to_item(*endpoint_id, record).is_some())
         .max_by_key(|record| record.ts)
 }
 
