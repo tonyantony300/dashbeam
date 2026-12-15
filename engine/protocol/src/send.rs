@@ -365,6 +365,48 @@ fn emit_transfer_completed(app_handle: &AppHandle, session: &SessionProgress) {
     }
 }
 
+/// How long a sender waits, after handing the last byte of a payload to QUIC,
+/// for the receiver to close the connection, which it does once it has read
+/// everything. Closing ours sooner (stopping the share on "delivered") drops
+/// whatever is still in flight, and a packet lost near the end is never resent.
+const RECEIVER_CLOSE_WAIT: Duration = Duration::from_secs(30);
+
+/// Connections the receivers closed, and finished requests waiting for that.
+#[derive(Default)]
+struct ReceiverCloses {
+    closed: std::collections::HashSet<u64>,
+    waiting: std::collections::HashMap<u64, Vec<tokio::sync::oneshot::Sender<()>>>,
+}
+
+impl ReceiverCloses {
+    fn closed(&mut self, connection_id: u64) {
+        self.closed.insert(connection_id);
+        for tx in self.waiting.remove(&connection_id).into_iter().flatten() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+/// Returns once the receiver closed `connection_id`, or after
+/// [`RECEIVER_CLOSE_WAIT`] for one that keeps it open.
+async fn wait_receiver_closed(closes: &std::sync::Mutex<ReceiverCloses>, connection_id: u64) {
+    let rx = {
+        let mut closes = closes.lock().unwrap_or_else(|e| e.into_inner());
+        if closes.closed.contains(&connection_id) {
+            return;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        closes.waiting.entry(connection_id).or_default().push(tx);
+        rx
+    };
+    if timeout(RECEIVER_CLOSE_WAIT, rx).await.is_err() {
+        tracing::debug!(
+            connection_id,
+            "receiver kept the connection open; counting it delivered"
+        );
+    }
+}
+
 async fn show_provide_progress_with_logging(
     mut recv: mpsc::Receiver<iroh_blobs::provider::events::ProviderMessage>,
     app_handle: AppHandle,
@@ -389,6 +431,7 @@ async fn show_provide_progress_with_logging(
     let has_emitted_completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let last_request_time: Arc<tokio::sync::Mutex<Option<Instant>>> =
         Arc::new(tokio::sync::Mutex::new(None));
+    let receiver_closes = Arc::new(std::sync::Mutex::new(ReceiverCloses::default()));
 
     loop {
         tokio::select! {
@@ -412,7 +455,11 @@ async fn show_provide_progress_with_logging(
                             }
                         }
                     }
-                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(_msg) => {
+                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
+                        receiver_closes
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .closed(msg.inner.connection_id);
                     }
                     iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                         let is_sizes_probe_request = is_sizes_probe_request(&msg.request.ranges);
@@ -436,6 +483,7 @@ async fn show_provide_progress_with_logging(
                         let has_emitted_started_task = has_emitted_started.clone();
                         let has_emitted_completed_task = has_emitted_completed.clone();
                         let last_request_time_task = last_request_time.clone();
+                        let receiver_closes_task = receiver_closes.clone();
                         let total_collection_size_task = total_collection_size;
 
                         let mut rx = msg.rx;
@@ -526,6 +574,8 @@ async fn show_provide_progress_with_logging(
                                                 continue;
                                             }
 
+                                            // Sent is not received: the tail may still be in flight.
+                                            wait_receiver_closed(&receiver_closes_task, connection_id).await;
                                             delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                             let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                             let active = active_requests_task.load(Ordering::SeqCst);
@@ -626,6 +676,7 @@ async fn show_provide_progress_with_logging(
                                     return;
                                 }
 
+                                wait_receiver_closed(&receiver_closes_task, connection_id).await;
                                 delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                 let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                 let active = active_requests_task.load(Ordering::SeqCst);

@@ -116,8 +116,8 @@ pub async fn download(
             downloaded
         }
         Some(Err(e)) => {
-            tracing::error!("Download operation failed: {e}");
-            anyhow::bail!("error: {e}");
+            tracing::error!("Download operation failed: {e:#}");
+            anyhow::bail!("error: {e:#}");
         }
         None => {
             tracing::info!("Download cancelled by user - preserving partial store for resume");
