@@ -25,6 +25,7 @@
 //!   exits when its lookup is dropped, so a discovery reconfigure cannot leave a
 //!   worker signing and republishing to the relays the user just removed.
 
+use anyhow::anyhow;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,6 +66,53 @@ const PUBLISH_DEBOUNCE: Duration = Duration::from_secs(2);
 /// How long a resolved result is reused before the relays are asked again.
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
+/// Lets the lookup's drop reach work it started elsewhere.
+///
+/// The publisher loop already notices a dropped lookup through the failed
+/// `Weak` upgrade. In-flight relay fan-out tasks cannot wait for that: they are
+/// connecting or writing to a relay at the moment the endpoint is replaced, so
+/// they hold a clone of this handle (not of `Inner`) and stop instead of
+/// finishing a publish to a relay the lookup no longer owns.
+#[derive(Debug, Default)]
+struct Shutdown {
+    closed: std::sync::atomic::AtomicBool,
+    notify: Notify,
+}
+
+impl Shutdown {
+    fn is_closed(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Wakes every task waiting on this handle.
+    fn close(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        // `notify_waiters` wakes tasks that are registered; it leaves no permit,
+        // so [`Self::closed`] re-checks `is_closed` on every poll instead of
+        // relying on a permit from `notify_one`.
+        self.notify.notify_waiters();
+    }
+
+    /// Resolves once the lookup this handle belongs to is gone.
+    async fn closed(&self) {
+        // The `notified()` future lives across polls, so a `close()` that lands
+        // between two polls is caught by the `is_closed` re-check at the top of
+        // the next poll rather than being lost.
+        let mut registered = Box::pin(self.notify.notified());
+        futures_lite::future::poll_fn(move |cx| {
+            use std::future::Future;
+            if self.is_closed() {
+                return std::task::Poll::Ready(());
+            }
+            if registered.as_mut().poll(cx).is_ready() {
+                return std::task::Poll::Ready(());
+            }
+            std::task::Poll::Pending
+        })
+        .await;
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
     relays: Vec<Url>,
@@ -81,6 +129,8 @@ struct Inner {
     /// a `std::sync::Weak` reference to this `Inner`; see
     /// [`NostrLookup::start_publisher`].
     dirty: Arc<Notify>,
+    /// Tells in-flight relay fan-out tasks that this lookup has been dropped.
+    shutdown: Arc<Shutdown>,
 
     /// Set once the publisher loop is running.
     publisher_started: std::sync::atomic::AtomicBool,
@@ -102,6 +152,8 @@ impl Drop for Inner {
         // stores a permit when the task has not registered yet, so the wakeup
         // cannot be lost in the drop-before-first-poll race.
         self.dirty.notify_one();
+        // Stop relay fan-out tasks still connecting or waiting for an OK.
+        self.shutdown.close();
     }
 }
 
@@ -192,9 +244,22 @@ impl AddressLookupBuilder for NostrLookupBuilder {
 }
 
 /// The address lookup service handed to iroh.
+///
+/// Dropping the last `NostrLookup` closes the lookup for good: `Inner` may
+/// outlive it for a moment (iroh's endpoint teardown holds its own handle), and
+/// the in-flight work it started must not treat that window as still alive.
 #[derive(Debug, Clone)]
 pub struct NostrLookup {
     inner: Arc<Inner>,
+}
+
+impl Drop for NostrLookup {
+    fn drop(&mut self) {
+        // A clone still in use keeps the underlying `Inner` alive for iroh
+        // calls, but a reconfigure means "this lookup is done": the publisher
+        // loop and the relay fan-out stop now rather than at `Inner`'s drop.
+        self.inner.shutdown.close();
+    }
 }
 
 impl NostrLookup {
@@ -222,6 +287,7 @@ impl NostrLookup {
                 publishes,
                 latest: std::sync::Mutex::new(None),
                 dirty: Arc::new(Notify::new()),
+                shutdown: Arc::new(Shutdown::default()),
 
                 publisher_started: std::sync::atomic::AtomicBool::new(false),
                 republish: Duration::from_secs(REPUBLISH_SECS),
@@ -253,6 +319,16 @@ impl NostrLookup {
     #[cfg(test)]
     fn inner_weak(&self) -> std::sync::Weak<Inner> {
         Arc::downgrade(&self.inner)
+    }
+
+    /// Builds a lookup around an already-shared `Inner`, so a test can drop the
+    /// lookup while holding its own `Arc` — the teardown window a real
+    /// reconfigure only has fleetingly (test-only).
+    #[cfg(test)]
+    fn from_inner(inner: &Arc<Inner>) -> Self {
+        Self {
+            inner: inner.clone(),
+        }
     }
 
     /// Overrides the self-republish interval. Production keeps
@@ -359,20 +435,24 @@ impl NostrLookup {
     ///
     /// One deadline covers the relay's connect, publish, and close, and every
     /// relay gets the same deadline so a slow one cannot stretch the fan-out.
-    async fn publish_all(relays: Vec<Url>, event: NostrEvent) {
+    /// All of it stops the moment the lookup is dropped: a task still
+    /// connecting or waiting for `OK` must not deliver the event to a relay
+    /// the endpoint no longer owns.
+    async fn publish_all(relays: Vec<Url>, event: NostrEvent, shutdown: Arc<Shutdown>) {
         let deadline = deadline_after(RELAY_TIMEOUT);
         let mut handles = Vec::with_capacity(relays.len());
         for url in relays {
             let event = event.clone();
+            let shutdown = shutdown.clone();
             handles.push(tokio::spawn(async move {
-                match RelayClient::connect(url.as_str(), deadline).await {
-                    Ok(mut client) => {
-                        if let Err(err) = client.publish(&event, deadline).await {
-                            debug!("nostr publish to {url} failed: {err:#}");
-                        }
-                        client.close(deadline).await;
-                    }
-                    Err(err) => debug!("nostr connect to {url} failed: {err:#}"),
+                let outcome = Self::run_until_dropped(
+                    Self::publish_one(url.as_str(), &event, deadline, shutdown.clone()),
+                    shutdown.clone(),
+                )
+                .await;
+                match outcome {
+                    Ok(()) => {}
+                    Err(err) => debug!("nostr publish to {url} failed: {err:#}"),
                 }
             }));
         }
@@ -381,8 +461,56 @@ impl NostrLookup {
         }
     }
 
-    /// Signs and fans out one record. The fan-out tasks are short-lived and
-    /// only carry the event and relay URLs, never a handle to the lookup.
+    /// Runs `work` until it finishes, or reports cancellation the moment the
+    /// lookup is dropped — whichever comes first. Polled on every wake-up so a
+    /// relay that answers *after* the drop is still not published to.
+    async fn run_until_dropped<F>(work: F, shutdown: Arc<Shutdown>) -> anyhow::Result<()>
+    where
+        F: std::future::Future<Output = anyhow::Result<()>>,
+    {
+        // Both futures are pinned once, outside the closure: polling a rebuilt
+        // future would restart the connect on every wake.
+        let mut work = std::pin::pin!(work);
+        let mut closed = std::pin::pin!(shutdown.closed());
+        futures_lite::future::poll_fn(|cx| {
+            use std::future::Future;
+            if let std::task::Poll::Ready(result) = work.as_mut().poll(cx) {
+                return std::task::Poll::Ready(result);
+            }
+            if closed.as_mut().poll(cx).is_ready() {
+                return std::task::Poll::Ready(Err(anyhow!(
+                    "the lookup was dropped before the publish finished"
+                )));
+            }
+            std::task::Poll::Pending
+        })
+        .await
+    }
+
+    /// One relay: connect, send, wait for `OK`, close. If the lookup is dropped
+    /// between the connect and the close, the socket is dropped instead of
+    /// sending the event.
+    async fn publish_one(
+        url: &str,
+        event: &NostrEvent,
+        deadline: time::Instant,
+        shutdown: Arc<Shutdown>,
+    ) -> anyhow::Result<()> {
+        let mut client = RelayClient::connect(url, deadline).await?;
+        if shutdown.is_closed() {
+            return Err(anyhow!(
+                "the lookup was dropped before the publish finished"
+            ));
+        }
+        client.publish(event, deadline).await?;
+        if !shutdown.is_closed() {
+            client.close(deadline).await;
+        }
+        Ok(())
+    }
+
+    /// Signs and fans out one record. The fan-out tasks carry the event, relay
+    /// URLs and the shutdown handle, never a strong handle to the lookup.
     fn publish_now(inner: &Inner, data: &EndpointData) {
         let Some(record) = inner.record_from(data) else {
             return;
@@ -392,7 +520,7 @@ impl NostrLookup {
             return;
         };
         let relays = inner.relays.clone();
-        tokio::spawn(Self::publish_all(relays, event));
+        tokio::spawn(Self::publish_all(relays, event, inner.shutdown.clone()));
     }
 
     /// The best record any relay returns for `endpoint_id`, or `None`.

@@ -96,6 +96,10 @@ export function RelayChangeGuard() {
 	const initialDnsOriginRef = useRef(dnsOrigin)
 	const initialNostrRelaysRef = useRef(nostrRelays)
 	const wasInSettingsRef = useRef(inSettings)
+	// Mirrors `inSettings` for the debounce effect's cleanup, which cannot call
+	// an effect body: it runs after the route has already changed.
+	const leavingSettingsRef = useRef(false)
+	// Set by the warning dialog's "continue": that path syncs explicitly.
 	const didSyncOnLeaveRef = useRef(false)
 
 	const relayWarningType = getRelayChangeWarningType({
@@ -124,6 +128,10 @@ export function RelayChangeGuard() {
 
 	const shouldSyncNode =
 		IS_PAIRING_CAPABLE && isNodeReady && networkSettingsChanged
+
+	// Mirrored for the timer's fire path and the cleanup, both of which run
+	// outside this render.
+	leavingSettingsRef.current = !inSettings
 
 	const entrySnapshot = useCallback(() => {
 		initialRelayModeRef.current = relayMode
@@ -231,42 +239,55 @@ export function RelayChangeGuard() {
 	}
 
 	// Push the new config to the device node a beat after an edit settles.
-	// This effect can run at all only because the guard is mounted above the
-	// settings route and survives that navigation to read `inSettings`.
+	//
+	// Running it while Settings is open keeps a relay edit applied even if the
+	// user navigates away before the debounce fires (the cleanup flushes it).
+	// Leaving with a pending warning is the one exception: the dialog decides,
+	// and `confirmLeave` syncs explicitly.
 	//
 	// Every input the sync reads is in the dependency list, or a failed attempt
 	// would wedge the sync: when the backend rejects an intermediate URL the
 	// state change to the corrected URL must re-run this effect, even though
 	// `shouldSyncNode` is still true.
 	useEffect(() => {
-		if (!inSettings) return
 		if (!shouldSyncNode) return
-		// Read inside the callback, and listed below: the sync sends
-		// discovery settings too, so a discovery edit — or a correction after
-		// a rejected intermediate URL — must restart the debounce.
+		if (!inSettings && (relayWarningType !== null || discoveryWarning)) return
+		// Read inside the callbacks, and listed below: the sync sends discovery
+		// settings too, so a discovery edit — or a correction after a rejected
+		// intermediate URL — must restart the debounce.
 		void discoveryMode
 		void pkarrRelayUrl
 		void dnsOrigin
 		void nostrRelays
 
+		const sync = () =>
+			syncNodeNetworkSettings({
+				relayMode,
+				relayUrls,
+				relayAuthToken,
+				relayFallback,
+			})
+
 		let cancelled = false
 		const id = window.setTimeout(() => {
-			if (!cancelled) {
-				void syncNodeNetworkSettings({
-					relayMode,
-					relayUrls,
-					relayAuthToken,
-					relayFallback,
-				})
-			}
+			if (!cancelled) void sync()
 		}, SYNC_DEBOUNCE_MS)
 		return () => {
 			cancelled = true
 			window.clearTimeout(id)
+			// Navigating out of Settings before the timer fires: apply the edit
+			// now rather than dropping it. `confirmLeave` already synced in that
+			// case, so the flag stops a duplicate.
+			if (leavingSettingsRef.current && !didSyncOnLeaveRef.current) {
+				void sync()
+			}
+			didSyncOnLeaveRef.current = false
 		}
 	}, [
 		inSettings,
 		shouldSyncNode,
+		relayWarningType,
+		discoveryWarning,
 		relayMode,
 		relayUrls,
 		relayAuthToken,

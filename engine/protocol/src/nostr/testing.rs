@@ -25,6 +25,9 @@ pub struct Behaviour {
     /// Accept `EVENT` silently: never send the `OK`, and never answer `REQ`.
     /// The peer keeps the socket open, so only the client's deadline ends it.
     pub silent_writes: bool,
+    /// Accept the TCP connection but never answer the WebSocket upgrade, so
+    /// the client's `connect()` stays pending until its deadline or cancellation.
+    pub stall_handshake: bool,
     /// Do not answer `REQ` (forces the client's timeout path).
     pub silent: bool,
     /// Reply to `REQ` with these raw event objects instead of stored ones.
@@ -183,6 +186,19 @@ async fn serve(
     // Held for the whole task, including the handshake: a socket that never
     // completes it still counts as open.
     let _live = LiveGuard(live);
+    if behaviour.stall_handshake {
+        // Take the TCP connection and never answer the upgrade request, like a
+        // relay that accepts the socket but hangs before the WebSocket opens.
+        // The client's `connect()` waits until its deadline or it is cancelled.
+        let mut stalled = socket;
+        let mut buf = [0u8; 1];
+        while let Ok(n) = tokio::io::AsyncReadExt::read(&mut stalled, &mut buf).await {
+            if n == 0 {
+                break;
+            }
+        }
+        return;
+    }
     let Ok((_request, mut ws)) = ServerBuilder::new().accept(socket).await else {
         return;
     };

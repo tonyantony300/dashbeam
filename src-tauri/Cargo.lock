@@ -6508,6 +6508,7 @@ dependencies = [
  "bytes",
  "data-encoding",
  "derive_more",
+ "futures-lite",
  "getrandom 0.3.4",
  "iroh",
  "iroh-blobs",

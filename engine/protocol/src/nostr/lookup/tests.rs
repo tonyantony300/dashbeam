@@ -586,6 +586,69 @@ async fn an_addressless_newer_record_does_not_hide_the_usable_one_on_same_relay(
     assert_eq!(addrs, vec!["192.0.2.7:1111".to_string()]);
 }
 
+/// A fan-out still connecting when the lookup is dropped must not deliver the
+/// event afterwards. The weak publisher loop alone would not stop it: the
+/// relay task used to be spawned untied and send once its connect returned.
+///
+/// The test keeps its own strong handle on `Inner`, so it can mimic the
+/// reconfigure's teardown window: the lookup is gone, but `Inner` (and so the
+/// fan-out) is not yet dropped. It is only dropped once the fan-out has left
+/// its connect and is waiting on the relay, and even then the event must not
+/// be sent.
+#[tokio::test]
+async fn a_pending_publish_does_not_send_to_its_relay_after_the_lookup_is_dropped() {
+    let relay = FakeRelay::spawn_with(Behaviour {
+        silent_writes: true,
+        ..Default::default()
+    })
+    .await;
+    let secret = SecretKey::from([50u8; 32]);
+    let owner = lookup_for(&secret, &[&relay.url], false);
+    let inner = owner.inner.clone();
+    let lookup = NostrLookup::from_inner(&inner);
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+
+    // The fan-out connects and sends EVENT; the relay swallows it without an
+    // `OK`, so the task sits waiting. That is the moment a reconfigure would
+    // find it.
+    let deadline = time::Instant::now() + WAIT;
+    while event_frames(&relay) == 0 {
+        assert!(
+            time::Instant::now() < deadline,
+            "the publish never reached the relay"
+        );
+        time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Reconfigure: the endpoint's lookup is dropped while the fan-out is still
+    // waiting. The fan-out must be told, even though the publisher loop's own
+    // `Weak` upgrade would still succeed here.
+    drop(lookup);
+    time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        inner.shutdown.is_closed(),
+        "dropping the lookup must cancel its in-flight fan-out"
+    );
+    assert_eq!(
+        event_frames(&relay),
+        1,
+        "nothing may be published after the drop: {:?}",
+        relay.frames()
+    );
+
+    // And with `Inner` gone as well, the publisher loop cannot start another
+    // fan-out.
+    drop(owner);
+    drop(inner);
+    time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        event_frames(&relay),
+        1,
+        "no publish may follow the lookup's drop: {:?}",
+        relay.frames()
+    );
+}
+
 #[tokio::test]
 async fn resolve_uses_the_cache_on_repeat_lookups() {
     let relay = FakeRelay::spawn().await;
