@@ -39,7 +39,7 @@ export async function selectDownloadFolder(): Promise<DownloadFolderSelectionRes
 		return { uri: path, path }
 	}
 
-	return await invoke<DownloadFolderSelectionResponse>(
+	return await invoke<DownloadFolderSelectionResponse | null>(
 		'plugin:native-utils|select_download_folder'
 	)
 }
