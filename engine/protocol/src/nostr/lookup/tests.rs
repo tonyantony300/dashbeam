@@ -486,9 +486,11 @@ async fn empty_endpoint_data_is_never_published() {
     assert!(relay.frames().is_empty(), "{:?}", relay.frames());
 }
 
-/// A burst must reach the relays as exactly one `EVENT`, including a change
-/// that lands after the debounce timer has started. Counts frames rather than
-/// stored events, which a republish replaces in place.
+/// A burst must reach the relays as exactly one `EVENT`. Counts frames rather
+/// than stored events, which a republish replaces in place.
+///
+/// Paused clock: `tokio::time::sleep` follows it, so all four publishes land
+/// inside the debounce window before the timer can fire.
 #[tokio::test(start_paused = true)]
 async fn burst_of_address_changes_publishes_once() {
     let relay = FakeRelay::spawn().await;
@@ -497,16 +499,17 @@ async fn burst_of_address_changes_publishes_once() {
     for ip in ["192.0.2.1:1", "192.0.2.2:2", "192.0.2.3:3"] {
         lookup.publish(&data_with(Some("https://relay.example.com"), Some(ip)));
     }
-    assert!(
-        wait_for_event_frames(&relay, 1, WAIT).await,
-        "first publish"
-    );
 
-    // A late change inside the debounce window: it must join the same publish.
+    // A late change before the first publish: it must join the same publish,
+    // whichever address the last frame carries.
     lookup.publish(&data_with(
         Some("https://relay.example.com"),
         Some("192.0.2.4:4"),
     ));
+    assert!(
+        wait_for_event_frames(&relay, 1, WAIT).await,
+        "first publish"
+    );
     // Twice the debounce, so any second publish it could have scheduled has
     // had its turn.
     time::sleep(PUBLISH_DEBOUNCE * 2).await;
@@ -514,6 +517,50 @@ async fn burst_of_address_changes_publishes_once() {
         event_frames(&relay),
         1,
         "the burst must collapse into one publish: {:?}",
+        relay.frames()
+    );
+}
+
+/// A change that arrives while the publisher is already sleeping through the
+/// debounce window joins that publish instead of scheduling a second one.
+///
+/// Paused time makes step 2 possible: the sleep reaches the moment the debounce
+/// timer fires, and `yield_now` passes control to the publisher task without
+/// the runtime jumping the clock past it. The change then lands in `latest`
+/// while the publisher is in its debounce sleep, and a pending notification is
+/// there too. A publisher that leaves that permit for its next wait would
+/// publish again; one that keeps its registered change future through the
+/// sleep consumes it as part of this publish.
+#[tokio::test(start_paused = true)]
+async fn a_change_during_the_debounce_joins_the_same_publish() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([47u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], false);
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.1:1"),
+    ));
+
+    // Step 1: the publisher wakes on the first change and starts the debounce.
+    time::sleep(Duration::from_millis(100)).await;
+    // Step 2: the change lands as the debounce timer fires, before the
+    // publisher resumes.
+    time::sleep(PUBLISH_DEBOUNCE).await;
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.2:2"),
+    ));
+    tokio::task::yield_now().await;
+
+    assert!(
+        wait_for_event_frames(&relay, 1, WAIT).await,
+        "first publish"
+    );
+    time::sleep(PUBLISH_DEBOUNCE * 2).await;
+    assert_eq!(
+        event_frames(&relay),
+        1,
+        "a change inside the debounce must not buy a second publish: {:?}",
         relay.frames()
     );
 }

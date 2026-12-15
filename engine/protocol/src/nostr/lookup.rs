@@ -287,8 +287,10 @@ impl NostrLookup {
         let weak = Arc::downgrade(&self.inner);
         let dirty = self.inner.dirty.clone();
         let republish_every = self.inner.republish;
+        let notify: Arc<Notify> = dirty.clone();
         tokio::spawn(async move {
             let mut republish_at = time::Instant::now() + republish_every;
+            let mut changed = Box::pin(notify.notified());
             loop {
                 // Leave before parking if the lookup went away while we were
                 // publishing; otherwise this worker would idle for a whole
@@ -300,10 +302,26 @@ impl NostrLookup {
                 // Wake on the next address change, the next republish, or the
                 // lookup being dropped.
                 let until_republish = republish_at.saturating_duration_since(time::Instant::now());
-                if time::timeout(until_republish, dirty.notified())
+                let timed_out = {
+                    let until_republish = time::sleep(until_republish);
+                    tokio::pin!(until_republish);
+                    futures_lite::future::poll_fn(|cx| {
+                        use std::future::Future;
+                        if until_republish.as_mut().poll(cx).is_ready() {
+                            return std::task::Poll::Ready(true);
+                        }
+                        if changed.as_mut().poll(cx).is_ready() {
+                            return std::task::Poll::Ready(false);
+                        }
+                        std::task::Poll::Pending
+                    })
                     .await
-                    .is_ok()
-                {
+                };
+                if !timed_out {
+                    // A change woke us; arm the next wait before this future is
+                    // re-registered, so a change that arrives while we publish
+                    // or sleep is seen by the next iteration.
+                    changed.as_mut().set(notify.notified());
                     // Address changed: coalesce the burst before publishing.
                     // A drop notification wakes us too, so leave now rather
                     // than sleeping the debounce out after a reconfigure. Only
@@ -313,6 +331,12 @@ impl NostrLookup {
                         return;
                     }
                     time::sleep(PUBLISH_DEBOUNCE).await;
+                    // `changed` stayed registered through the sleep. A change
+                    // inside the debounce is in `latest` and joins this publish,
+                    // so it must not buy a second one: re-registering the
+                    // future consumes a pending permit rather than leaving it
+                    // for the next wait.
+                    changed.as_mut().set(notify.notified());
                 }
                 // Upgrade only for the work itself. Holding this handle across
                 // the wait is what used to keep a replaced lookup alive forever.

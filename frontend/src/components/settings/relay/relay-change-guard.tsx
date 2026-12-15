@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBlocker, useLocation } from 'react-router-dom'
 import { useTranslation } from '../../../i18n'
+import { whenHydrated } from '../../../lib/persist-hydration'
 import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning'
 import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
@@ -66,13 +67,26 @@ export function RelayChangeGuard() {
 	const { isNodeReady } = useNodeCapability()
 
 	const inSettings = location.pathname.startsWith('/settings')
-	// Ignore settings writes that arrive before this visit's snapshot: on a
-	// direct page load they are the async rehydrate of saved values, not user
-	// edits.
-	const visitStartedAtRef = useRef<number | null>(null)
+	// Persisted settings load asynchronously (Tauri store). Until this flips the
+	// store holds defaults, not what the user saved, so the guard neither warns
+	// nor syncs; the snapshot is taken on the first render after hydration.
+	const [hydrated, setHydrated] = useState(() =>
+		useAppSettingStore.persist.hasHydrated()
+	)
+	useEffect(() => {
+		if (hydrated) return
+		let active = true
+		void whenHydrated(useAppSettingStore.persist).then(() => {
+			if (active) setHydrated(true)
+		})
+		return () => {
+			active = false
+		}
+	}, [hydrated])
 
-	// Snapshot of network settings when the user entered settings. Comparing
-	// against this means we only warn/sync on an actual change.
+	// Snapshot of network settings when the user entered settings (or when the
+	// store finished loading, if they were already there). Comparing against
+	// this means we only warn/sync on an actual change.
 	const initialRelayModeRef = useRef(relayMode)
 	const initialRelayFallbackRef = useRef(relayFallback)
 	const initialRelayUrlsRef = useRef(relayUrls)
@@ -133,41 +147,30 @@ export function RelayChangeGuard() {
 
 	// Snapshot on entry so warnings and the exit sync compare against what the
 	// user found when they opened Settings, not against app startup.
+	//
+	// The snapshot is never refreshed by a later render, so an edit made right
+	// after entering is not mistaken for the starting value. Persisted settings
+	// load asynchronously, though, so a visit that starts before hydration
+	// completes takes its snapshot on the hydration render instead — the single
+	// time a render may replace it.
 	useEffect(() => {
 		const wasInSettings = wasInSettingsRef.current
 		wasInSettingsRef.current = inSettings
-		if (!inSettings) {
-			visitStartedAtRef.current = null
-			return
-		}
+		if (!inSettings || !hydrated) return
 		if (wasInSettings) return
 		entrySnapshot()
-		visitStartedAtRef.current = Date.now()
-	}, [inSettings, entrySnapshot])
+	}, [inSettings, hydrated, entrySnapshot])
 
-	// Keep the snapshot current until the user changes something: the first
-	// write of the visit may be settings finishing their async load, not an
-	// edit. Without this a direct load of Settings could sync on leave with
-	// nothing changed.
+	// The app mounted straight into Settings (a reload on that route), so the
+	// effect above sees `wasInSettings` already true. Take the entry snapshot
+	// here instead, once the store is actually hydrated.
+	const hydratedOnVisitRef = useRef(false)
 	useEffect(() => {
-		if (!inSettings) {
-			visitStartedAtRef.current = null
-			return
-		}
-		if (visitStartedAtRef.current === null) {
-			// Mounted straight into Settings (a reload on that route): the
-			// effects above recorded nothing. Snapshot now and start the settle
-			// window here instead.
-			visitStartedAtRef.current = Date.now()
-			entrySnapshot()
-			return
-		}
-		if (Date.now() - visitStartedAtRef.current < 1500) {
-			entrySnapshot()
-		} else {
-			visitStartedAtRef.current = null
-		}
-	})
+		if (!inSettings || !hydrated) return
+		if (hydratedOnVisitRef.current) return
+		hydratedOnVisitRef.current = true
+		entrySnapshot()
+	}, [inSettings, hydrated, entrySnapshot])
 
 	const blocker = useBlocker(
 		useCallback(
@@ -227,14 +230,24 @@ export function RelayChangeGuard() {
 		}
 	}
 
-	// Push the new config to the device node when leaving settings without the
-	// warning dialog (e.g. URL-only or relay-list-only edits while already on
-	// custom/Nostr). This effect can run at all only because the guard is
-	// mounted above the settings route and survives that navigation.
+	// Push the new config to the device node a beat after an edit settles.
+	// This effect can run at all only because the guard is mounted above the
+	// settings route and survives that navigation to read `inSettings`.
+	//
+	// Every input the sync reads is in the dependency list, or a failed attempt
+	// would wedge the sync: when the backend rejects an intermediate URL the
+	// state change to the corrected URL must re-run this effect, even though
+	// `shouldSyncNode` is still true.
 	useEffect(() => {
 		if (!inSettings) return
 		if (!shouldSyncNode) return
-		visitStartedAtRef.current = null
+		// Read inside the callback, and listed below: the sync sends
+		// discovery settings too, so a discovery edit — or a correction after
+		// a rejected intermediate URL — must restart the debounce.
+		void discoveryMode
+		void pkarrRelayUrl
+		void dnsOrigin
+		void nostrRelays
 
 		let cancelled = false
 		const id = window.setTimeout(() => {
@@ -258,6 +271,10 @@ export function RelayChangeGuard() {
 		relayUrls,
 		relayAuthToken,
 		relayFallback,
+		discoveryMode,
+		pkarrRelayUrl,
+		dnsOrigin,
+		nostrRelays,
 	])
 
 	const dialogTitle = (() => {
