@@ -2,7 +2,9 @@
 
 use crate::daemon::{self, EXIT_ALREADY_RUNNING};
 use crate::ipc::{self, Client, Request, StartedBy, StatusInfo, WaitResult};
-use crate::prompt::{display_safe as safe, display_safe_multiline, format_bytes, TtyApprover};
+use crate::prompt::{
+    display_safe as safe, display_safe_multiline, format_bytes, short_fingerprint, TtyApprover,
+};
 use agent::approver::{Approver, DenyAll};
 use agent::config::AgentConfig;
 use agent::inbound::PendingInvite;
@@ -715,10 +717,7 @@ async fn resolve_invite(c: &mut Client, query: Option<&str>) -> Result<(String, 
             Some(n) => safe(&n),
             None => format!("unpaired device calling itself {}", safe(&p.sender_name)),
         };
-        format!(
-            "{name} ({})",
-            crate::prompt::short_fingerprint(&p.endpoint_id)
-        )
+        format!("{name} ({})", short_fingerprint(&p.endpoint_id))
     };
     let list = |ps: &[&PendingInvite]| {
         ps.iter()
@@ -1000,7 +999,10 @@ async fn status(dir: &Path, json: bool) -> Result<i32> {
             st.info.pid, st.uptime_secs
         );
         println!("  name       {}", st.info.node.display_name);
-        println!("  id         {}", st.info.node.endpoint_id);
+        println!(
+            "  code       {}",
+            short_fingerprint(&st.info.node.endpoint_id)
+        );
         println!("  data dir   {}", st.info.data_dir.display());
         println!("  receive    {}", st.receive_dir.display());
         println!(
@@ -1119,10 +1121,14 @@ async fn pair(dir: &Path, args: PairArgs, json: bool) -> Result<i32> {
             if json {
                 println!("{delivered}");
             } else {
+                let me: DeviceInfo = c.call(Request::Identity).await?;
+                let device = safe(&device);
                 eprintln!(
-                    "pair request sent to {}; waiting for it to accept (Ctrl-C stops waiting)…",
-                    safe(&device)
+                    "pair request sent to {device}; it should show \"{}\" with verification code {}",
+                    safe(&me.display_name),
+                    short_fingerprint(&me.endpoint_id)
                 );
+                eprintln!("waiting for {device} to accept (Ctrl-C stops waiting)…");
             }
             let deadline = tokio::time::Instant::now() + NEARBY_PAIR_WAIT;
             match wait_paired(&mut c, &before, deadline, json).await? {
@@ -1180,7 +1186,7 @@ fn print_paired(devices: &[&PairedDeviceInfo]) {
         println!(
             "paired with {} ({})",
             safe(&d.display_name),
-            safe(&d.endpoint_id)
+            short_fingerprint(&d.endpoint_id)
         );
     }
 }
@@ -1209,7 +1215,7 @@ async fn trust(dir: &Path, device: String, trusted: bool, json: bool) -> Result<
         println!(
             "{} ({}) is now {what}",
             safe(&d.display_name),
-            safe(&d.endpoint_id)
+            short_fingerprint(&d.endpoint_id)
         );
     })
 }
@@ -1232,7 +1238,7 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
                         "{}  {} ({})  {what}",
                         short_id(&p.invite_id),
                         safe(&p.sender_name),
-                        crate::prompt::short_fingerprint(&p.endpoint_id),
+                        short_fingerprint(&p.endpoint_id),
                     );
                     match &p.text_preview {
                         Some(text) => println!("    {}", display_safe_multiline(text)),
@@ -1252,7 +1258,10 @@ async fn inbox(dir: &Path, action: Option<InboxAction>, json: bool) -> Result<i3
             let save_to = save_dir(out)?;
             let (invite_id, from) = resolve_invite(&mut c, invite.as_deref()).await?;
             if !json {
-                eprintln!("accepting from {from} into {}", safe(&save_to.display().to_string()));
+                eprintln!(
+                    "accepting from {from} into {}",
+                    safe(&save_to.display().to_string())
+                );
             }
             let rec: TransferRecord = c
                 .call(Request::AcceptIncoming {
@@ -1359,7 +1368,7 @@ fn print_devices(devices: &[PairedDeviceInfo]) {
             "{}  [{}]  {online}  {trusted}  {}{status}",
             safe(&d.display_name),
             safe(&d.device_type),
-            safe(&d.endpoint_id)
+            short_fingerprint(&d.endpoint_id)
         );
     }
 }
@@ -1371,12 +1380,7 @@ fn print_nearby(nearby: &[Value]) {
     for d in nearby {
         let s = |k: &str| safe(d[k].as_str().unwrap_or("?"));
         let name = safe(d["displayName"].as_str().unwrap_or("(unidentified)"));
-        println!(
-            "{name}  [{}]  {}  {}",
-            s("deviceType"),
-            s("fingerprint"),
-            s("endpointId")
-        );
+        println!("{name}  [{}]  {}", s("deviceType"), s("fingerprint"));
     }
 }
 
@@ -1446,7 +1450,12 @@ mod tests {
         }
         match parse(&["inbox", "accept"]).unwrap() {
             Cmd::Inbox {
-                action: Some(InboxAction::Accept { invite, out, no_wait }),
+                action:
+                    Some(InboxAction::Accept {
+                        invite,
+                        out,
+                        no_wait,
+                    }),
             } => assert!(invite.is_none() && out.is_none() && !no_wait),
             other => panic!("unexpected {other:?}"),
         }
@@ -1459,7 +1468,10 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         };
         assert_eq!(args(&["pair"]), (None, false, None, None));
-        assert_eq!(args(&["pair", "--ttl", "60"]), (None, false, None, Some(60)));
+        assert_eq!(
+            args(&["pair", "--ttl", "60"]),
+            (None, false, None, Some(60))
+        );
         assert_eq!(args(&["pair", "Laptop"]).0.as_deref(), Some("Laptop"));
         // The old flags still work.
         assert!(args(&["pair", "--host"]).1);

@@ -27,9 +27,11 @@ pub fn display_safe_multiline(s: &str) -> String {
         .collect()
 }
 
-/// First 8 hex chars of an endpoint id, shown next to names in prompts.
+/// The verification code of an endpoint id (`BEFW-7AY2-KH4C`), the same one
+/// the apps and `dashbeam nearby` show; the first 8 chars of anything else.
 pub fn short_fingerprint(endpoint_id: &str) -> String {
-    display_safe(endpoint_id).chars().take(8).collect()
+    engine::short_fingerprint(endpoint_id)
+        .unwrap_or_else(|| display_safe(endpoint_id).chars().take(8).collect())
 }
 
 /// `y`/`yes` (any case) is yes; anything else, including empty, is no.
@@ -120,9 +122,9 @@ impl Drop for OpenQuestion {
 #[async_trait]
 impl Approver for TtyApprover {
     async fn approve_pairing(&self, name: &str, endpoint_id: &str) -> bool {
+        let name = display_safe(name);
         let q = format!(
-            "Pair with \"{}\" ({})?",
-            display_safe(name),
+            "\"{name}\" wants to pair, verification code {}. Check that {name} shows the same code. Pair?",
             short_fingerprint(endpoint_id)
         );
         self.ask(&q).await
@@ -177,6 +179,10 @@ mod tests {
         assert!(!parse_answer("n"));
         assert!(!parse_answer("yep"));
         assert_eq!(short_fingerprint("0123456789abcdef"), "01234567");
+        assert_eq!(
+            short_fingerprint("090b6f831a51f8297d32bba1249f80c2d0c92f3664a0ad70adf2a50839f72564"),
+            "BEFW-7AY2-KH4C"
+        );
         assert_eq!(format_bytes(999), "999 B");
         assert_eq!(format_bytes(1_500_000), "1.5 MB");
     }

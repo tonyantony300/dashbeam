@@ -25,11 +25,11 @@ impl fmt::Display for ResolveError {
             Self::Ambiguous { query, candidates } => {
                 write!(
                     f,
-                    "\"{query}\" matches {} paired devices; use an endpoint id:",
+                    "\"{query}\" matches {} paired devices; name one by its verification code:",
                     candidates.len()
                 )?;
                 for (name, id) in candidates {
-                    write!(f, "\n  {name} ({id})")?;
+                    write!(f, "\n  {name} ({})", id_label(id))?;
                 }
                 Ok(())
             }
@@ -44,11 +44,11 @@ impl ResolveError {
             Self::NotFound { query } => format!("no nearby device matches \"{query}\""),
             Self::Ambiguous { query, candidates } => {
                 let mut msg = format!(
-                    "\"{query}\" matches {} nearby devices; use an endpoint id:",
+                    "\"{query}\" matches {} nearby devices; name one by its verification code:",
                     candidates.len()
                 );
                 for (name, id) in candidates {
-                    msg.push_str(&format!("\n  {name} ({id})"));
+                    msg.push_str(&format!("\n  {name} ({})", id_label(id)));
                 }
                 msg
             }
@@ -58,8 +58,28 @@ impl ResolveError {
 
 impl std::error::Error for ResolveError {}
 
-/// Exact endpoint id, then case-insensitive display name, then a unique
-/// endpoint-id prefix of at least 4 chars. Never guesses between matches.
+/// How a person sees a device id: its verification code (`BEFW-7AY2-KH4C`),
+/// or the id itself when it isn't a valid endpoint id.
+pub fn id_label(endpoint_id: &str) -> String {
+    engine::short_fingerprint(endpoint_id).unwrap_or_else(|| endpoint_id.to_string())
+}
+
+/// `query` read as a verification code: 12 base32 chars, dashes, spaces and
+/// case ignored.
+fn is_code_of(query: &str, endpoint_id: &str) -> bool {
+    let norm = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !matches!(c, '-' | ' '))
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    let q = norm(query);
+    q.len() == 12 && engine::short_fingerprint(endpoint_id).is_some_and(|fp| norm(&fp) == q)
+}
+
+/// Exact endpoint id or verification code, then case-insensitive display
+/// name, then a unique endpoint-id prefix of at least 4 chars. Never guesses
+/// between matches.
 pub fn resolve_device(
     devices: &[PairedDeviceInfo],
     query: &str,
@@ -83,7 +103,7 @@ pub fn resolve_index(entries: &[(&str, &str)], query: &str) -> Result<usize, Res
     }
     if let Some(i) = entries
         .iter()
-        .position(|(id, _)| id.eq_ignore_ascii_case(q))
+        .position(|(id, _)| id.eq_ignore_ascii_case(q) || is_code_of(q, id))
     {
         return Ok(i);
     }
@@ -198,6 +218,29 @@ mod tests {
     fn short_prefix_rejected() {
         let err = resolve_device(&fixture(), "bbb").unwrap_err();
         assert!(matches!(err, ResolveError::NotFound { .. }));
+    }
+
+    #[test]
+    fn resolves_by_verification_code() {
+        let id = "090b6f831a51f8297d32bba1249f80c2d0c92f3664a0ad70adf2a50839f72564";
+        let mut devices = fixture();
+        devices.push(dev("windows", id));
+        let fp = engine::short_fingerprint(id).unwrap();
+        assert_eq!(fp, "BEFW-7AY2-KH4C");
+        for q in [fp.as_str(), "befw7ay2kh4c", "BEFW 7AY2 KH4C"] {
+            assert_eq!(resolve_device(&devices, q).unwrap().endpoint_id, id, "{q}");
+        }
+        // Part of a code is not a code.
+        assert!(resolve_device(&devices, "BEFW-7AY2").is_err());
+    }
+
+    #[test]
+    fn ambiguous_names_list_verification_codes() {
+        let id = "090b6f831a51f8297d32bba1249f80c2d0c92f3664a0ad70adf2a50839f72564";
+        let devices = vec![dev("mac", id), dev("mac", "cccc4444")];
+        let msg = resolve_device(&devices, "mac").unwrap_err().to_string();
+        assert!(msg.contains("mac (BEFW-7AY2-KH4C)"), "{msg}");
+        assert!(msg.contains("mac (cccc4444)"), "{msg}");
     }
 
     #[test]
