@@ -11,7 +11,7 @@ use agent::inbound::PendingInvite;
 use agent::lock::NodeLock;
 use agent::messages::Message;
 use agent::pairing::{PairNearbyResult, PairOutcome, PairRequest, PairRequests, PairTarget};
-use agent::registry::{Direction, TransferRecord, TransferStatus};
+use agent::registry::{Direction, TransferKind, TransferRecord, TransferStatus};
 use agent::{AgentOptions, AgentService};
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -91,12 +91,16 @@ pub enum Cmd {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Download a ticket into the current folder (or `--out`).
+    /// Receive into the current folder (or `--out`): a ticket, or with none,
+    /// the next send from a paired device.
     Receive {
-        ticket: String,
+        ticket: Option<String>,
         /// Folder to save into (default: the current folder).
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
+        /// Accept the next send without asking (needed off a terminal).
+        #[arg(short, long, conflicts_with = "ticket")]
+        yes: bool,
         /// Return once queued instead of waiting for the result.
         #[arg(long)]
         no_wait: bool,
@@ -312,7 +316,14 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
             finish_transfer(&dir, &mut c, rec, false, json, TransferStatus::Delivered).await
         }
         Cmd::Receive {
-            ticket,
+            ticket: None,
+            out,
+            yes,
+            no_wait,
+            ..
+        } => receive_next(&dir, out, yes, no_wait, json).await,
+        Cmd::Receive {
+            ticket: Some(ticket),
             out,
             no_wait,
             ..
@@ -421,7 +432,7 @@ fn status_str(s: TransferStatus) -> String {
 const EXIT_INTERRUPTED: i32 = 130;
 
 /// Prints `rec` and returns (`no_wait`), or follows it to the end: status
-/// changes, a progress line on a terminal, and Ctrl-C cancels it.
+/// changes, a progress line on a terminal, a summary, and Ctrl-C cancels it.
 async fn finish_transfer(
     dir: &Path,
     c: &mut Client,
@@ -432,7 +443,7 @@ async fn finish_transfer(
 ) -> Result<i32> {
     if no_wait {
         emit(json, &rec, || {
-            println!("{} {}", rec.id, status_str(rec.status));
+            println!("{} {}", short_id(&rec.id), status_str(rec.status));
             if let Some(e) = &rec.error {
                 eprintln!("dashbeam: {}", display_safe_multiline(e));
             }
@@ -443,7 +454,7 @@ async fn finish_transfer(
     }
     let mut out = Follow::new(!json && std::io::stderr().is_terminal());
     if !json {
-        eprintln!("transfer {}", rec.id);
+        out.peer_runs_cli = peer_runs_cli(c, &rec).await;
         out.status(&rec);
     }
     let id = rec.id.clone();
@@ -486,12 +497,22 @@ async fn finish_transfer(
     };
     out.clear();
     emit(json, &rec, || {
-        println!("{}", status_str(rec.status));
+        if rec.status == success {
+            eprintln!("{}", out.summary(&rec));
+        } else if rec.kind == TransferKind::Ticket
+            && rec.direction == Direction::Outbound
+            && rec.status == TransferStatus::Cancelled
+        {
+            eprintln!("ticket revoked");
+        } else {
+            match &rec.error {
+                Some(e) => eprintln!("{}: {}", status_str(rec.status), display_safe_multiline(e)),
+                None => eprintln!("{}", status_str(rec.status)),
+            }
+        }
+        // Paths on stdout, so `dashbeam receive … | xargs open` works.
         for p in &rec.saved_paths {
             println!("{}", safe(&p.display().to_string()));
-        }
-        if let Some(e) = &rec.error {
-            eprintln!("dashbeam: {}", display_safe_multiline(e));
         }
     })?;
     Ok(if rec.status == success {
@@ -501,6 +522,20 @@ async fn finish_transfer(
     } else {
         1
     })
+}
+
+/// Whether the device `rec` goes to is another `dashbeam` (so the hint names
+/// `dashbeam receive`) rather than an app; `None` when unknown.
+async fn peer_runs_cli(c: &mut Client, rec: &TransferRecord) -> Option<bool> {
+    if rec.direction != Direction::Outbound || rec.kind != TransferKind::Paired {
+        return None;
+    }
+    let id = rec.peer.as_ref()?.endpoint_id.clone()?;
+    let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await.ok()?;
+    let d = devices
+        .iter()
+        .find(|d| d.endpoint_id.eq_ignore_ascii_case(&id))?;
+    Some(d.device_type == agent::service::AGENT_DEVICE_TYPE)
 }
 
 /// What `finish_transfer` shows on stderr while it waits.
@@ -513,6 +548,10 @@ struct Follow {
     /// Last `(bytes_done, when)`, for the speed.
     last: Option<(u64, std::time::Instant)>,
     speed: f64,
+    /// When following began, and when bytes started to move.
+    began: std::time::Instant,
+    moving: Option<std::time::Instant>,
+    peer_runs_cli: Option<bool>,
 }
 
 impl Follow {
@@ -523,6 +562,9 @@ impl Follow {
             drawn: 0,
             last: None,
             speed: 0.0,
+            began: std::time::Instant::now(),
+            moving: None,
+            peer_runs_cli: None,
         }
     }
 
@@ -539,13 +581,13 @@ impl Follow {
     /// One line per status change, with a hint where waiting can take long.
     fn status(&mut self, rec: &TransferRecord) {
         self.shown = Some(rec.status);
-        let peer = rec
-            .peer
-            .as_ref()
-            .and_then(|p| p.name.clone())
-            .unwrap_or_else(|| "the device".into());
-        let peer = safe(&peer);
+        if rec.status == TransferStatus::Transferring {
+            self.moving.get_or_insert_with(std::time::Instant::now);
+        }
+        let peer = safe(&peer_name(rec));
         match rec.status {
+            // Over in a moment; the next status says more.
+            TransferStatus::Queued | TransferStatus::Starting => {}
             TransferStatus::WaitingForDevice => {
                 let left = rec
                     .expires_at_ms
@@ -558,6 +600,11 @@ impl Follow {
             }
             TransferStatus::WaitingForAccept => {
                 eprintln!("waiting for {peer} to accept (Ctrl-C cancels)");
+                match self.peer_runs_cli {
+                    Some(true) => eprintln!("on {peer}, run: dashbeam receive"),
+                    Some(false) => eprintln!("on {peer}, accept it in the app"),
+                    None => {}
+                }
             }
             TransferStatus::WaitingForDownload => {
                 eprintln!("waiting for it to be downloaded (Ctrl-C revokes the ticket)");
@@ -569,6 +616,36 @@ impl Follow {
                 None => eprintln!("{}", status_str(s)),
             },
         }
+    }
+
+    /// `sent report.pdf (2.1 MB) to windows in 3 s, 700.0 KB/s` and the like.
+    fn summary(&self, rec: &TransferRecord) -> String {
+        let peer = safe(&peer_name(rec));
+        if rec.message {
+            return format!("delivered to {peer}");
+        }
+        let what = match rec.file_names.as_slice() {
+            [one] => safe(one),
+            names => format!("{} items", names.len()),
+        };
+        let mut line = match (rec.direction, rec.kind) {
+            (Direction::Outbound, TransferKind::Paired) => format!("sent {what} to {peer}"),
+            (Direction::Outbound, TransferKind::Ticket) => format!("{what} was downloaded"),
+            (Direction::Inbound, TransferKind::Paired) => format!("received {what} from {peer}"),
+            (Direction::Inbound, TransferKind::Ticket) => format!("received {what}"),
+        };
+        if rec.total_bytes > 0 {
+            line.push_str(&format!(" ({})", format_bytes(rec.total_bytes)));
+        }
+        let secs = self.moving.unwrap_or(self.began).elapsed().as_secs_f64();
+        if secs >= 1.0 {
+            line.push_str(&format!(" in {}", format_duration(secs.round() as u64)));
+            if rec.total_bytes > 0 {
+                let rate = (rec.total_bytes as f64 / secs) as u64;
+                line.push_str(&format!(", {}/s", format_bytes(rate)));
+            }
+        }
+        line
     }
 
     fn draw(&mut self, done: u64, total: u64) {
@@ -589,14 +666,11 @@ impl Follow {
         let pct = (done.min(total) as f64 / total as f64 * 100.0) as u32;
         let mut line = format!(
             "transferring {pct}%  {} / {}",
-            crate::prompt::format_bytes(done),
-            crate::prompt::format_bytes(total)
+            format_bytes(done),
+            format_bytes(total)
         );
         if self.speed > 0.0 {
-            line.push_str(&format!(
-                "  {}/s",
-                crate::prompt::format_bytes(self.speed as u64)
-            ));
+            line.push_str(&format!("  {}/s", format_bytes(self.speed as u64)));
         }
         // `\r` and padding instead of escape codes, so old Windows consoles work too.
         let pad = self.drawn.saturating_sub(line.chars().count());
@@ -610,6 +684,14 @@ impl Follow {
             self.drawn = 0;
         }
     }
+}
+
+/// The other side's name as the record has it.
+fn peer_name(rec: &TransferRecord) -> String {
+    rec.peer
+        .as_ref()
+        .and_then(|p| p.name.clone())
+        .unwrap_or_else(|| "the device".into())
 }
 
 /// Ctrl-C presses, caught by one long-lived listener so none is missed
@@ -1486,6 +1568,140 @@ async fn pair_request_hint(c: &mut Client, query: Option<&str>) -> Result<Option
     }))
 }
 
+/// `dashbeam receive` with no ticket: waits for the next send from a paired
+/// device, asks (unless `yes`), and downloads it into the current folder (or
+/// `out`). A trusted device's send, which needs no answer, is followed into
+/// the receive folder instead.
+async fn receive_next(
+    dir: &Path,
+    out: Option<PathBuf>,
+    yes: bool,
+    no_wait: bool,
+    json: bool,
+) -> Result<i32> {
+    let ask = !yes;
+    if ask && (json || !std::io::stdin().is_terminal()) {
+        bail!("not on a terminal, so nobody can answer; pass --yes to accept the next send");
+    }
+    let save_to = save_dir(out)?;
+    let mut c = node(dir).await?;
+    let inbound = |after_seq| Request::ListTransfers {
+        after_seq,
+        direction: Some(Direction::Inbound),
+    };
+    // Only transfers that start from now on; invites already waiting count.
+    // A record's seq moves on every update, so earlier ones are known by id.
+    let earlier: Vec<TransferRecord> = c.call(inbound(None)).await?;
+    let base = earlier.iter().map(|r| r.seq).max();
+    let earlier: std::collections::HashSet<String> = earlier.into_iter().map(|r| r.id).collect();
+    let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
+    if !json {
+        eprintln!(
+            "waiting for a paired device to send (Ctrl-C stops); saving into {}",
+            safe(&save_to.display().to_string())
+        );
+        if devices.iter().any(|d| d.trusted) {
+            let st: StatusInfo = c.call(Request::Status).await?;
+            eprintln!(
+                "trusted devices skip the question and save into {}",
+                safe(&st.receive_dir.display().to_string())
+            );
+        }
+    }
+    let mut noted = std::collections::HashSet::new();
+    let mut ctrl_c = Interrupts::listen();
+    loop {
+        let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
+        let paired = |id: &str| {
+            devices
+                .iter()
+                .find(|d| d.pairing_status.is_active() && d.endpoint_id.eq_ignore_ascii_case(id))
+        };
+        let mut pending: Vec<PendingInvite> = c.call(Request::ListIncoming).await?;
+        pending.sort_by_key(|p| p.received_at_ms);
+        for p in pending.iter().filter(|p| p.text_preview.is_none()) {
+            let Some(d) = paired(&p.endpoint_id) else {
+                if noted.insert(p.invite_id.clone()) && !json {
+                    eprintln!(
+                        "{} ({}), not paired, wants to send {} file(s); see `dashbeam inbox`",
+                        safe(&p.sender_name),
+                        short_fingerprint(&p.endpoint_id),
+                        p.file_count
+                    );
+                }
+                continue;
+            };
+            let from = format!(
+                "{} ({})",
+                safe(&d.display_name),
+                short_fingerprint(&p.endpoint_id)
+            );
+            let names = invite_names(&mut c, p).await?;
+            let what = match names.as_slice() {
+                [] if p.file_count == 1 => "1 file".to_string(),
+                [] => format!("{} files", p.file_count),
+                [one] => safe(one),
+                names => format!("{} items: {}", names.len(), safe(&names.join(", "))),
+            };
+            let what = format!("{what} ({})", format_bytes(p.total_size));
+            if ask && !crate::prompt::ask_yes_no(format!("Accept {what} from {from}?")).await {
+                let _: Value = c
+                    .call(Request::DeclineIncoming {
+                        invite_id: p.invite_id.clone(),
+                    })
+                    .await?;
+                eprintln!("declined {from}");
+                return Ok(1);
+            }
+            let rec: TransferRecord = c
+                .call(Request::AcceptIncoming {
+                    invite_id: p.invite_id.clone(),
+                    dir: Some(save_to.clone()),
+                })
+                .await?;
+            return finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received)
+                .await;
+        }
+        // A trusted device's send started without asking.
+        let started: Vec<TransferRecord> = c.call(inbound(base)).await?;
+        if let Some(rec) = started
+            .into_iter()
+            .find(|r| !r.message && !earlier.contains(&r.id))
+        {
+            if !json {
+                eprintln!("receiving from {}", safe(&peer_name(&rec)));
+            }
+            return finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received)
+                .await;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+            () = ctrl_c.next() => {
+                eprintln!("stopped waiting");
+                return Ok(EXIT_INTERRUPTED);
+            }
+        }
+    }
+}
+
+/// An invite's file names, which arrive a moment after the invite: waits up
+/// to 2 s for them, else returns none.
+async fn invite_names(c: &mut Client, p: &PendingInvite) -> Result<Vec<String>> {
+    let mut names = p.file_names.clone();
+    for _ in 0..8 {
+        if !names.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let now: Vec<PendingInvite> = c.call(Request::ListIncoming).await?;
+        match now.into_iter().find(|n| n.invite_id == p.invite_id) {
+            Some(n) => names = n.file_names,
+            None => break,
+        }
+    }
+    Ok(names)
+}
+
 async fn msg(dir: &Path, action: MsgAction, json: bool) -> Result<i32> {
     let mut c = node(dir).await?;
     match action {
@@ -1666,6 +1882,19 @@ mod tests {
             } => assert!(invite.is_none() && out.is_none() && !no_wait),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn receive_without_a_ticket_waits_for_a_send() {
+        let args = |a: &[&str]| match parse(a).unwrap() {
+            Cmd::Receive { ticket, yes, .. } => (ticket, yes),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(args(&["receive"]), (None, false));
+        assert_eq!(args(&["receive", "-y"]), (None, true));
+        assert_eq!(args(&["receive", "t"]), (Some("t".into()), false));
+        // `--yes` answers the question a ticket never asks.
+        assert!(parse(&["receive", "t", "--yes"]).is_err());
     }
 
     #[test]

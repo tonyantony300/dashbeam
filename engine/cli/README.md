@@ -39,7 +39,7 @@ The code can contain quotes, so wrap it in single quotes. Windows PowerShell 5.1
 dashbeam send "Office PC" ./report.pdf    # files or folders; shows progress, Ctrl-C cancels
 ```
 
-The other device accepts with `dashbeam inbox accept`, which saves into the folder it runs in (the apps show a prompt). For your own devices, skip that step: `dashbeam trust "Office PC"` on the receiving side, and its files arrive by themselves in `Downloads/DashBeam/<sender>/`.
+On the other device run `dashbeam receive`: it waits for the send, asks y/N, and saves into the folder it runs in (the apps show a prompt). For your own devices, skip that step: `dashbeam trust "Office PC"` on the receiving side, and its files arrive by themselves in `Downloads/DashBeam/<sender>/`.
 
 ### 3. Someone who isn't paired: a one-time ticket
 
@@ -122,13 +122,16 @@ trust = true                       # also auto-accept its files (default false)
 dashbeam send "My Phone" ./report.pdf         # files and folders, several at once
 dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket, waits until it is downloaded
 dashbeam receive <ticket> [--out DIR]         # saves into the current folder
+dashbeam receive [--yes] [--out DIR]          # waits for the next send from a paired device
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
 dashbeam inbox accept [<invite>]              # or: decline; id, start of id, or paired device name
 dashbeam cancel <transfer>                    # id or the start of it
 ```
 
-`send`, `share`, `receive`, `inbox accept` and `msg send` wait for the result and show progress. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer, or revokes a shared ticket (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id (for `share`, the ticket); follow it with `dashbeam transfers`. In a script, `ticket=$(dashbeam share --no-wait file)` captures the ticket without waiting.
+`send`, `share`, `receive`, `inbox accept` and `msg send` wait for the result, show progress, and end with a summary (what, how big, how long). Saved paths go to stdout, one per line. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer, or revokes a shared ticket (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id (for `share`, the ticket); follow it with `dashbeam transfers`. In a script, `ticket=$(dashbeam share --no-wait file)` captures the ticket without waiting.
+
+`dashbeam receive` with no ticket takes the oldest invite from a paired device (waiting already, or the next to arrive), shows its files, size and sender's verification code, and asks y/N; `--yes` accepts without asking and is needed off a terminal. If a trusted device sends instead, it follows that transfer into the receive dir. Messages and invites from unpaired devices are left in `dashbeam inbox`.
 
 Ids in `transfers` and `inbox` are shortened; any unique start of an id works wherever one is asked for. `inbox accept` with nothing after it takes the only pending invite, and a paired device's name (as `dashbeam devices` shows it) picks its invite. An invite from an unpaired nearby device, which names itself, must be picked by id.
 
