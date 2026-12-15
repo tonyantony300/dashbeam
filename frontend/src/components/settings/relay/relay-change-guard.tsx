@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n'
 import { whenHydrated } from '../../../lib/persist-hydration'
 import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning'
 import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
+import { canSyncNetworkSettings } from '../../../lib/relay-change-sync'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
 import { getDiscoveryConfigArg } from '../../../lib/discovery'
 import { reconfigureNodeRelay } from '../../../lib/pairing-api'
@@ -23,34 +24,23 @@ import { Button } from '../../ui/button'
 /**
  * Pushes the current network settings to the device node.
  *
- * `resolveOnly` turns off publishing for the modes that have such a switch.
- * Discovery does not need this device to publish: the other side answers
- * lookups itself. Only the pkarr mode can currently be told to stop, by
- * omitting the relay URL (`buildDiscoveryConfigArg` already does that for a
- * blank `pkarrRelayUrl`); the Nostr lookup has no resolve-only builder yet.
+ * The discovery config goes out exactly as the settings hold it. A custom
+ * mode needs its pkarr URL and the backend rejects the request without one,
+ * so the caller decides *when* to sync (see `canSyncNetworkSettings`) rather
+ * than stripping fields out of a valid configuration here.
  */
-function syncNodeNetworkSettings(
-	args: {
-		relayMode: 'default' | 'custom' | 'disabled'
-		relayUrls: string[]
-		relayAuthToken: string
-		relayFallback: 'strict' | 'public'
-	},
-	resolveOnly: boolean
-) {
-	const discovery = { ...getDiscoveryConfigArg() }
-	if (resolveOnly && discovery.mode === 'custom') {
-		discovery.pkarr_relay_url = null
-		discovery.dns_origin = null
-	}
-	return reconfigureNodeRelay(buildRelayConfigArg(args), discovery).catch(
-		(error) => {
-			console.warn(
-				'Failed to reconfigure device node network settings:',
-				error
-			)
-		}
-	)
+function syncNodeNetworkSettings(args: {
+	relayMode: 'default' | 'custom' | 'disabled'
+	relayUrls: string[]
+	relayAuthToken: string
+	relayFallback: 'strict' | 'public'
+}) {
+	return reconfigureNodeRelay(
+		buildRelayConfigArg(args),
+		getDiscoveryConfigArg()
+	).catch((error) => {
+		console.warn('Failed to reconfigure device node network settings:', error)
+	})
 }
 
 /**
@@ -248,17 +238,14 @@ export function RelayChangeGuard() {
 			didSyncOnLeaveRef.current = true
 			blocker.proceed()
 			if (IS_PAIRING_CAPABLE && isNodeReady) {
-				void syncNodeNetworkSettings(
-					{
-						relayMode,
-						relayUrls,
-						relayAuthToken,
-						relayFallback,
-					},
-					// Leaving through the warning is the only case where the
-					// change was confirmed: switch custom discovery on.
-					false
-				)
+				// Confirmed: the dialog's "continue" is the only path that
+				// applies a newly chosen discovery mode.
+				void syncNodeNetworkSettings({
+					relayMode,
+					relayUrls,
+					relayAuthToken,
+					relayFallback,
+				})
 			}
 		}
 	}
@@ -276,7 +263,15 @@ export function RelayChangeGuard() {
 	// `shouldSyncNode` is still true.
 	useEffect(() => {
 		if (!shouldSyncNode) return
-		if (!inSettings && (relayWarningType !== null || discoveryWarning)) return
+		if (
+			!canSyncNetworkSettings({
+				inSettings,
+				relayWarning: relayWarningType !== null,
+				discoveryWarning,
+			})
+		) {
+			return
+		}
 		// Read inside the callbacks, and listed below: the sync sends discovery
 		// settings too, so a discovery edit — or a correction after a rejected
 		// intermediate URL — must restart the debounce.
@@ -285,18 +280,15 @@ export function RelayChangeGuard() {
 		void dnsOrigin
 		void nostrRelays
 
-		// Not confirmed by the dialog: an unconfirmed switch to custom
-		// discovery stays resolve-only, as the warning promises.
+		// Confirmed custom (custom in the entry snapshot) sends its real URL;
+		// an unconfirmed switch to custom is held back for the dialog above.
 		const sync = () =>
-			syncNodeNetworkSettings(
-				{
-					relayMode,
-					relayUrls,
-					relayAuthToken,
-					relayFallback,
-				},
-				true
-			)
+			syncNodeNetworkSettings({
+				relayMode,
+				relayUrls,
+				relayAuthToken,
+				relayFallback,
+			})
 
 		let cancelled = false
 		const id = window.setTimeout(() => {
