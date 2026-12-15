@@ -463,10 +463,22 @@
           "markdownDescription": "Denies the write_text_to_uri command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-select-download-folder`\n- `allow-select-send-document`\n- `allow-select-send-folder`\n- `allow-consume-share-intent`\n- `allow-cancel-job`\n- `allow-export-to-tree`\n- `allow-open-download-folder`\n- `allow-export-to-media-store`\n- `allow-open-download-target`\n- `allow-get-window-insets`\n- `allow-start-presence-service`\n- `allow-stop-presence-service`\n- `allow-write-text-to-uri`\n- `allow-fetch-update-manifest`",
+          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-select-download-folder`\n- `allow-select-send-document`\n- `allow-select-send-folder`\n- `allow-consume-share-intent`\n- `allow-cancel-job`\n- `allow-export-to-tree`\n- `allow-open-download-folder`\n- `allow-export-to-media-store`\n- `allow-open-download-target`\n- `allow-get-window-insets`\n- `allow-start-presence-service`\n- `allow-stop-presence-service`\n- `allow-write-text-to-uri`\n- `allow-fetch-update-manifest`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-select-download-folder`\n- `allow-select-send-document`\n- `allow-select-send-folder`\n- `allow-consume-share-intent`\n- `allow-cancel-job`\n- `allow-export-to-tree`\n- `allow-open-download-folder`\n- `allow-export-to-media-store`\n- `allow-open-download-target`\n- `allow-get-window-insets`\n- `allow-start-presence-service`\n- `allow-stop-presence-service`\n- `allow-write-text-to-uri`\n- `allow-fetch-update-manifest`"
+          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-select-download-folder`\n- `allow-select-send-document`\n- `allow-select-send-folder`\n- `allow-consume-share-intent`\n- `allow-cancel-job`\n- `allow-export-to-tree`\n- `allow-open-download-folder`\n- `allow-export-to-media-store`\n- `allow-open-download-target`\n- `allow-get-window-insets`\n- `allow-start-presence-service`\n- `allow-stop-presence-service`\n- `allow-write-text-to-uri`\n- `allow-fetch-update-manifest`\n- `allow-register-listener`\n- `allow-remove-listener`"
+        },
+        {
+          "description": "Allows registering native-utils event listeners on Android.",
+          "type": "string",
+          "const": "allow-register-listener",
+          "markdownDescription": "Allows registering native-utils event listeners on Android."
+        },
+        {
+          "description": "Allows removing native-utils event listeners on Android.",
+          "type": "string",
+          "const": "allow-remove-listener",
+          "markdownDescription": "Allows removing native-utils event listeners on Android."
         }
       ]
     }

@@ -1,0 +1,15 @@
+diff --git a/src-tauri/gen/android/app/build.gradle.kts b/src-tauri/gen/android/app/build.gradle.kts
+--- a/src-tauri/gen/android/app/build.gradle.kts
++++ b/src-tauri/gen/android/app/build.gradle.kts
+@@ -72,4 +72,11 @@
+ dependencies {
++    constraints {
++        // dynamicanimation 1.1.0 references ValueAnimator.DurationScaleChangeListener,
++        // which is unavailable before API 33 and breaks class verification on Android 9.
++        implementation("androidx.dynamicanimation:dynamicanimation:1.0.0") {
++            version { strictly("1.0.0") }
++        }
++    }
+     implementation("androidx.webkit:webkit:1.14.0")
+     implementation("androidx.appcompat:appcompat:1.7.1")
+     implementation("androidx.activity:activity-ktx:1.10.1")

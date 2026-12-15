@@ -14,5 +14,7 @@ permissions = [
     "allow-start-presence-service",
     "allow-stop-presence-service",
     "allow-write-text-to-uri",
-    "allow-fetch-update-manifest"
+    "allow-fetch-update-manifest",
+    "allow-register-listener",
+    "allow-remove-listener"
 ]

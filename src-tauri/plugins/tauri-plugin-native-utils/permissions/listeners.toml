@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-register-listener"
+description = "Allows registering native-utils event listeners on Android."
+commands.allow = ["register_listener", "registerListener"]
+
+[[permission]]
+identifier = "allow-remove-listener"
+description = "Allows removing native-utils event listeners on Android."
+commands.allow = ["remove_listener", "removeListener"]

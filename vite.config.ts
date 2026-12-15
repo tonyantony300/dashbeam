@@ -1,21 +1,30 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
 import path from 'node:path'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
 import { loadChangelog } from './scripts/changelog.js'
 
 const tauriDevHost = process.env.TAURI_DEV_HOST
 
 export default defineConfig(({ mode }) => {
 	const isWeb = mode === 'web'
+	const isAndroid = process.env.TAURI_ENV_PLATFORM === 'android'
 	const webBase = process.env.WEB_BASE ?? '/'
 
 	return {
 		plugins: [react()],
 		base: isWeb ? webBase : '/',
+		build: {
+			// Android 9 devices may still use the system WebView 66.
+			// Keep the modern default for desktop and web builds.
+			target: isAndroid ? 'chrome66' : 'baseline-widely-available',
+		},
 		root: path.resolve(__dirname, './frontend'),
 		resolve: {
 			alias: {
 				'@': path.resolve(__dirname, './frontend/src'),
+				'app-polyfills': isAndroid
+					? path.resolve(__dirname, './frontend/src/lib/polyfills-android.ts')
+					: path.resolve(__dirname, './frontend/src/lib/polyfills-empty.ts'),
 				'lottie-web': 'lottie-web/build/player/lottie_light',
 				// Web-only engine: the desktop build resolves it to a stub so it
 				// never pulls in the web-only frontend/src/wasm/pkg.
