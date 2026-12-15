@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Required from Android 13 (API 33); the notification plugin's
          requestPermission() drives the runtime prompt. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
