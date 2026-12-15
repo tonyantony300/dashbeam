@@ -263,6 +263,93 @@ async fn a_replaced_publisher_stops_republishing_to_its_old_relays() {
 
 // --------------------------------------------------------- network tests
 
+/// A resolve runs on its own task. That task used to carry a clone of the
+/// lookup, whose `Drop` closed the shared shutdown — so a lookup that answered
+/// one question could no longer publish for the device it still belongs to.
+#[tokio::test]
+async fn a_completed_resolve_does_not_stop_the_publisher() {
+    let relay = FakeRelay::spawn().await;
+    let peer = SecretKey::from([91u8; 32]);
+    relay.inject_raw(
+        serde_json::to_value(event_for(
+            &peer,
+            &EndpointRecord::new(Some("https://peer.example.com".into()), vec![], now_secs(), 600),
+        ))
+        .unwrap(),
+    );
+
+    let secret = SecretKey::from([92u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], false);
+    let inner = lookup.inner.clone();
+
+    assert!(
+        resolve_first(&lookup, peer.public()).await.is_some(),
+        "the record must resolve"
+    );
+    assert!(
+        !inner.shutdown.is_closed(),
+        "a finished resolve must not close the lookup's shutdown"
+    );
+
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(
+        relay.wait_for_events(1, WAIT).await,
+        "the lookup must still publish after a resolve: {:?}",
+        relay.frames()
+    );
+}
+
+/// The abandoned form: dropping the resolve stream aborts the task, and that
+/// abort drops whatever it held. It must not reach the publisher either.
+#[tokio::test]
+async fn an_abandoned_resolve_does_not_stop_the_publisher() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([94u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], false);
+    let inner = lookup.inner.clone();
+
+    // Drop the stream at once: nothing has been answered, so the task is
+    // aborted while it is still connecting.
+    drop(lookup.resolve(SecretKey::from([95u8; 32]).public()));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !inner.shutdown.is_closed(),
+        "an abandoned resolve must not close the lookup's shutdown"
+    );
+
+    lookup.publish(&data_with(Some("https://relay.example.com"), None));
+    assert!(
+        relay.wait_for_events(1, WAIT).await,
+        "the lookup must still publish after an abandoned resolve: {:?}",
+        relay.frames()
+    );
+}
+
+/// The other half of the ownership split: a resolve still in flight when the
+/// lookup is dropped must not keep it — or its publisher — alive.
+#[tokio::test]
+async fn an_in_flight_resolve_does_not_keep_the_lookup_alive() {
+    let relay = FakeRelay::spawn_with(Behaviour {
+        stall_handshake: true,
+        ..Default::default()
+    })
+    .await;
+    let lookup = lookup_for(&SecretKey::from([96u8; 32]), &[&relay.url], false);
+    let weak = lookup.inner_weak();
+
+    // The resolve task is parked in the relay handshake, holding only the
+    // resolve state.
+    let stream = lookup.resolve(SecretKey::from([97u8; 32]).public());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    drop(lookup);
+    assert!(
+        weak.upgrade().is_none(),
+        "an in-flight resolve must not retain the dropped lookup"
+    );
+    drop(stream);
+}
+
 #[tokio::test]
 async fn publish_then_resolve_roundtrip() {
     let relay = FakeRelay::spawn().await;

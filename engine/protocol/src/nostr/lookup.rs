@@ -24,6 +24,9 @@
 //! - **A replaced publisher stops.** The publisher task holds a weak handle and
 //!   exits when its lookup is dropped, so a discovery reconfigure cannot leave a
 //!   worker signing and republishing to the relays the user just removed.
+//! - **Only the lookup owns teardown.** `NostrLookup` is not `Clone`: a resolve
+//!   carries just the shared relays and cache (`ResolveState`), so finishing or
+//!   abandoning a lookup never closes the publisher it belongs to.
 
 use anyhow::anyhow;
 use std::collections::HashSet;
@@ -113,10 +116,28 @@ impl Shutdown {
     }
 }
 
+/// What a resolve needs from its lookup: the relay list and the resolved-item
+/// cache.
+///
+/// A resolve runs in its own task (`AddressLookup::resolve`), and that task used
+/// to be handed a clone of `NostrLookup` — whose `Drop` closes the shared
+/// shutdown. A finished or abandoned resolve then stopped the publisher of a
+/// lookup that was still live. The task gets only this handle instead, so no
+/// clone of the owner ever reaches the relays, and an in-flight resolve does not
+/// keep the publisher's `Inner` alive after the lookup is dropped.
+#[derive(Debug)]
+struct ResolveState {
+    relays: Vec<Url>,
+    /// Resolved items, keyed by endpoint. Stores the record's own signed expiry so a
+    /// cached entry never outlives it, independent of the cache age.
+    cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
+}
+
 #[derive(Debug)]
 struct Inner {
-    relays: Vec<Url>,
     secret: iroh::SecretKey,
+    /// The relays and the cache, shared with every resolve this lookup started.
+    resolve: Arc<ResolveState>,
     /// Publish direct `ip:port` addresses as well as the home relay.
     direct_addrs: bool,
     /// `false` for a receiver: resolve only, never announce.
@@ -138,11 +159,6 @@ struct Inner {
     /// [`REPUBLISH_SECS`]; tests compress it so a leaked worker's next tick is
     /// observable.
     republish: Duration,
-    /// Resolved items, so repeated connects to one peer do not each pay for
-    /// three TLS handshakes.
-    /// Resolved items, keyed by endpoint. Stores the record's own signed expiry so a
-    /// cached entry never outlives it, independent of the cache age.
-    cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
 }
 
 impl Drop for Inner {
@@ -245,20 +261,26 @@ impl AddressLookupBuilder for NostrLookupBuilder {
 
 /// The address lookup service handed to iroh.
 ///
-/// Dropping the last `NostrLookup` closes the lookup for good: `Inner` may
-/// outlive it for a moment (iroh's endpoint teardown holds its own handle), and
-/// the in-flight work it started must not treat that window as still alive.
-#[derive(Debug, Clone)]
+/// This is the one owner of the lookup's teardown. It is deliberately not
+/// `Clone`: a resolve runs on its own task with a [`ResolveState`] handle, so a
+/// finished or abandoned resolve cannot close the publisher of a lookup that is
+/// still live. Dropping the lookup closes it for good — `Inner` may outlive it
+/// for a moment while iroh's endpoint teardown holds its own handle, and the
+/// in-flight work it started must not treat that window as still alive.
+#[derive(Debug)]
 pub struct NostrLookup {
     inner: Arc<Inner>,
 }
 
 impl Drop for NostrLookup {
     fn drop(&mut self) {
-        // A clone still in use keeps the underlying `Inner` alive for iroh
-        // calls, but a reconfigure means "this lookup is done": the publisher
-        // loop and the relay fan-out stop now rather than at `Inner`'s drop.
+        // A reconfigure means "this lookup is done": the publisher loop and the
+        // relay fan-out stop now rather than at `Inner`'s drop.
         self.inner.shutdown.close();
+        // Wake a parked publisher so it re-checks `shutdown` and exits now
+        // instead of after its next republish interval, even if iroh keeps
+        // `Inner` alive a moment longer than this drop.
+        self.inner.dirty.notify_one();
     }
 }
 
@@ -281,8 +303,11 @@ impl NostrLookup {
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
-                relays,
                 secret: secret.clone(),
+                resolve: Arc::new(ResolveState {
+                    relays,
+                    cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+                }),
                 direct_addrs,
                 publishes,
                 latest: std::sync::Mutex::new(None),
@@ -291,14 +316,13 @@ impl NostrLookup {
 
                 publisher_started: std::sync::atomic::AtomicBool::new(false),
                 republish: Duration::from_secs(REPUBLISH_SECS),
-                cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             }),
         }
     }
 
     /// The relays this lookup talks to.
     pub fn relays(&self) -> &[Url] {
-        &self.inner.relays
+        &self.inner.resolve.relays
     }
 
     /// Whether this lookup announces the device.
@@ -327,7 +351,7 @@ impl NostrLookup {
     #[cfg(test)]
     fn from_inner(inner: &Arc<Inner>) -> Self {
         Self {
-            inner: inner.clone(),
+            inner: Arc::clone(inner),
         }
     }
 
@@ -363,6 +387,7 @@ impl NostrLookup {
         let weak = Arc::downgrade(&self.inner);
         let dirty = self.inner.dirty.clone();
         let republish_every = self.inner.republish;
+        let shutdown = self.inner.shutdown.clone();
         let notify: Arc<Notify> = dirty.clone();
         tokio::spawn(async move {
             let mut republish_at = time::Instant::now() + republish_every;
@@ -370,8 +395,9 @@ impl NostrLookup {
             loop {
                 // Leave before parking if the lookup went away while we were
                 // publishing; otherwise this worker would idle for a whole
-                // republish interval after a reconfigure.
-                if weak.strong_count() == 0 {
+                // republish interval after a reconfigure. `shutdown` covers the
+                // moment iroh's teardown still holds the last strong handle.
+                if weak.strong_count() == 0 || shutdown.is_closed() {
                     debug!("nostr publisher exiting: its lookup was dropped");
                     return;
                 }
@@ -402,7 +428,7 @@ impl NostrLookup {
                     // A drop notification wakes us too, so leave now rather
                     // than sleeping the debounce out after a reconfigure. Only
                     // the shared wake handle is held across this sleep.
-                    if weak.strong_count() == 0 {
+                    if weak.strong_count() == 0 || shutdown.is_closed() {
                         debug!("nostr publisher exiting: its lookup was dropped");
                         return;
                     }
@@ -416,7 +442,9 @@ impl NostrLookup {
                 }
                 // Upgrade only for the work itself. Holding this handle across
                 // the wait is what used to keep a replaced lookup alive forever.
-                let Some(inner) = weak.upgrade() else {
+                // A `shutdown` that closed while we slept means the lookup was
+                // dropped even if its `Inner` is still held by endpoint teardown.
+                let Some(inner) = weak.upgrade().filter(|_| !shutdown.is_closed()) else {
                     debug!("nostr publisher exiting: its lookup was dropped");
                     return;
                 };
@@ -519,20 +547,22 @@ impl NostrLookup {
             debug!("nostr: could not build a record event");
             return;
         };
-        let relays = inner.relays.clone();
+        let relays = inner.resolve.relays.clone();
         tokio::spawn(Self::publish_all(relays, event, inner.shutdown.clone()));
     }
+}
 
+impl ResolveState {
     /// The best record any relay returns for `endpoint_id`, or `None`.
     ///
     /// A dead relay, a rejected event, or an expired record all collapse to the
     /// same "not found": the caller decides what to do with it.
-    async fn resolve_uncached(&self, endpoint_id: EndpointId) -> Option<(Item, u64)> {
+    async fn resolve(&self, endpoint_id: EndpointId) -> Option<(Item, u64)> {
         let tag = discovery_tag(&endpoint_id);
-        if self.inner.relays.is_empty() {
+        if self.relays.is_empty() {
             return None;
         }
-        let relays = self.inner.relays.clone();
+        let relays = self.relays.clone();
 
         // One deadline for the parent and every worker. A worker must not hold
         // its socket for a fresh RELAY_TIMEOUT after the parent has stopped
@@ -597,7 +627,7 @@ impl NostrLookup {
     /// from the cache long after.
     fn cache_get(&self, endpoint_id: &EndpointId) -> Option<Item> {
         let now = now_secs();
-        let cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
+        let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
         cache
             .get(endpoint_id)
             .filter(|cached| cached.at.elapsed() < CACHE_TTL && cached.exp > now)
@@ -605,7 +635,7 @@ impl NostrLookup {
     }
 
     fn cache_put(&self, endpoint_id: EndpointId, item: Item, exp: u64) {
-        let mut cache = self.inner.cache.lock().unwrap_or_else(|p| p.into_inner());
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
         if cache.len() > 256 {
             cache.clear();
         }
@@ -747,15 +777,17 @@ impl AddressLookup for NostrLookup {
     }
 
     fn resolve(&self, endpoint_id: EndpointId) -> Option<Boxed<Result<Item, LookupError>>> {
-        if let Some(cached) = self.cache_get(&endpoint_id) {
+        // Only the shared resolve state crosses into the task, never a handle to
+        // the lookup's owner: that drop is what stops the publisher.
+        let this = Arc::clone(&self.inner.resolve);
+        if let Some(cached) = this.cache_get(&endpoint_id) {
             return Some(stream::iter(std::iter::once(Ok(cached))).boxed());
         }
         // Misses are not cached, so a repeat lookup always re-queries: a peer that
         // published a moment after the previous attempt must stay findable.
         let (tx, rx) = mpsc::channel::<Result<Item, LookupError>>(4);
-        let this = self.clone();
         let task = tokio::spawn(async move {
-            if let Some((item, exp)) = this.resolve_uncached(endpoint_id).await {
+            if let Some((item, exp)) = this.resolve(endpoint_id).await {
                 this.cache_put(endpoint_id, item.clone(), exp);
                 let _ = tx.send(Ok(item)).await;
             }
