@@ -39,15 +39,15 @@ pub fn parse_answer(line: &str) -> bool {
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-/// Asks a `[Y/n]` question on stderr; empty is yes, closed stdin is no.
-pub async fn confirm(question: String) -> bool {
+/// Asks a `[y/N]` question on stderr; only `y`/`yes` is yes.
+pub async fn ask_yes_no(question: String) -> bool {
     tokio::task::spawn_blocking(move || {
-        eprint!("{question} [Y/n] ");
+        eprint!("{question} [y/N] ");
         let _ = std::io::stderr().flush();
         let mut line = String::new();
         match std::io::stdin().lock().read_line(&mut line) {
             Ok(0) | Err(_) => false,
-            Ok(_) => line.trim().is_empty() || parse_answer(&line),
+            Ok(_) => parse_answer(&line),
         }
     })
     .await

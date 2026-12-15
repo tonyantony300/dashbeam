@@ -23,6 +23,11 @@ const AGENT_PAIRING_DISABLED: &str =
 const INCOMING_PAIR_TTL_MS: u64 = engine::NEARBY_INVITE_TTL.as_millis() as u64 - 60_000;
 /// How long a pair request we sent counts as wanting that device.
 const SENT_PAIR_TTL_MS: u64 = engine::NEARBY_INVITE_TTL.as_millis() as u64;
+/// Most pair requests held at once: fresh identities cost a sender nothing,
+/// so the oldest is dropped beyond this.
+const MAX_WAITING_PAIR_REQUESTS: usize = 32;
+/// Longest sender name or device type kept from an unpaired device.
+const MAX_PEER_TEXT_CHARS: usize = 64;
 
 /// A nearby device asked to pair and nobody has answered yet. A node without
 /// a terminal keeps it here until `dashbeam pair <device>` accepts it.
@@ -118,12 +123,26 @@ impl PairBook {
 
     pub(crate) fn hold(&self, endpoint_id: &str, sender_name: &str, device_type: &str) {
         let now = Self::now();
-        self.incoming.lock().expect("pair requests lock").insert(
-            endpoint_id.to_lowercase(),
+        let clip = |s: &str| s.chars().take(MAX_PEER_TEXT_CHARS).collect::<String>();
+        let key = endpoint_id.to_lowercase();
+        let mut map = self.incoming.lock().expect("pair requests lock");
+        map.retain(|_, r| r.expires_at_ms > now);
+        while map.len() >= MAX_WAITING_PAIR_REQUESTS && !map.contains_key(&key) {
+            let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, r)| r.received_at_ms)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            map.remove(&oldest);
+        }
+        map.insert(
+            key,
             PairRequest {
                 endpoint_id: endpoint_id.to_string(),
-                sender_name: sender_name.to_string(),
-                device_type: device_type.to_string(),
+                sender_name: clip(sender_name),
+                device_type: clip(device_type),
                 received_at_ms: now,
                 expires_at_ms: now + INCOMING_PAIR_TTL_MS,
             },
@@ -529,5 +548,43 @@ async fn join_authorized(
             _ = tokio::time::sleep(delay) => {}
         }
         delay = (delay * 2).min(BACKOFF_CAP);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: usize) -> String {
+        format!("{n:064x}")
+    }
+
+    #[test]
+    fn waiting_requests_are_capped_and_clipped() {
+        let book = PairBook::default();
+        for n in 0..MAX_WAITING_PAIR_REQUESTS + 5 {
+            book.hold(&id(n), &"x".repeat(500), "laptop");
+        }
+        let held = book.incoming();
+        assert_eq!(held.len(), MAX_WAITING_PAIR_REQUESTS);
+        assert!(held
+            .iter()
+            .all(|r| r.sender_name.chars().count() == MAX_PEER_TEXT_CHARS));
+        // A repeat from a held device replaces its entry, evicting nothing.
+        let last = id(MAX_WAITING_PAIR_REQUESTS + 4);
+        book.hold(&last, "again", "laptop");
+        assert_eq!(book.incoming().len(), MAX_WAITING_PAIR_REQUESTS);
+    }
+
+    #[test]
+    fn a_decline_marks_only_a_request_we_sent() {
+        let book = PairBook::default();
+        assert!(!book.note_declined(&id(1)));
+        book.note_sent(&id(1), "mac", true);
+        assert!(book.wanted_by_person(&id(1)));
+        assert!(book.note_declined(&id(1)));
+        assert!(!book.wanted_by_person(&id(1)));
+        book.note_sent(&id(2), "bot", false);
+        assert!(!book.wanted_by_person(&id(2)));
     }
 }

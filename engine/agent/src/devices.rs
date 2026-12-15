@@ -64,6 +64,12 @@ pub fn id_label(endpoint_id: &str) -> String {
     engine::short_fingerprint(endpoint_id).unwrap_or_else(|| endpoint_id.to_string())
 }
 
+/// `query` is the device's full endpoint id or verification code: what a
+/// person copied from the device, never a name or a short prefix.
+pub fn names_identity(query: &str, endpoint_id: &str) -> bool {
+    endpoint_id.eq_ignore_ascii_case(query.trim()) || is_code_of(query.trim(), endpoint_id)
+}
+
 /// `query` read as a verification code: 12 base32 chars, dashes, spaces and
 /// case ignored.
 fn is_code_of(query: &str, endpoint_id: &str) -> bool {

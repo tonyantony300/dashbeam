@@ -1202,11 +1202,19 @@ async fn pair_nearby(
         .await?;
     let name = safe(&target.name);
     let code = short_fingerprint(&target.endpoint_id);
+    // An unpaired device picks its own name, so accepting its request takes
+    // a person comparing the code, or a query that is the code (or id) itself.
+    let by_identity = agent::devices::names_identity(device, &target.endpoint_id);
+    if target.waiting && (json || !std::io::stdin().is_terminal()) && !by_identity {
+        bail!(
+            "{name} ({code}) asked to pair; to accept it without a terminal, name it by its verification code: dashbeam pair {code}"
+        );
+    }
     if target.waiting && !json && std::io::stdin().is_terminal() {
         let q = format!(
             "\"{name}\" asked to pair, verification code {code}. Check that {name} shows the same code. Pair?"
         );
-        if !crate::prompt::confirm(q).await {
+        if !crate::prompt::ask_yes_no(q).await {
             let _: Value = c
                 .call(Request::DeclinePairRequest {
                     device: target.endpoint_id.clone(),
