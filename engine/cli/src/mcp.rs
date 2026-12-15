@@ -260,31 +260,36 @@ impl DashbeamMcp {
     }
 
     #[tool(
-        description = "Shares files behind a one-time ticket that can be handed to anyone, including people and agents outside the paired network. Anyone holding this ticket can download the files once, until it expires. Paths are absolute or relative to this server's working directory; the node may only allow paths inside its mcp_allowed_paths folders. Returns the transfer record with transfer_id, ticket and expires_at (RFC 3339 UTC; expires_at_ms is the same instant in unix ms); use wait_for_transfer to learn when it was downloaded."
+        description = "Shares files behind a one-time ticket that can be handed to anyone, including people and agents outside the paired network. Anyone holding this ticket can download the files once, until it expires. Paths are absolute or relative to this server's working directory; the node may only allow paths inside its mcp_allowed_paths folders. Returns the transfer record with transfer_id, ticket, receive_link (opens the ticket in any web browser, nothing to install: best for a person) and expires_at (RFC 3339 UTC; expires_at_ms is the same instant in unix ms); use wait_for_transfer to learn when it was downloaded."
     )]
     async fn share_ticket(&self, Parameters(p): Parameters<ShareParams>) -> CallToolResult {
         respond(
             async {
                 let (paths, cwd) = Self::paths(&p.paths)?;
-                self.call(Request::ShareTicket {
-                    paths,
-                    cwd,
-                    ttl_secs: p.ttl_secs,
-                    mcp: true,
-                })
-                .await
+                let mut rec = self
+                    .call(Request::ShareTicket {
+                        paths,
+                        cwd,
+                        ttl_secs: p.ttl_secs,
+                        mcp: true,
+                    })
+                    .await?;
+                if let Some(link) = rec["ticket"].as_str().map(crate::commands::receive_link) {
+                    rec["receive_link"] = Value::String(link);
+                }
+                Ok(rec)
             }
             .await,
         )
     }
 
     #[tool(
-        description = "Starts downloading a DashBeam or sendme ticket into the node's receive folder and returns at once with the transfer record (status transferring) and its transfer_id; use wait_for_transfer for the outcome, whose saved_paths lists where the files landed. Files are never opened or executed and never overwrite existing files. If the node sets max_ticket_receive_bytes, a ticket over the limit, or a plain sendme ticket that carries no size, is rejected before downloading."
+        description = "Starts downloading a DashBeam or sendme ticket (or a DashBeam receive link) into the node's receive folder and returns at once with the transfer record (status transferring) and its transfer_id; use wait_for_transfer for the outcome, whose saved_paths lists where the files landed. Files are never opened or executed and never overwrite existing files. If the node sets max_ticket_receive_bytes, a ticket over the limit, or a plain sendme ticket that carries no size, is rejected before downloading."
     )]
     async fn receive_ticket(&self, Parameters(p): Parameters<TicketParams>) -> CallToolResult {
         respond(
             self.call(Request::ReceiveTicket {
-                ticket: p.ticket,
+                ticket: crate::commands::ticket_from_arg(&p.ticket),
                 dir: None,
             })
             .await,

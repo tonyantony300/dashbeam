@@ -72,6 +72,21 @@ pub fn cli_arg(name: &str, fallback: &str) -> String {
     }
 }
 
+/// `text` as a QR code drawn with half blocks, two rows per line, with the
+/// quiet zone; `None` if it doesn't fit in one.
+pub fn qr_text(text: &str) -> Option<String> {
+    use qrcode::render::unicode::Dense1x2;
+    let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).ok()?;
+    // Drawn for a dark terminal: dark modules stay blank, light ones (and
+    // the quiet zone around the code) are filled.
+    Some(
+        code.render::<Dense1x2>()
+            .dark_color(Dense1x2::Light)
+            .light_color(Dense1x2::Dark)
+            .build(),
+    )
+}
+
 pub fn format_bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;

@@ -44,7 +44,7 @@ On the other device run `dashbeam receive`: it waits for the send, asks y/N, and
 ### 3. Someone who isn't paired: a one-time ticket
 
 ```bash
-dashbeam share ./report.pdf      # prints a ticket and waits until it is downloaded
+dashbeam share ./report.pdf      # prints a browser link and a ticket, waits until it is downloaded
 dashbeam receive '<ticket>'      # on the other side; the apps, the web version and sendme open it too
 ```
 
@@ -120,8 +120,8 @@ trust = true                       # also auto-accept its files (default false)
 
 ```bash
 dashbeam send "My Phone" ./report.pdf         # files and folders, several at once
-dashbeam share ./build.tar.gz [--ttl 600]     # prints a one-time ticket, waits until it is downloaded
-dashbeam receive <ticket> [--out DIR]         # saves into the current folder
+dashbeam share ./build.tar.gz [--ttl 600] [--qr]  # one-time ticket and browser link; waits until downloaded
+dashbeam receive <ticket|link> [--out DIR]    # saves into the current folder
 dashbeam receive [--yes] [--out DIR]          # waits for the next send from a paired device
 dashbeam transfers [--direction in|out]
 dashbeam inbox                                # pending invites from untrusted devices
@@ -130,6 +130,8 @@ dashbeam cancel <transfer>                    # id or the start of it
 ```
 
 `send`, `share`, `receive`, `inbox accept` and `msg send` wait for the result, show progress, and end with a summary (what, how big, how long). Saved paths go to stdout, one per line. They exit 0 on success and 1 otherwise. Ctrl-C cancels the transfer, or revokes a shared ticket (exit 130); press it again to stop waiting and leave the transfer to finish or fail on its own. `--no-wait` returns as soon as the transfer is queued, printing its id (for `share`, the ticket); follow it with `dashbeam transfers`. In a script, `ticket=$(dashbeam share --no-wait file)` captures the ticket without waiting.
+
+`share` prints the ticket alone on stdout and, on stderr, a link to the web app (`https://app.dashbeam.net/receive?ticket=…`) that downloads it in any browser with nothing installed; `--qr` also draws that link as a QR code for a phone's camera. `receive` takes the ticket or that link (also pasted inside a message).
 
 `dashbeam receive` with no ticket takes the oldest invite from a paired device (waiting already, or the next to arrive), shows its files, size and sender's verification code, and asks y/N; `--yes` accepts without asking and is needed off a terminal. If a trusted device sends instead, it follows that transfer into the receive dir. Messages and invites from unpaired devices are left in `dashbeam inbox`.
 

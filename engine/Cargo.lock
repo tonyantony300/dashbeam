@@ -729,6 +729,7 @@ dependencies = [
  "dashbeam-agent",
  "engine",
  "libc",
+ "qrcode",
  "rmcp",
  "serde",
  "serde_json",
@@ -736,6 +737,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
  "windows-sys 0.59.0",
 ]
@@ -3114,6 +3116,12 @@ checksum = "535d180e0ecab6268a3e718bb9fd44db66bbbc256257165fc699dadf70d16fe7"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-xml"

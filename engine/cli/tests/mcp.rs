@@ -283,6 +283,11 @@ async fn mcp_tools_respect_allowed_paths() {
         .ok("share_ticket", json!({"paths": [allowed.join("ok.txt")]}))
         .await;
     assert!(rec["ticket"].is_string(), "{rec}");
+    let link = rec["receive_link"].as_str().unwrap_or_default();
+    assert!(
+        link.starts_with("https://app.dashbeam.net/receive?ticket=blob"),
+        "{rec}"
+    );
     fx.ok("cancel_transfer", json!({"transfer_id": rec["transfer_id"]}))
         .await;
     fx.stop().await;

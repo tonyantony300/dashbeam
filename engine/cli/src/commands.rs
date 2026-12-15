@@ -90,10 +90,14 @@ pub enum Cmd {
         /// Print the ticket and return instead of waiting for the download.
         #[arg(long)]
         no_wait: bool,
+        /// Also show the browser link as a QR code, for a phone's camera.
+        #[arg(long)]
+        qr: bool,
     },
-    /// Receive into the current folder (or `--out`): a ticket, or with none,
-    /// the next send from a paired device.
+    /// Receive into the current folder (or `--out`): a ticket or receive
+    /// link, or with none, the next send from a paired device.
     Receive {
+        #[arg(value_name = "TICKET|LINK")]
         ticket: Option<String>,
         /// Folder to save into (default: the current folder).
         #[arg(long, value_name = "DIR")]
@@ -280,7 +284,9 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 .await?;
             finish_transfer(&dir, &mut c, rec, no_wait, json, TransferStatus::Delivered).await
         }
-        Cmd::Share { ttl, no_wait, .. } => {
+        Cmd::Share {
+            ttl, no_wait, qr, ..
+        } => {
             let (paths, cwd) = local_paths.expect("validated above");
             let rec: TransferRecord = node(&dir)
                 .await?
@@ -298,17 +304,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
                 })?;
                 return Ok(1);
             };
-            emit(json, &rec, || {
-                if let Some(exp) = rec.expires_at_ms {
-                    let secs = exp.saturating_sub(engine::unix_now_ms()) / 1000;
-                    eprintln!(
-                        "one-time ticket for {}, valid for {}; anyone holding it can download it once:",
-                        safe(&rec.file_names.join(", ")),
-                        format_duration(secs)
-                    );
-                }
-                println!("{ticket}");
-            })?;
+            emit(json, &rec, || print_share(&rec, ticket, qr))?;
             if no_wait {
                 return Ok(0);
             }
@@ -332,7 +328,7 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
             let mut c = node(&dir).await?;
             let rec: TransferRecord = c
                 .call(Request::ReceiveTicket {
-                    ticket,
+                    ticket: ticket_from_arg(&ticket),
                     dir: Some(save_to),
                 })
                 .await?;
@@ -391,6 +387,69 @@ fn config_name(dir: &Path) -> Option<String> {
         .name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
+}
+
+/// The web app's receive page: `?ticket=` opens a ticket in any browser.
+const WEB_RECEIVE_URL: &str = "https://app.dashbeam.net/receive";
+
+/// The browser link for `ticket`, as the apps build it.
+pub(crate) fn receive_link(ticket: &str) -> String {
+    url::Url::parse_with_params(WEB_RECEIVE_URL, [("ticket", ticket)])
+        .map(String::from)
+        .unwrap_or_else(|_| format!("{WEB_RECEIVE_URL}?ticket={ticket}"))
+}
+
+/// A ticket from what `receive` was given: the ticket itself, or a receive
+/// link (also inside a pasted message), as the apps accept.
+pub(crate) fn ticket_from_arg(arg: &str) -> String {
+    let from_url = |s: &str| {
+        let u = url::Url::parse(s).ok()?;
+        if !matches!(u.scheme(), "http" | "https") || u.path() != "/receive" {
+            return None;
+        }
+        let (_, t) = u.query_pairs().find(|(k, _)| k == "ticket")?;
+        Some(t.trim().to_string()).filter(|t| !t.is_empty())
+    };
+    let arg = arg.trim();
+    from_url(arg)
+        .or_else(|| {
+            arg.split_whitespace()
+                .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
+                .find_map(from_url)
+        })
+        .unwrap_or_else(|| arg.to_string())
+}
+
+/// `share`'s human output: what and for how long on stderr, the browser
+/// link, and the ticket alone on stdout (so `$(dashbeam share …)` captures it).
+fn print_share(rec: &TransferRecord, ticket: &str, qr: bool) {
+    let mut what = match rec.file_names.as_slice() {
+        [one] => safe(one),
+        names => format!("{} items", names.len()),
+    };
+    if rec.total_bytes > 0 {
+        what.push_str(&format!(" ({})", format_bytes(rec.total_bytes)));
+    }
+    let valid = rec
+        .expires_at_ms
+        .map(|exp| exp.saturating_sub(engine::unix_now_ms()) / 1000)
+        .map(|secs| format!(", valid for {}", format_duration(secs)))
+        .unwrap_or_default();
+    let link = receive_link(ticket);
+    eprintln!("one-time ticket for {what}{valid}; anyone holding it can download it once");
+    eprintln!("in a browser (no install): {link}");
+    if qr {
+        match crate::prompt::qr_text(&link) {
+            Some(code) => eprintln!("{code}"),
+            None => eprintln!("dashbeam: the link is too long for a QR code"),
+        }
+    }
+    if std::io::stdout().is_terminal() {
+        eprint!("with dashbeam or sendme: dashbeam receive ");
+    } else {
+        eprintln!("with dashbeam or sendme: dashbeam receive <the ticket on stdout>");
+    }
+    println!("{ticket}");
 }
 
 /// Where `receive` / `inbox accept` save: `out` (made absolute and created),
@@ -1937,6 +1996,25 @@ mod tests {
         let out = base.path().join("new/inbox");
         assert_eq!(save_dir(Some(out.clone())).unwrap(), out);
         assert!(out.is_dir());
+    }
+
+    #[test]
+    fn receive_takes_a_ticket_or_a_link() {
+        let t = "blobabc123";
+        assert_eq!(ticket_from_arg(t), t);
+        assert_eq!(ticket_from_arg(&receive_link(t)), t);
+        let pasted = format!(
+            "Private transfer - Sent with DashBeam\n\n{}",
+            receive_link(t)
+        );
+        assert_eq!(ticket_from_arg(&pasted), t);
+        assert_eq!(
+            ticket_from_arg("https://app.dashbeam.net/receive?ticket=a%2Fb+c"),
+            "a/b c"
+        );
+        // Another page's ticket parameter is not a receive link.
+        let other = "https://app.dashbeam.net/settings?ticket=x";
+        assert_eq!(ticket_from_arg(other), other);
     }
 
     #[test]
