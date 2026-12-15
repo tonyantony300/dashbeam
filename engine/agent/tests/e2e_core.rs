@@ -22,7 +22,7 @@ async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
 
     let me = svc.identity();
     assert_eq!(me.device_type, "agent");
-    assert!(me.display_name.ends_with(" Agent"), "{}", me.display_name);
+    assert!(me.display_name.ends_with(" CLI"), "{}", me.display_name);
     assert!(agent_dir.path().join("identity.key").exists());
     assert!(!svc.allow_agent_pairing());
     assert!(svc.list_devices().unwrap().is_empty());

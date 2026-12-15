@@ -71,9 +71,9 @@ pub struct AgentService {
     shut_down: AtomicBool,
 }
 
-/// `"<host name> Agent"`, so the agent is distinguishable from the app on the same machine.
+/// `"<host name> CLI"`, so `dashbeam` is distinguishable from the app on the same machine.
 pub fn default_agent_name() -> String {
-    format!("{} Agent", engine::default_display_name())
+    format!("{} CLI", engine::default_display_name())
 }
 
 /// File-only identity (never `IROH_SECRET`) pinned to the agent device type.

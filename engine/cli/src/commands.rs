@@ -49,29 +49,7 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
-    /// Run the node in the foreground until Ctrl-C.
-    Up(UpArgs),
-    /// Stop the running node.
-    Stop,
-    /// Show whether a node is running, and how it was started.
-    Status,
-    /// Rename this device.
-    Name { name: String },
-    /// Print this node's endpoint id (for another node's `pairing.authorized`).
-    Id,
-    /// List paired devices.
-    Devices,
-    /// List devices on the local network.
-    Nearby,
-    /// Pair by code (`--host` / `--join`) or with a nearby device.
-    Pair(PairArgs),
-    /// Auto-accept files from a paired device.
-    Trust { device: String },
-    /// Ask before accepting files from a paired device.
-    Untrust { device: String },
-    /// Unpair a device.
-    Forget { device: String },
-    /// Send files to a paired device.
+    /// Send files or folders to a paired device.
     Send {
         device: String,
         #[arg(required = true)]
@@ -83,22 +61,10 @@ pub enum Cmd {
         #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
-    /// Share files behind a one-time ticket, and wait until it is downloaded.
-    Share {
-        #[arg(required = true)]
-        paths: Vec<PathBuf>,
-        /// Ticket lifetime in seconds (default: config `ticket_ttl_secs`).
-        #[arg(long, value_name = "S")]
-        ttl: Option<u64>,
-        /// Print the ticket and return instead of waiting for the download.
-        #[arg(long)]
-        no_wait: bool,
-        /// Also show the browser link as a QR code, for a phone's camera.
-        #[arg(long)]
-        qr: bool,
-    },
-    /// Receive into the current folder (or `--out`): a ticket or receive
-    /// link, or with none, the next send from a paired device.
+    /// Receive a ticket or link, or the next send from a paired device.
+    ///
+    /// Saves into the current folder (or `--out`). With no ticket it waits for
+    /// a paired device to send and asks before accepting.
     Receive {
         #[arg(value_name = "TICKET|LINK")]
         ticket: Option<String>,
@@ -115,26 +81,67 @@ pub enum Cmd {
         #[arg(long, hide = true, conflicts_with = "no_wait")]
         wait: bool,
     },
-    /// List recent transfers.
-    Transfers {
-        #[arg(long, value_enum)]
-        direction: Option<DirectionArg>,
+    /// Share files with anyone through a one-time link and ticket.
+    ///
+    /// Prints a browser link (no install needed) and a ticket for `dashbeam
+    /// receive` or sendme, then waits until it is downloaded.
+    Share {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// Ticket lifetime in seconds (default: config `ticket_ttl_secs`).
+        #[arg(long, value_name = "S")]
+        ttl: Option<u64>,
+        /// Print the ticket and return instead of waiting for the download.
+        #[arg(long)]
+        no_wait: bool,
+        /// Also show the browser link as a QR code, for a phone's camera.
+        #[arg(long)]
+        qr: bool,
     },
-    /// Pending invites from paired-but-untrusted devices.
+    /// Invites and pair requests waiting for an answer.
     Inbox {
         #[command(subcommand)]
         action: Option<InboxAction>,
     },
-    /// Cancel a queued or running transfer (its id, or the start of it).
-    Cancel { transfer_id: String },
+    /// Pair with a nearby device, or by code (alone, it shows a code).
+    Pair(PairArgs),
+    /// List devices on this network.
+    Nearby,
+    /// List paired devices.
+    Devices,
+    /// Receive files from a paired device without asking.
+    Trust { device: String },
+    /// Ask before receiving files from a paired device.
+    Untrust { device: String },
+    /// Unpair a device.
+    Forget { device: String },
     /// Text messages with paired devices.
     #[command(visible_alias = "message")]
     Msg {
         #[command(subcommand)]
         action: MsgAction,
     },
+    /// List recent transfers.
+    Transfers {
+        #[arg(long, value_enum)]
+        direction: Option<DirectionArg>,
+    },
+    /// Cancel a queued or running transfer (its id, or the start of it).
+    Cancel { transfer_id: String },
+    /// Rename this device.
+    Name { name: String },
+    /// Print this device's full endpoint id.
+    Id,
+    /// Show the running node: name, verification code, who sees it, counts.
+    Status,
+    /// Run the node in this terminal: answer pair requests, see transfers.
+    Up(UpArgs),
+    /// Stop the running node.
+    Stop,
     /// Serve MCP over stdio for AI agents (auto-starts the node).
     Mcp,
+    /// Print a shell completion script, e.g. `dashbeam completions zsh`.
+    Completions { shell: clap_complete::Shell },
 }
 
 #[derive(Debug, Args)]
@@ -235,8 +242,19 @@ pub async fn run(cli: Cli, iroh_secret_was_set: bool) -> Result<i32> {
         Cmd::Send { paths, .. } | Cmd::Share { paths, .. } => Some(absolutize(paths)?),
         _ => None,
     };
+    if let Cmd::Completions { shell } = cli.command {
+        use clap::CommandFactory;
+        clap_complete::generate(
+            shell,
+            &mut Cli::command(),
+            "dashbeam",
+            &mut std::io::stdout(),
+        );
+        return Ok(0);
+    }
     let dir = agent::paths::resolve_data_dir(cli.data_dir)?;
     match cli.command {
+        Cmd::Completions { .. } => unreachable!("handled above"),
         Cmd::Up(args) => up(&dir, args, iroh_secret_was_set).await,
         Cmd::Stop => stop(&dir).await,
         Cmd::Status => status(&dir, json).await,

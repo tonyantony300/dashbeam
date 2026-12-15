@@ -60,6 +60,10 @@ On Windows a running `dashbeam.exe` can't be replaced, so stop it before reinsta
 
 The binary is `dashbeam` (Rust 1.91, pinned by `rust-toolchain.toml`).
 
+Shell completion: `dashbeam completions zsh > ~/.zfunc/_dashbeam` (also `bash`, `fish`, `powershell`, `elvish`), then load it the way your shell does.
+
+A new `dashbeam` is named after the machine plus "CLI" (`dashbeam name <new name>` changes it), and the apps list it with a terminal icon.
+
 ## The node
 
 Each data dir has one long-lived node. Every command and `dashbeam mcp` auto-starts it if it is not running. `dashbeam up` runs it in the foreground (Ctrl-C to stop) and prints each transfer as it finishes; `-v` adds the node's log lines, which a background node writes to `node.log`. `dashbeam status` shows whether it is up, how it started, its version and who on the network can see it; `dashbeam stop` shuts it down. After `dashbeam` is upgraded or reinstalled, the next command restarts a background node that has nothing in flight; one that is busy, or started with `up`, keeps running the old build (with a warning) until you stop it.

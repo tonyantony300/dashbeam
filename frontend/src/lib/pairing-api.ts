@@ -313,8 +313,9 @@ export function formatDeviceTypeLabel(
 			return 'Phone'
 		case 'tablet':
 			return 'Tablet'
+		// The `dashbeam` CLI (and the AI agents it serves) sends `agent`.
 		case 'agent':
-			return 'Agent'
+			return 'CLI'
 		default:
 			return deviceType?.trim() || 'Device'
 	}

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Bot, Laptop, Monitor, Smartphone, Tablet } from 'lucide-react'
+import { Laptop, Monitor, Smartphone, Tablet, Terminal } from 'lucide-react'
 
 export function deviceTypeIcon(
 	deviceType: string | undefined | null
@@ -14,7 +14,7 @@ export function deviceTypeIcon(
 		case 'phone':
 			return Smartphone
 		case 'agent':
-			return Bot
+			return Terminal
 		default:
 			return Monitor
 	}
