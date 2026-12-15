@@ -508,8 +508,21 @@ fn print_share(rec: &TransferRecord, ticket: &str, qr: bool) {
     eprintln!("one-time ticket for {what}{valid}; anyone holding it can download it once");
     eprintln!("in a browser (no install): {link}");
     if qr {
-        match crate::prompt::qr_text(&link) {
-            Some(code) => eprintln!("{code}"),
+        // Tickets parse in any case, and an uppercase body packs denser.
+        let qr_link = match ticket.strip_prefix("blob") {
+            Some(body) => receive_link(&format!("blob{}", body.to_ascii_uppercase())),
+            None => link.clone(),
+        };
+        match crate::prompt::qr_text(&qr_link) {
+            Some(code) => {
+                let lines = code.lines().count();
+                eprintln!("{code}");
+                if crate::prompt::terminal_rows().is_some_and(|rows| rows < lines + 4) {
+                    eprintln!(
+                        "(the code is {lines} lines tall: if it doesn't fit, make the window taller or zoom out, then scan)"
+                    );
+                }
+            }
             None => eprintln!("dashbeam: the link is too long for a QR code"),
         }
     }

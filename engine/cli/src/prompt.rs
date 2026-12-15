@@ -72,19 +72,60 @@ pub fn cli_arg(name: &str, fallback: &str) -> String {
     }
 }
 
-/// `text` as a QR code drawn with half blocks, two rows per line, with the
-/// quiet zone; `None` if it doesn't fit in one.
+/// `text` as a QR code in half blocks, two module rows per line, inside a
+/// 2-module quiet zone (the spec asks for 4; phone scanners need far less, and
+/// a terminal is short). Drawn for a dark terminal: dark modules stay blank,
+/// light ones and the border are filled. `None` if it doesn't fit in a QR code.
 pub fn qr_text(text: &str) -> Option<String> {
-    use qrcode::render::unicode::Dense1x2;
+    const QUIET: usize = 2;
     let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).ok()?;
-    // Drawn for a dark terminal: dark modules stay blank, light ones (and
-    // the quiet zone around the code) are filled.
-    Some(
-        code.render::<Dense1x2>()
-            .dark_color(Dense1x2::Light)
-            .light_color(Dense1x2::Dark)
-            .build(),
-    )
+    let width = code.width();
+    let colors = code.to_colors();
+    let size = width + 2 * QUIET;
+    let light = |x: usize, y: usize| {
+        let inside = (QUIET..QUIET + width).contains(&x) && (QUIET..QUIET + width).contains(&y);
+        !inside || colors[(y - QUIET) * width + (x - QUIET)] == qrcode::Color::Light
+    };
+    let mut out = String::new();
+    for y in (0..size).step_by(2) {
+        for x in 0..size {
+            let top = light(x, y);
+            let bottom = y + 1 >= size || light(x, y + 1);
+            out.push(match (top, bottom) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                (false, false) => ' ',
+            });
+        }
+        out.push('\n');
+    }
+    out.pop();
+    Some(out)
+}
+
+/// Rows of the terminal on stderr, if it is one.
+pub fn terminal_rows() -> Option<usize> {
+    #[cfg(unix)]
+    {
+        // SAFETY: TIOCGWINSZ only fills the struct.
+        let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+        let ok = unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
+        (ok && ws.ws_row > 0).then_some(ws.ws_row as usize)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{
+            GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO, STD_ERROR_HANDLE,
+        };
+        // SAFETY: plain console queries on our own stderr handle.
+        unsafe {
+            let mut info: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+            let ok = GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &mut info) != 0;
+            let rows = (info.srWindow.Bottom - info.srWindow.Top + 1) as usize;
+            (ok && rows > 0).then_some(rows)
+        }
+    }
 }
 
 pub fn format_bytes(n: u64) -> String {
@@ -305,6 +346,61 @@ mod tests {
         );
         assert_eq!(format_bytes(999), "999 B");
         assert_eq!(format_bytes(1_500_000), "1.5 MB");
+    }
+
+    #[test]
+    fn a_receive_link_qr_fits_a_short_terminal() {
+        // A real ticket's size: relay URL and two direct addresses.
+        let body = "acndt5y6vavbsgkil4d5cd25v4qsfcu7a4bh5fucx2bxgnjscsrbmajdnb2hi4dthixs6zlvmmys2mjoojswyylzfzxdaltjojxwqltmnfxgwlrpaiaf7evo5s3ocayaycuaczvw4ebqd6nzjl6cu2fj6o52bfkwiry5uzceftoryvlkpms7tgp5rabifu2m";
+        let lower = format!("https://app.dashbeam.net/receive?ticket=blob{body}");
+        let upper = format!(
+            "https://app.dashbeam.net/receive?ticket=blob{}",
+            body.to_ascii_uppercase()
+        );
+        let lines = |t: &str| qr_text(t).unwrap().lines().count();
+        let cols = |t: &str| qr_text(t).unwrap().lines().next().unwrap().chars().count();
+        assert!(
+            lines(&upper) < lines(&lower),
+            "{} vs {}",
+            lines(&upper),
+            lines(&lower)
+        );
+        assert!(
+            lines(&upper) <= 28 && cols(&upper) <= 60,
+            "{}x{}",
+            cols(&upper),
+            lines(&upper)
+        );
+    }
+
+    /// Reads [`qr_text`]'s half blocks back as pixels (filled = light) and
+    /// decodes them, as a phone camera would.
+    fn decode_qr_text(text: &str) -> String {
+        const PX: usize = 4;
+        let rows: Vec<Vec<char>> = text.lines().map(|l| l.chars().collect()).collect();
+        let (w, h) = (rows[0].len(), rows.len() * 2);
+        let light = |x: usize, y: usize| match rows[y / 2][x] {
+            '█' => true,
+            '▀' => y % 2 == 0,
+            '▄' => y % 2 == 1,
+            _ => false,
+        };
+        let mut img = rqrr::PreparedImage::prepare_from_greyscale(w * PX, h * PX, |x, y| {
+            if light(x / PX, y / PX) {
+                255
+            } else {
+                0
+            }
+        });
+        let grids = img.detect_grids();
+        assert_eq!(grids.len(), 1, "one QR code");
+        grids[0].decode().expect("decodes").1
+    }
+
+    #[test]
+    fn qr_text_decodes_to_the_link() {
+        let link = "https://app.dashbeam.net/receive?ticket=blobACNDT5Y6VAVBSGKIL4D5CD25V4QSFCU7A4BH5FUCX2BXGNJSCSRBMAJDNB2HI4DTHIXS6ZLVMMYS2MJOOJSWYYLZFZXDALTJOJXWQLTMNFXGWLRPAIAF7EVO5S3OCAYAYCUACZVW4EBQD6NZJL6CU2FJ6O52BFKWIRY5UZCEFTORYVLKPMS7TGP5RABIFU2M";
+        assert_eq!(decode_qr_text(&qr_text(link).unwrap()), link);
     }
 
     #[test]
