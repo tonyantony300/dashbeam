@@ -102,14 +102,68 @@ pub fn format_bytes(n: u64) -> String {
     }
 }
 
+/// The one `\r` line `up` keeps redrawing at the bottom (a transfer's
+/// progress). Anything else printed goes through [`say`], which clears it
+/// first; nothing draws it while a question waits for an answer.
+mod status_line {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    static WIDTH: Mutex<usize> = Mutex::new(0);
+    static ASKING: AtomicBool = AtomicBool::new(false);
+
+    pub fn draw(text: &str) {
+        if ASKING.load(Ordering::SeqCst) {
+            return;
+        }
+        let mut width = WIDTH.lock().unwrap_or_else(|e| e.into_inner());
+        let pad = width.saturating_sub(text.chars().count());
+        eprint!("\r{text}{}", " ".repeat(pad));
+        let _ = std::io::stderr().flush();
+        *width = text.chars().count();
+    }
+
+    pub fn clear() {
+        let mut width = WIDTH.lock().unwrap_or_else(|e| e.into_inner());
+        if *width > 0 {
+            eprint!("\r{}\r", " ".repeat(*width));
+            *width = 0;
+        }
+    }
+
+    pub fn asking(on: bool) {
+        if on {
+            clear();
+        }
+        ASKING.store(on, Ordering::SeqCst);
+    }
+}
+
+pub use status_line::{clear as clear_status, draw as draw_status};
+
+/// Prints a line on stderr below whatever status line is showing.
+pub fn say(line: &str) {
+    status_line::clear();
+    eprintln!("{line}");
+}
+
 /// Asks on stderr and reads `y/N` from stdin. One question at a time; no
 /// answer within `timeout` (or stdin closed) counts as "no".
 pub struct TtyApprover {
     timeout: Duration,
     lines: Mutex<mpsc::UnboundedReceiver<String>>,
+    /// Where accepted files go: `<receive_dir>/<sender folder>/`.
+    receive_dir: Option<std::path::PathBuf>,
 }
 
 impl TtyApprover {
+    /// Says where accepted files are saved: `<receive_dir>/<sender>/`.
+    pub fn saving_into(mut self, receive_dir: std::path::PathBuf) -> Self {
+        self.receive_dir = Some(receive_dir);
+        self
+    }
+
     /// Reads stdin on a dedicated thread for the life of the process.
     pub fn new(timeout: Duration) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -132,6 +186,7 @@ impl TtyApprover {
         Self {
             timeout,
             lines: Mutex::new(lines),
+            receive_dir: None,
         }
     }
 
@@ -139,6 +194,8 @@ impl TtyApprover {
         let mut lines = self.lines.lock().await;
         // Drop anything typed while no question was showing.
         while lines.try_recv().is_ok() {}
+        status_line::asking(true);
+        let _done = Asked;
         eprint!("\n{question} [y/N] ");
         let _ = std::io::stderr().flush();
         // The caller may drop this future (the request expired, or was
@@ -155,6 +212,15 @@ impl TtyApprover {
         };
         std::mem::forget(open);
         answer
+    }
+}
+
+/// Lets the status line draw again once a question is over.
+struct Asked;
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        status_line::asking(false);
     }
 }
 
@@ -186,8 +252,14 @@ impl Approver for TtyApprover {
         total_size: u64,
     ) -> bool {
         let files = if file_count == 1 { "file" } else { "files" };
+        let into = self
+            .receive_dir
+            .as_ref()
+            .map(|d| d.join(agent::inbound::sender_folder(name, endpoint_id)))
+            .map(|d| format!(" into {}", display_safe(&d.display().to_string())))
+            .unwrap_or_default();
         let q = format!(
-            "Accept {file_count} {files} ({}) from \"{}\" ({})?",
+            "Accept {file_count} {files} ({}) from \"{}\" ({}){into}?",
             format_bytes(total_size),
             display_safe(name),
             short_fingerprint(endpoint_id)
@@ -201,7 +273,7 @@ impl Approver for TtyApprover {
     }
 
     fn paired(&self, name: &str, endpoint_id: &str) {
-        eprintln!("{}", paired_message(name, endpoint_id));
+        say(&paired_message(name, endpoint_id));
     }
 }
 

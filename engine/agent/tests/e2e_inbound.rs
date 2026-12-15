@@ -276,6 +276,32 @@ async fn trusted_invite_is_received_under_sender_folder() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_receive_claims_a_trusted_send() {
+    let sender = spawn_sender("Sender Box", Discoverability::PairedOnly).await;
+    let agent_dir = tempfile::tempdir().unwrap();
+    let agent = start_agent(agent_dir.path(), authorizing(&sender)).await;
+    pair(&sender, &agent, true).await;
+
+    // `dashbeam receive` waiting in `here`.
+    let here = tempfile::tempdir().unwrap();
+    agent.claim_next_receive(here.path().to_path_buf(), DEADLINE);
+    let src = tempfile::tempdir().unwrap();
+    let shared = share(src.path(), "hello.txt", b"hello here").await;
+    invite(&sender, &agent, &shared.ticket, 10).await;
+
+    let rec = wait_single_inbound(&agent).await;
+    assert_eq!(rec.status, TransferStatus::Received, "{rec:?}");
+    let expected = here.path().join("hello.txt");
+    assert_eq!(std::fs::read(&expected).unwrap(), b"hello here");
+    assert_eq!(rec.saved_paths, vec![expected]);
+    assert!(!receive_dir(&agent).join("Sender Box").exists());
+
+    drop(shared);
+    agent.shutdown().await.unwrap();
+    sender.node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn untrusted_invite_waits_and_accept_incoming_downloads() {
     let sender = spawn_sender("Laptop", Discoverability::PairedOnly).await;
     let agent_dir = tempfile::tempdir().unwrap();

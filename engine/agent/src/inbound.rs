@@ -125,6 +125,8 @@ pub(crate) struct Inbound {
     /// checks for an existing file and then copies, so two concurrent
     /// downloads into one folder could overwrite each other.
     folder_locks: Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
+    /// A `dashbeam receive` waiting in a folder, and until when its claim lasts.
+    claim: Mutex<Option<(PathBuf, Instant)>>,
 }
 
 impl Inbound {
@@ -134,7 +136,17 @@ impl Inbound {
             auto_notify: Arc::new(Notify::new()),
             pending: Mutex::new(HashMap::new()),
             folder_locks: Mutex::new(HashMap::new()),
+            claim: Mutex::new(None),
         }
+    }
+
+    /// The folder a waiting `dashbeam receive` claimed, used up by this call.
+    fn take_claim(&self) -> Option<PathBuf> {
+        let mut claim = self.claim.lock().unwrap_or_else(|e| e.into_inner());
+        claim
+            .take()
+            .filter(|(_, until)| Instant::now() < *until)
+            .map(|(dir, _)| dir)
     }
 
     fn folder_lock(&self, dir: &Path) -> Arc<tokio::sync::Mutex<()>> {
@@ -362,6 +374,23 @@ impl AgentService {
         self.inbound.auto_notify.notify_one();
     }
 
+    /// A `dashbeam receive` waiting in `dir` (absolute): the next file send
+    /// accepted without a `receive` (a trusted device's, or a yes at `up`) is
+    /// saved there instead of the receive dir. The caller renews it within
+    /// `ttl` while it waits, so a client that dies lets it lapse.
+    pub fn claim_next_receive(&self, dir: PathBuf, ttl: Duration) {
+        *self.inbound.claim.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((dir, Instant::now() + ttl));
+    }
+
+    /// Drops the claim on `dir`, if it is still the current one.
+    pub fn release_receive_claim(&self, dir: &Path) {
+        let mut claim = self.inbound.claim.lock().unwrap_or_else(|e| e.into_inner());
+        if claim.as_ref().is_some_and(|(d, _)| d == dir) {
+            *claim = None;
+        }
+    }
+
     /// One auto-accepted invite: notify the sender, then download in place.
     async fn process_auto(self: &Arc<Self>, invite: InvitePayload) {
         // Trust may have changed while the invite waited; the later state counts.
@@ -387,13 +416,17 @@ impl AgentService {
         );
         self.spawn_fill_record_names(rec.id.clone(), invite.blob_ticket.clone());
         let as_message = invite.message_preview().map(|_| invite.sender_name.clone());
+        let dir = match as_message {
+            None => self.inbound.take_claim(),
+            Some(_) => None,
+        };
         self.receive(
             rec.id,
             invite.blob_ticket,
             &invite.remote_endpoint_id,
             &name,
             as_message,
-            None,
+            dir,
         )
         .await;
     }
@@ -588,7 +621,11 @@ impl AgentService {
                     let _ = reply.send(self.decline_invite(&info, &ticket, nearby).await);
                 }
                 Verdict::Approved => {
-                    if let Err(e) = self.accept_invite(&info, ticket, nearby, None).await {
+                    let dir = match info.text_preview {
+                        None => self.inbound.take_claim(),
+                        Some(_) => None,
+                    };
+                    if let Err(e) = self.accept_invite(&info, ticket, nearby, dir).await {
                         tracing::warn!(sender = %info.endpoint_id, "approved invite failed: {e:#}");
                     }
                 }
@@ -1068,7 +1105,7 @@ fn has_entries(dir: &Path) -> bool {
     })
 }
 
-fn sender_folder(name: &str, endpoint_id: &str) -> String {
+pub fn sender_folder(name: &str, endpoint_id: &str) -> String {
     let short: String = endpoint_id.chars().take(12).collect();
     let fallback = if short.is_empty() {
         "unknown".to_string()

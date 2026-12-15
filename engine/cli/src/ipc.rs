@@ -32,6 +32,8 @@ use tokio::task::JoinSet;
 pub const PROTOCOL_VERSION: u32 = 2;
 /// Upper bound for `wait_*` requests.
 pub const MAX_WAIT_SECS: u64 = 120;
+/// How long a `ClaimReceive` lasts unless renewed.
+const RECEIVE_CLAIM_TTL: Duration = Duration::from_secs(5);
 /// How long a client waits for the hello reply.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -210,6 +212,11 @@ pub enum Request {
     },
     /// -> `null`
     DeclineIncoming { invite_id: String },
+    /// -> `null`: the next file send accepted without a `receive` goes into
+    /// `dir` (absolute) for the next few seconds; renew it while waiting.
+    ClaimReceive { dir: PathBuf },
+    /// -> `null`: drops a `ClaimReceive` on `dir`.
+    ReleaseReceive { dir: PathBuf },
     /// -> pairing code string
     PairingCode,
     /// -> pairing code string
@@ -642,6 +649,15 @@ async fn dispatch(ctx: &Ctx, req: Request) -> Result<Value> {
         }
         Request::DeclineIncoming { invite_id } => {
             svc.decline_incoming(&invite_id).await?;
+            Value::Null
+        }
+        Request::ClaimReceive { dir } => {
+            require_absolute(&dir)?;
+            svc.claim_next_receive(dir, RECEIVE_CLAIM_TTL);
+            Value::Null
+        }
+        Request::ReleaseReceive { dir } => {
+            svc.release_receive_claim(&dir);
             Value::Null
         }
         Request::PairingCode => Value::String(svc.pairing_code()?),

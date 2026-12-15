@@ -160,6 +160,10 @@ pub struct UpArgs {
     /// config key.
     #[arg(long)]
     pub dangerously_allow_agent_pairing: bool,
+    /// Save files accepted here, and trusted devices' sends, under
+    /// DIR/<sender>/ for this run (default: config `receive_dir`).
+    #[arg(long, value_name = "DIR")]
+    pub receive_dir: Option<PathBuf>,
     /// Also print the node's log lines (`RUST_LOG` picks them in detail).
     #[arg(short, long)]
     pub verbose: bool,
@@ -1013,14 +1017,20 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
     if let Some(name) = args.name {
         config.name = Some(name);
     }
+    if let Some(d) = &args.receive_dir {
+        let d = save_dir(Some(d.clone()))?;
+        config.receive_dir = Some(d);
+    }
     // Automatic receives land in Downloads, like the app, unless configured.
     if config.receive_dir.is_none() {
         config.receive_dir = agent::paths::desktop_receive_dir(dir);
     }
+    let receive_dir = config.receive_dir(dir);
     let approver: Arc<dyn Approver> = if interactive {
-        Arc::new(TtyApprover::new(Duration::from_secs(
-            config.invite_timeout_secs,
-        )))
+        Arc::new(
+            TtyApprover::new(Duration::from_secs(config.invite_timeout_secs))
+                .saving_into(receive_dir.clone()),
+        )
     } else {
         Arc::new(DenyAll)
     };
@@ -1074,7 +1084,7 @@ async fn up(dir: &Path, args: UpArgs, iroh_secret_was_set: bool) -> Result<i32> 
         me.endpoint_id
     );
     let reporter = (!args.background).then(|| {
-        print_up_banner(&me, visibility, interactive);
+        print_up_banner(&me, visibility, interactive, &receive_dir);
         tokio::spawn(report_activity(svc.clone()))
     });
     let served = server.run(shutdown_signal()).await;
@@ -1096,6 +1106,7 @@ fn print_up_banner(
     me: &DeviceInfo,
     visibility: agent::config::DiscoverabilitySetting,
     interactive: bool,
+    receive_dir: &Path,
 ) {
     use agent::config::DiscoverabilitySetting as Vis;
     let name = safe(&me.display_name);
@@ -1111,6 +1122,10 @@ fn print_up_banner(
             Vis::Off => "hidden from devices on this network".to_string(),
         }
     );
+    eprintln!(
+        "files are saved in {}/<sender>/ (--receive-dir changes it)",
+        safe(&receive_dir.display().to_string())
+    );
     if interactive {
         eprintln!("pair requests and files from untrusted devices are asked here; Ctrl-C stops");
     } else {
@@ -1118,10 +1133,12 @@ fn print_up_banner(
     }
 }
 
-/// Prints each transfer the foreground node finishes, inbound or outbound,
-/// since its log lines no longer show there.
+/// Prints each transfer the foreground node runs, inbound or outbound: a line
+/// when it starts and when it ends, and on a terminal a progress line while
+/// it is the only one moving.
 async fn report_activity(svc: Arc<AgentService>) {
     let mut rx = svc.registry().subscribe();
+    let progress = std::io::stderr().is_terminal();
     let mut done: std::collections::HashSet<String> = svc
         .registry()
         .list(None, None)
@@ -1129,18 +1146,87 @@ async fn report_activity(svc: Arc<AgentService>) {
         .filter(|r| r.status.is_terminal())
         .map(|r| r.id)
         .collect();
+    // Moving transfers: when bytes started to flow, for the time and speed.
+    let mut moving: std::collections::HashMap<String, std::time::Instant> = Default::default();
+    let mut announced = std::collections::HashSet::new();
+    let mut drawn_at = std::time::Instant::now();
     while rx.changed().await.is_ok() {
-        for r in svc.registry().list(None, None) {
-            if !r.status.is_terminal() || !done.insert(r.id.clone()) {
-                continue;
+        let list = svc.registry().list(None, None);
+        for r in &list {
+            if r.status.is_terminal() {
+                if done.insert(r.id.clone()) {
+                    let began = moving.remove(&r.id);
+                    crate::prompt::say(&activity_line(r, began));
+                }
+            } else if r.status == TransferStatus::Transferring && !r.message {
+                let since = *moving
+                    .entry(r.id.clone())
+                    .or_insert_with(std::time::Instant::now);
+                // File names arrive a moment after a trusted send starts.
+                let named = !r.file_names.is_empty() || since.elapsed() >= Duration::from_secs(1);
+                if named && announced.insert(r.id.clone()) {
+                    crate::prompt::say(&start_line(r));
+                }
             }
-            eprintln!("{}", activity_line(&r));
+        }
+        // Progress, at most a few times a second.
+        let live: Vec<&TransferRecord> = list
+            .iter()
+            .filter(|r| announced.contains(&r.id) && !r.status.is_terminal())
+            .collect();
+        if progress && drawn_at.elapsed() >= Duration::from_millis(250) {
+            drawn_at = std::time::Instant::now();
+            match live.as_slice() {
+                [r] if r.total_bytes > 0 => {
+                    let secs = moving[&r.id].elapsed().as_secs_f64();
+                    let pct = (r.bytes_done.min(r.total_bytes) as f64 / r.total_bytes as f64
+                        * 100.0) as u32;
+                    let mut line = format!(
+                        "  {pct}%  {} / {}",
+                        format_bytes(r.bytes_done),
+                        format_bytes(r.total_bytes)
+                    );
+                    if secs >= 1.0 {
+                        let rate = (r.bytes_done as f64 / secs) as u64;
+                        line.push_str(&format!("  {}/s", format_bytes(rate)));
+                    }
+                    crate::prompt::draw_status(&line);
+                }
+                [] => crate::prompt::clear_status(),
+                _ => crate::prompt::draw_status(&format!("  {} transfers running", live.len())),
+            }
         }
     }
 }
 
-/// `received report.pdf (2.0 MB) from mac: /path/report.pdf` and the like.
-fn activity_line(r: &TransferRecord) -> String {
+/// `receiving report.pdf (2.0 MB) from mac` and the like.
+fn start_line(r: &TransferRecord) -> String {
+    let peer = safe(&peer_name(r));
+    let what = what_line(r);
+    match (r.direction, r.kind) {
+        (Direction::Inbound, TransferKind::Paired) => format!("receiving {what} from {peer}"),
+        (Direction::Inbound, TransferKind::Ticket) => format!("receiving {what} from a ticket"),
+        (Direction::Outbound, TransferKind::Paired) => format!("sending {what} to {peer}"),
+        (Direction::Outbound, TransferKind::Ticket) => format!("ticket for {what}: downloading"),
+    }
+}
+
+/// `report.pdf (2.0 MB)`, or `3 items (…)`.
+fn what_line(r: &TransferRecord) -> String {
+    let mut what = match r.file_names.as_slice() {
+        [] => "files".to_string(),
+        [one] => safe(one),
+        names => format!("{} items", names.len()),
+    };
+    if r.total_bytes > 0 {
+        what.push_str(&format!(" ({})", format_bytes(r.total_bytes)));
+    }
+    what
+}
+
+/// `received report.pdf (2.0 MB) from mac in 3 s, 700.0 KB/s: /path/report.pdf`
+/// and the like. `began`: when its bytes started to move, if seen.
+fn activity_line(r: &TransferRecord, began: Option<std::time::Instant>) -> String {
     let peer = safe(&peer_name(r));
     if r.message {
         return match r.direction {
@@ -1148,13 +1234,7 @@ fn activity_line(r: &TransferRecord) -> String {
             Direction::Outbound => format!("message to {peer}: {}", status_str(r.status)),
         };
     }
-    let mut what = match r.file_names.as_slice() {
-        [one] => safe(one),
-        names => format!("{} items", names.len()),
-    };
-    if r.total_bytes > 0 {
-        what.push_str(&format!(" ({})", format_bytes(r.total_bytes)));
-    }
+    let what = what_line(r);
     let status = status_str(r.status);
     let mut line = match (r.direction, r.kind) {
         (Direction::Inbound, TransferKind::Paired) => format!("{status} {what} from {peer}"),
@@ -1162,6 +1242,20 @@ fn activity_line(r: &TransferRecord) -> String {
         (Direction::Outbound, TransferKind::Paired) => format!("{what} to {peer}: {status}"),
         (Direction::Outbound, TransferKind::Ticket) => format!("ticket for {what}: {status}"),
     };
+    let ok = matches!(
+        r.status,
+        TransferStatus::Received | TransferStatus::Delivered
+    );
+    if let Some(secs) = began
+        .map(|b| b.elapsed().as_secs_f64())
+        .filter(|s| ok && *s >= 1.0)
+    {
+        line.push_str(&format!(" in {}", format_duration(secs.round() as u64)));
+        if r.total_bytes > 0 {
+            let rate = (r.total_bytes as f64 / secs) as u64;
+            line.push_str(&format!(", {}/s", format_bytes(rate)));
+        }
+    }
     if let [path] = r.saved_paths.as_slice() {
         line.push_str(&format!(": {}", safe(&path.display().to_string())));
     } else if let Some(first) = r.saved_paths.first().and_then(|p| p.parent()) {
@@ -1738,6 +1832,24 @@ async fn receive_next(
     }
     let save_to = save_dir(out)?;
     let mut c = node(dir).await?;
+    let code = wait_for_send(dir, &mut c, &save_to, ask, no_wait, json).await;
+    drop(c);
+    // Best effort: unrenewed, the claim lapses within seconds anyway.
+    if let Ok(mut c) = node(dir).await {
+        let _: Result<Value> = c.call(Request::ReleaseReceive { dir: save_to }).await;
+    }
+    code
+}
+
+/// The body of [`receive_next`], holding the claim on `save_to` while it waits.
+async fn wait_for_send(
+    dir: &Path,
+    c: &mut Client,
+    save_to: &Path,
+    ask: bool,
+    no_wait: bool,
+    json: bool,
+) -> Result<i32> {
     let inbound = |after_seq| Request::ListTransfers {
         after_seq,
         direction: Some(Direction::Inbound),
@@ -1754,16 +1866,17 @@ async fn receive_next(
             safe(&save_to.display().to_string())
         );
         if devices.iter().any(|d| d.trusted) {
-            let st: StatusInfo = c.call(Request::Status).await?;
-            eprintln!(
-                "trusted devices skip the question and save into {}",
-                safe(&st.receive_dir.display().to_string())
-            );
+            eprintln!("a trusted device's send is saved here too, without asking");
         }
     }
     let mut noted = std::collections::HashSet::new();
     let mut ctrl_c = Interrupts::listen();
     loop {
+        let _: Value = c
+            .call(Request::ClaimReceive {
+                dir: save_to.to_path_buf(),
+            })
+            .await?;
         let devices: Vec<PairedDeviceInfo> = c.call(Request::ListDevices).await?;
         let paired = |id: &str| {
             devices
@@ -1789,7 +1902,7 @@ async fn receive_next(
                 safe(&d.display_name),
                 short_fingerprint(&p.endpoint_id)
             );
-            let names = invite_names(&mut c, p).await?;
+            let names = invite_names(c, p).await?;
             let what = match names.as_slice() {
                 [] if p.file_count == 1 => "1 file".to_string(),
                 [] => format!("{} files", p.file_count),
@@ -1809,11 +1922,10 @@ async fn receive_next(
             let rec: TransferRecord = c
                 .call(Request::AcceptIncoming {
                     invite_id: p.invite_id.clone(),
-                    dir: Some(save_to.clone()),
+                    dir: Some(save_to.to_path_buf()),
                 })
                 .await?;
-            return finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received)
-                .await;
+            return finish_transfer(dir, c, rec, no_wait, json, TransferStatus::Received).await;
         }
         // A trusted device's send started without asking.
         let started: Vec<TransferRecord> = c.call(inbound(base)).await?;
@@ -1824,8 +1936,7 @@ async fn receive_next(
             if !json {
                 eprintln!("receiving from {}", safe(&peer_name(&rec)));
             }
-            return finish_transfer(dir, &mut c, rec, no_wait, json, TransferStatus::Received)
-                .await;
+            return finish_transfer(dir, c, rec, no_wait, json, TransferStatus::Received).await;
         }
         tokio::select! {
             () = tokio::time::sleep(Duration::from_secs(1)) => {}
@@ -2195,11 +2306,14 @@ mod tests {
         let mut r = record(Direction::Inbound, TransferStatus::Received);
         r.saved_paths = vec![PathBuf::from("/d/report.pdf")];
         assert_eq!(
-            activity_line(&r),
+            activity_line(&r, None),
             "received report.pdf (2.0 MB) from mac[2K: /d/report.pdf"
         );
         let r = record(Direction::Outbound, TransferStatus::Declined);
-        assert_eq!(activity_line(&r), "report.pdf (2.0 MB) to mac[2K: declined");
+        assert_eq!(
+            activity_line(&r, None),
+            "report.pdf (2.0 MB) to mac[2K: declined"
+        );
     }
 
     #[test]
