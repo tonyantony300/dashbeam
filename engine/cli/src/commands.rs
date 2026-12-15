@@ -508,12 +508,7 @@ fn print_share(rec: &TransferRecord, ticket: &str, qr: bool) {
     eprintln!("one-time ticket for {what}{valid}; anyone holding it can download it once");
     eprintln!("in a browser (no install): {link}");
     if qr {
-        // Tickets parse in any case, and an uppercase body packs denser.
-        let qr_link = match ticket.strip_prefix("blob") {
-            Some(body) => receive_link(&format!("blob{}", body.to_ascii_uppercase())),
-            None => link.clone(),
-        };
-        match crate::prompt::qr_text(&qr_link) {
+        match crate::prompt::qr_text(&link) {
             Some(code) => {
                 let lines = code.lines().count();
                 eprintln!("{code}");

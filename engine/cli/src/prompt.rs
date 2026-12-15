@@ -349,28 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn a_receive_link_qr_fits_a_short_terminal() {
+    fn a_receive_link_qr_stays_compact() {
         // A real ticket's size: relay URL and two direct addresses.
-        let body = "acndt5y6vavbsgkil4d5cd25v4qsfcu7a4bh5fucx2bxgnjscsrbmajdnb2hi4dthixs6zlvmmys2mjoojswyylzfzxdaltjojxwqltmnfxgwlrpaiaf7evo5s3ocayaycuaczvw4ebqd6nzjl6cu2fj6o52bfkwiry5uzceftoryvlkpms7tgp5rabifu2m";
-        let lower = format!("https://app.dashbeam.net/receive?ticket=blob{body}");
-        let upper = format!(
-            "https://app.dashbeam.net/receive?ticket=blob{}",
-            body.to_ascii_uppercase()
+        let link = "https://app.dashbeam.net/receive?ticket=blobacndt5y6vavbsgkil4d5cd25v4qsfcu7a4bh5fucx2bxgnjscsrbmajdnb2hi4dthixs6zlvmmys2mjoojswyylzfzxdaltjojxwqltmnfxgwlrpaiaf7evo5s3ocayaycuaczvw4ebqd6nzjl6cu2fj6o52bfkwiry5uzceftoryvlkpms7tgp5rabifu2m";
+        let code = qr_text(link).unwrap();
+        let (cols, lines) = (
+            code.lines().next().unwrap().chars().count(),
+            code.lines().count(),
         );
-        let lines = |t: &str| qr_text(t).unwrap().lines().count();
-        let cols = |t: &str| qr_text(t).unwrap().lines().next().unwrap().chars().count();
-        assert!(
-            lines(&upper) < lines(&lower),
-            "{} vs {}",
-            lines(&upper),
-            lines(&lower)
-        );
-        assert!(
-            lines(&upper) <= 28 && cols(&upper) <= 60,
-            "{}x{}",
-            cols(&upper),
-            lines(&upper)
-        );
+        // The spec's 4-module border would add 4 columns and 2 lines.
+        assert!(lines <= 31 && cols <= 61, "{cols}x{lines}");
     }
 
     /// Reads [`qr_text`]'s half blocks back as pixels (filled = light) and
@@ -399,7 +387,7 @@ mod tests {
 
     #[test]
     fn qr_text_decodes_to_the_link() {
-        let link = "https://app.dashbeam.net/receive?ticket=blobACNDT5Y6VAVBSGKIL4D5CD25V4QSFCU7A4BH5FUCX2BXGNJSCSRBMAJDNB2HI4DTHIXS6ZLVMMYS2MJOOJSWYYLZFZXDALTJOJXWQLTMNFXGWLRPAIAF7EVO5S3OCAYAYCUACZVW4EBQD6NZJL6CU2FJ6O52BFKWIRY5UZCEFTORYVLKPMS7TGP5RABIFU2M";
+        let link = "https://app.dashbeam.net/receive?ticket=blobacndt5y6vavbsgkil4d5cd25v4qsfcu7a4bh5fucx2bxgnjscsrbmajdnb2hi4dthixs6zlvmmys2mjoojswyylzfzxdaltjojxwqltmnfxgwlrpaiaf7evo5s3ocayaycuaczvw4ebqd6nzjl6cu2fj6o52bfkwiry5uzceftoryvlkpms7tgp5rabifu2m";
         assert_eq!(decode_qr_text(&qr_text(link).unwrap()), link);
     }
 
