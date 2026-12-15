@@ -1,6 +1,10 @@
 ## Description
 
-<!-- Briefly describe what this PR does -->
+<!-- Briefly describe what this PR does and why -->
+
+## How it was tested
+
+<!-- Tests you ran or added, and any manual check (platforms, devices) -->
 
 ## Checklist
 
