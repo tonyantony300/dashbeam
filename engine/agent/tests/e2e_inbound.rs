@@ -64,6 +64,7 @@ impl Sender {
 async fn spawn_sender(name: &str, discoverability: Discoverability) -> Sender {
     let dir = tempfile::tempdir().unwrap();
     let events = Arc::new(Capture::default());
+    engine::isolate_lan_discovery_for_tests();
     let node = NodeService::start_with(
         dir.path(),
         engine::build_relay_mode(None).unwrap().into(),
@@ -92,6 +93,7 @@ async fn start_agent(dir: &Path, config: AgentConfig) -> Arc<AgentService> {
 
 /// `allow` = `--dangerously-allow-agent-pairing`.
 async fn start_agent_with(dir: &Path, config: AgentConfig, allow: bool) -> Arc<AgentService> {
+    engine::isolate_lan_discovery_for_tests();
     AgentService::start(AgentOptions {
         data_dir: dir.to_path_buf(),
         config,
@@ -767,6 +769,7 @@ async fn approved_nearby_pair_request_reports_paired() {
     let sender = spawn_sender("Stranger", Discoverability::Everyone).await;
     let agent_dir = tempfile::tempdir().unwrap();
     let approver = Arc::new(YesToPairing::default());
+    engine::isolate_lan_discovery_for_tests();
     let agent = AgentService::start(AgentOptions {
         data_dir: agent_dir.path().to_path_buf(),
         config: everyone(AgentConfig::default()),

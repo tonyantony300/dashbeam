@@ -35,6 +35,7 @@ pub use history::{
 };
 pub use staged_stores::StagedStores;
 pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
+pub use lan_discovery::isolate_lan_discovery_for_tests;
 pub use node::{NodeService, NEARBY_INVITE_TTL};
 pub use receive::download;
 pub use send::{start_share, start_share_items};

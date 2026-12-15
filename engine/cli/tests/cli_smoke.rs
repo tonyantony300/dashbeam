@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 const BIN: &str = env!("CARGO_BIN_EXE_dashbeam");
 
 fn dashbeam(dir: &Path, args: &[&str]) -> Output {
+    engine::isolate_lan_discovery_for_tests();
     Command::new(BIN)
         .arg("--data-dir")
         .arg(dir)
@@ -182,6 +183,7 @@ fn relative_share_path_resolves_against_client_cwd() {
     let node = Node::new();
     let work = tempfile::tempdir().unwrap();
     std::fs::write(work.path().join("note.txt"), b"hello").unwrap();
+    engine::isolate_lan_discovery_for_tests();
     let o = Command::new(BIN)
         .current_dir(work.path())
         .arg("--data-dir")

@@ -218,6 +218,7 @@ impl std::ops::Deref for TestNode {
 pub async fn spawn_node(display_name: &str) -> TestNode {
     let dir = tempfile::tempdir().expect("node temp dir");
     let emitter = MockEventEmitter::new();
+    engine::isolate_lan_discovery_for_tests();
     let service = tokio::time::timeout(
         NODE_START_TIMEOUT,
         NodeService::start(
@@ -248,6 +249,7 @@ pub async fn spawn_node(display_name: &str) -> TestNode {
 pub async fn spawn_node_with_lan_discovery(display_name: &str) -> TestNode {
     let dir = tempfile::tempdir().expect("node temp dir");
     let emitter = MockEventEmitter::new();
+    engine::isolate_lan_discovery_for_tests();
     let service = tokio::time::timeout(
         NODE_START_TIMEOUT,
         NodeService::start(

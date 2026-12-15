@@ -10,6 +10,7 @@ use engine::{Discoverability, IdentityOptions, NodeService};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
     let agent_dir = tempfile::tempdir().unwrap();
+    engine::isolate_lan_discovery_for_tests();
     let svc = AgentService::start(AgentOptions {
         data_dir: agent_dir.path().to_path_buf(),
         config: AgentConfig::default(),
@@ -30,6 +31,7 @@ async fn agent_identity_is_agent_type_and_separate_from_app_dir() {
     // A plain (non-agent) node in another dir gets its own identity. Keychain-free
     // so the test never touches the developer's real OS keychain.
     let other_dir = tempfile::tempdir().unwrap();
+    engine::isolate_lan_discovery_for_tests();
     let plain = NodeService::start_with(
         other_dir.path(),
         engine::build_relay_mode(None).unwrap().into(),
@@ -58,6 +60,7 @@ async fn agent_applies_config_name_and_rename() {
         name: Some("Build Box".into()),
         ..AgentConfig::default()
     };
+    engine::isolate_lan_discovery_for_tests();
     let svc = AgentService::start(AgentOptions {
         data_dir: dir.path().to_path_buf(),
         config,
@@ -90,6 +93,7 @@ async fn agent_start_rejects_invalid_authorized_peer() {
             relay_url: None,
             trust: false,
         });
+    engine::isolate_lan_discovery_for_tests();
     let res = AgentService::start(AgentOptions {
         data_dir: dir.path().to_path_buf(),
         config,

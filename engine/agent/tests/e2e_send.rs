@@ -42,6 +42,7 @@ fn named(name: &str, invite_timeout_secs: u64) -> AgentConfig {
 }
 
 async fn start_agent(dir: &Path, config: AgentConfig) -> Arc<AgentService> {
+    engine::isolate_lan_discovery_for_tests();
     AgentService::start(AgentOptions {
         data_dir: dir.to_path_buf(),
         config,

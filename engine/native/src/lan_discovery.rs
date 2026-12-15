@@ -21,6 +21,23 @@ pub struct LanDiscovery {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// Replaces iroh's shared mDNS service name (`irohv1`), for tests only: see
+/// [`isolate_lan_discovery_for_tests`].
+const MDNS_SERVICE_ENV: &str = "DASHBEAM_TEST_MDNS_SERVICE";
+
+/// Test isolation: mDNS under a service name of this process's own, so test
+/// nodes find each other but never appear in real devices' Nearby lists (nor
+/// real devices in theirs). A `dashbeam` the test spawns inherits it.
+#[doc(hidden)]
+pub fn isolate_lan_discovery_for_tests() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // A DNS-SD service label: short, starting with a letter.
+        let name = format!("dbtest-{}", std::process::id() % 1_000_000);
+        std::env::set_var(MDNS_SERVICE_ENV, name);
+    });
+}
+
 impl LanDiscovery {
     /// Registers mDNS on `endpoint` and pumps sightings into `tx`. Without
     /// `advertise` it only listens: others can't see us, we still see them.
@@ -32,8 +49,14 @@ impl LanDiscovery {
         tx: mpsc::UnboundedSender<LanEvent>,
         advertise: bool,
     ) -> anyhow::Result<Self> {
-        let mdns = MdnsAddressLookup::builder()
-            .advertise(advertise)
+        let mut builder = MdnsAddressLookup::builder().advertise(advertise);
+        if let Some(name) = std::env::var(MDNS_SERVICE_ENV)
+            .ok()
+            .filter(|n| !n.trim().is_empty())
+        {
+            builder = builder.service_name(name);
+        }
+        let mdns = builder
             .build(endpoint.id())
             .context("build mDNS address lookup")?;
 

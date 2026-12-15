@@ -24,6 +24,7 @@ impl Fixture {
 
     async fn start_with(config: AgentConfig) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        engine::isolate_lan_discovery_for_tests();
         let svc = AgentService::start(AgentOptions {
             data_dir: dir.path().to_path_buf(),
             config,

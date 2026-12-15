@@ -46,6 +46,7 @@ async fn start_agent_with(
     allow_agent_pairing: bool,
     config: AgentConfig,
 ) -> Arc<AgentService> {
+    engine::isolate_lan_discovery_for_tests();
     AgentService::start(AgentOptions {
         data_dir: dir.to_path_buf(),
         config,
