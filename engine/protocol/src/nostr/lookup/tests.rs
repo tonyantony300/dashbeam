@@ -350,6 +350,52 @@ async fn an_in_flight_resolve_does_not_keep_the_lookup_alive() {
     drop(stream);
 }
 
+/// The permit a change leaves during the debounce must be consumed by the
+/// publish it joins, while a change after the re-arm must still reach the next
+/// loop.
+///
+/// A `notify_one()` with no waiter registered stores that permit in the
+/// `Notify`. The publisher's change future must already be registered at that
+/// point — it is re-armed only after the snapshot — so the re-arm cannot hand
+/// the stored permit to a freshly created future, which would publish the same
+/// change again.
+#[tokio::test]
+async fn a_permit_waits_for_a_registered_change_future() {
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::task::{Context, Wake, Waker};
+
+    struct Noop;
+    impl Wake for Noop {
+        fn wake(self: Arc<Self>) {}
+    }
+    fn polls_ready_now<F: std::future::Future>(fut: &mut Pin<&mut F>) -> bool {
+        let waker = Waker::from(Arc::new(Noop));
+        let mut cx = Context::from_waker(&waker);
+        fut.as_mut().poll(&mut cx).is_ready()
+    }
+
+    let notify = tokio::sync::Notify::new();
+    // A change with nobody registered: the permit is stored.
+    notify.notify_one();
+    // The publisher's future is created, then registered, then the wait
+    // consumes the permit — a change is a change whenever it lands.
+    let mut changed = Box::pin(notify.notified());
+    changed.as_mut().enable();
+    assert!(polls_ready_now(&mut changed.as_mut()));
+
+    // After the snapshot the future is re-armed; nothing is pending then.
+    changed.as_mut().set(notify.notified());
+    assert!(
+        !polls_ready_now(&mut changed.as_mut()),
+        "a consumed change must not survive as a permit"
+    );
+    // A change after the re-arm marks the registered future.
+    notify.notify_one();
+    changed.as_mut().enable();
+    assert!(polls_ready_now(&mut changed.as_mut()));
+}
+
 #[tokio::test]
 async fn publish_then_resolve_roundtrip() {
     let relay = FakeRelay::spawn().await;
@@ -611,18 +657,18 @@ async fn burst_of_address_changes_publishes_once() {
 /// A change that arrives while the publisher is already sleeping through the
 /// debounce window joins that publish instead of scheduling a second one.
 ///
-/// Paused time makes step 2 possible: the sleep reaches the moment the debounce
-/// timer fires, and `yield_now` passes control to the publisher task without
-/// the runtime jumping the clock past it. The change then lands in `latest`
-/// while the publisher is in its debounce sleep, and a pending notification is
-/// there too. A publisher that leaves that permit for its next wait would
-/// publish again; one that keeps its registered change future through the
-/// sleep consumes it as part of this publish.
+/// The change lands *inside* the sleep: the publisher is parked on the debounce
+/// timer, so `notify_one()` marks the registered `Notified` (or stores a permit)
+/// while the publisher cannot act on it. Consuming that notification has to
+/// happen as part of this publish — re-arming the change future before the
+/// snapshot left the notification behind, and the next iteration published the
+/// same change again two seconds later.
 #[tokio::test(start_paused = true)]
 async fn a_change_during_the_debounce_joins_the_same_publish() {
     let relay = FakeRelay::spawn().await;
-    let secret = SecretKey::from([47u8; 32]);
-    let lookup = lookup_for(&secret, &[&relay.url], false);
+    let secret = SecretKey::from([53u8; 32]);
+    // Direct addresses on, so the two values differ in the published body.
+    let lookup = lookup_for(&secret, &[&relay.url], true);
     lookup.publish(&data_with(
         Some("https://relay.example.com"),
         Some("192.0.2.1:1"),
@@ -630,9 +676,10 @@ async fn a_change_during_the_debounce_joins_the_same_publish() {
 
     // Step 1: the publisher wakes on the first change and starts the debounce.
     time::sleep(Duration::from_millis(100)).await;
-    // Step 2: the change lands as the debounce timer fires, before the
-    // publisher resumes.
-    time::sleep(PUBLISH_DEBOUNCE).await;
+    // Step 2: let it get into the debounce sleep, then change the address. The
+    // publisher is parked on the timer, so this is a notification it has not
+    // consumed yet.
+    time::sleep(PUBLISH_DEBOUNCE / 4).await;
     lookup.publish(&data_with(
         Some("https://relay.example.com"),
         Some("192.0.2.2:2"),
@@ -649,6 +696,19 @@ async fn a_change_during_the_debounce_joins_the_same_publish() {
         1,
         "a change inside the debounce must not buy a second publish: {:?}",
         relay.frames()
+    );
+    let stored = relay.stored();
+    let addrs: Vec<String> = serde_json::from_str::<Value>(stored[0].event["content"].as_str().unwrap())
+        .unwrap()["addrs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        addrs,
+        vec!["192.0.2.2:2".to_string()],
+        "the single publish must carry the value from inside the debounce"
     );
 }
 

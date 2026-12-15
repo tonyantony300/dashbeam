@@ -420,10 +420,6 @@ impl NostrLookup {
                     .await
                 };
                 if !timed_out {
-                    // A change woke us; arm the next wait before this future is
-                    // re-registered, so a change that arrives while we publish
-                    // or sleep is seen by the next iteration.
-                    changed.as_mut().set(notify.notified());
                     // Address changed: coalesce the burst before publishing.
                     // A drop notification wakes us too, so leave now rather
                     // than sleeping the debounce out after a reconfigure. Only
@@ -433,12 +429,6 @@ impl NostrLookup {
                         return;
                     }
                     time::sleep(PUBLISH_DEBOUNCE).await;
-                    // `changed` stayed registered through the sleep. A change
-                    // inside the debounce is in `latest` and joins this publish,
-                    // so it must not buy a second one: re-registering the
-                    // future consumes a pending permit rather than leaving it
-                    // for the next wait.
-                    changed.as_mut().set(notify.notified());
                 }
                 // Upgrade only for the work itself. Holding this handle across
                 // the wait is what used to keep a replaced lookup alive forever.
@@ -453,6 +443,15 @@ impl NostrLookup {
                     let latest = inner.latest.lock().unwrap_or_else(|p| p.into_inner());
                     latest.clone()
                 };
+                // Re-arm only after the snapshot, with the same registered
+                // `Notified` the wait above polled. A change that arrived
+                // during the debounce or before this snapshot marked *that*
+                // future, and dropping it here consumes the marking as part of
+                // this publish; replacing the future earlier left a permit
+                // behind, so the next iteration published the same change again
+                // two seconds later. Anything that arrives from now on marks
+                // the new future and is published by the next iteration.
+                changed.as_mut().set(notify.notified());
                 let Some(data) = data else { continue };
                 Self::publish_now(&inner, &data);
             }
