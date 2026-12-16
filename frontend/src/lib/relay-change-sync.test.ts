@@ -5,6 +5,7 @@ import {
 	canSyncNetworkSettings,
 	hasUnappliedNetworkChanges,
 	sameNetworkSettings,
+	shouldFlushOnLeave,
 } from './relay-change-sync.js'
 
 describe('canSyncNetworkSettings', () => {
@@ -165,5 +166,28 @@ describe('hasUnappliedNetworkChanges', () => {
 			pkarrRelayUrl: 'https://dns.example.com/pkarr',
 		})
 		assert.equal(hasUnappliedNetworkChanges(current, applied), true)
+	})
+})
+
+describe('shouldFlushOnLeave', () => {
+	it('flushes a pending edit when navigation out of settings cancelled the timer', () => {
+		assert.equal(
+			shouldFlushOnLeave({ leavingSettings: true, didSyncOnLeave: false }),
+			true
+		)
+	})
+
+	it('skips the flush after the dialog confirmed and synced itself', () => {
+		assert.equal(
+			shouldFlushOnLeave({ leavingSettings: true, didSyncOnLeave: true }),
+			false
+		)
+	})
+
+	it('keeps applying edits while settings stay open', () => {
+		assert.equal(
+			shouldFlushOnLeave({ leavingSettings: false, didSyncOnLeave: false }),
+			false
+		)
 	})
 })

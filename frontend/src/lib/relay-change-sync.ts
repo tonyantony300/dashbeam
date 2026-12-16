@@ -60,6 +60,25 @@ export function hasUnappliedNetworkChanges(
 }
 
 /**
+ * Whether an exit flush still has to call `sync`.
+ *
+ * The dialog's "continue" syncs by itself and marks the leave as synced, so
+ * the flush that runs while leaving must not repeat it. The mark only applies
+ * to a flush, though: a branch that returns without a cleanup (nothing to
+ * sync, or the sync held back for the dialog) runs no flush, so leaving it set
+ * would suppress the first flush of the next visit.
+ */
+export function shouldFlushOnLeave({
+	leavingSettings,
+	didSyncOnLeave,
+}: {
+	leavingSettings: boolean
+	didSyncOnLeave: boolean
+}): boolean {
+	return leavingSettings && !didSyncOnLeave
+}
+
+/**
  * Whether the debounced sync may push network settings to the device node.
  *
  * A pending warning means the dialog owns the decision: it applies the full

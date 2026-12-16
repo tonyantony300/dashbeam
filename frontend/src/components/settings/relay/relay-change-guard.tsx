@@ -4,9 +4,12 @@ import { useTranslation } from '../../../i18n'
 import { whenHydrated } from '../../../lib/persist-hydration'
 import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning'
 import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
-import { canSyncNetworkSettings } from '../../../lib/relay-change-sync'
+import {
+	canSyncNetworkSettings,
+	hasUnappliedNetworkChanges,
+	shouldFlushOnLeave,
+} from '../../../lib/relay-change-sync'
 import type { NetworkSettingsSnapshot } from '../../../lib/relay-change-sync'
-import { hasUnappliedNetworkChanges } from '../../../lib/relay-change-sync'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
 import { buildDiscoveryConfigArg } from '../../../lib/discovery-config'
 import { reconfigureNodeRelay } from '../../../lib/pairing-api'
@@ -109,7 +112,10 @@ export function RelayChangeGuard() {
 	// Mirrors `inSettings` for the debounce effect's cleanup, which cannot call
 	// an effect body: it runs after the route has already changed.
 	const leavingSettingsRef = useRef(false)
-	// Set by the warning dialog's "continue": that path syncs explicitly.
+	// Set by the warning dialog's "continue": that path syncs explicitly, so the
+	// flush that runs while leaving must not repeat it. Cleared by every
+	// debounce run that registers no cleanup, or it would survive until the
+	// next visit and swallow that visit's first exit flush.
 	const didSyncOnLeaveRef = useRef(false)
 
 	const relayWarningType = getRelayChangeWarningType({
@@ -304,9 +310,19 @@ export function RelayChangeGuard() {
 	// leave that change with `shouldSyncNode` still true but this effect not
 	// re-running. The fields below also keep a rejected intermediate URL from
 	// wedging the sync, since correcting it changes one of them.
+	//
+	// The early returns run no cleanup, so a leave confirmed in the dialog would
+	// leave `didSyncOnLeaveRef` set for a flush that never comes. Clear it there
+	// rather than keeping only CodeRabbit's `canSyncNetworkSettings` branch:
+	// `shouldSyncNode` is false on the render after a successful `confirmLeave`
+	// sync too, and that render would then skip the reset. A previous cleanup
+	// has already run by the time this body executes, so no timer is pending.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: rerun trigger
 	useEffect(() => {
-		if (!shouldSyncNode) return
+		if (!shouldSyncNode) {
+			didSyncOnLeaveRef.current = false
+			return
+		}
 		if (
 			!canSyncNetworkSettings({
 				inSettings,
@@ -314,6 +330,7 @@ export function RelayChangeGuard() {
 				discoveryWarning,
 			})
 		) {
+			didSyncOnLeaveRef.current = false
 			return
 		}
 		// Read inside the callbacks, and listed below: the sync sends discovery
@@ -353,7 +370,12 @@ export function RelayChangeGuard() {
 			// Navigating out of Settings before the timer fires: apply the edit
 			// now rather than dropping it. `confirmLeave` already synced in that
 			// case, so the flag stops a duplicate.
-			if (leavingSettingsRef.current && !didSyncOnLeaveRef.current) {
+			if (
+				shouldFlushOnLeave({
+					leavingSettings: leavingSettingsRef.current,
+					didSyncOnLeave: didSyncOnLeaveRef.current,
+				})
+			) {
 				sync()
 			}
 			didSyncOnLeaveRef.current = false
