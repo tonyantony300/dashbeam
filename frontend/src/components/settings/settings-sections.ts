@@ -4,7 +4,6 @@ import {
 	BroadcastSignal,
 	CircleInfo,
 	Display,
-	Globe,
 	Palette,
 	ShieldCheck,
 	Smartphone,
@@ -56,8 +55,7 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
 		items: [
 			section('transfers', ArrowUpFromSquare, 'transfers'),
 			...(IS_TAURI ? [section('notifications', Bell, 'notifications')] : []),
-			section('appearance', Palette, 'appearance'),
-			section('language', Globe, 'language'),
+			section('preferences', Palette, 'preferences'),
 		],
 	},
 	{

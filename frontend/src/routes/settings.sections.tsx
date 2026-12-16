@@ -76,12 +76,14 @@ export function NotificationsPage() {
 	return <Notifications />
 }
 
-export function AppearancePage() {
-	return <ThemeSelectRadio />
-}
-
-export function LanguagePage() {
-	return <LanguageSelect />
+/** Appearance and language on one page (Jaden, 2026-12-16). */
+export function PreferencesPage() {
+	return (
+		<>
+			<ThemeSelectRadio />
+			<LanguageSelect />
+		</>
+	)
 }
 
 export function NetworkPage() {

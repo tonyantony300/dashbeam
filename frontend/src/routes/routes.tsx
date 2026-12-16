@@ -8,11 +8,10 @@ import { NotFoundPage } from './notfound'
 import { SettingChangelogPage } from './settings.changelog'
 import {
 	AboutPage,
-	AppearancePage,
-	LanguagePage,
 	NetworkPage,
 	NotificationsPage,
 	PairedDevicesPage,
+	PreferencesPage,
 	PrivacyPage,
 	SettingsIndexPage,
 	ThisDevicePage,
@@ -51,13 +50,20 @@ export const routers = createBrowserRouter(
 						{ path: 'devices', Component: PairedDevicesPage },
 						{ path: 'transfers', Component: TransfersPage },
 						{ path: 'notifications', Component: NotificationsPage },
-						{ path: 'appearance', Component: AppearancePage },
-						{ path: 'language', Component: LanguagePage },
+						{ path: 'preferences', Component: PreferencesPage },
 						{ path: 'network', Component: NetworkPage },
 						{ path: 'privacy', Component: PrivacyPage },
 						{ path: 'about', Component: AboutPage },
 						{ path: 'changelog', Component: SettingChangelogPage },
 						// Older links into Settings.
+						{
+							path: 'appearance',
+							element: <Navigate to="/settings/preferences" replace />,
+						},
+						{
+							path: 'language',
+							element: <Navigate to="/settings/preferences" replace />,
+						},
 						{
 							path: 'general',
 							element: <Navigate to="/settings/transfers" replace />,

@@ -239,7 +239,9 @@ message. Mobile: `-f_oK-tAPq` feed, `GYHF2P9ea1` empty, `-mmLjvPQhm` dark.
 Frames: `CEAKNy1AHG` light, `lfjdLy8yaU` dark.
 
 - Rail + SectionNav: search box; groups **Devices** (This device, Paired devices), **App**
-  (Transfers, Notifications, Appearance, Language), **Connection** (Network, Privacy, About).
+  (Transfers, Notifications, Preferences = theme + language; Jaden 2026-12-16), **Connection**
+  (Network, Privacy, About). On phones a section opened from elsewhere (Send → Pair a device)
+  gets a back link to where it came from.
   Footer caption with version and update state.
 - Content: centred 600px column, padding 40 48, gap 32. Page header: title + one-line desc.
   SettingsGroups, e.g. Paired devices → "Devices · 3 online · 1 offline" + primary "Pair device";

@@ -112,8 +112,11 @@ export function SettingsNav({ variant }: { variant: 'column' | 'page' }) {
  */
 export function SettingLayout() {
 	const { t } = useTranslation()
-	const { pathname } = useLocation()
+	const { pathname, state } = useLocation()
 	const section = currentSection(pathname)
+	// Opened from elsewhere (Send's "Pair a device"): the back link returns
+	// there in one tap instead of going up to the Settings list.
+	const back = (state ?? {}) as { backTo?: string; backLabelKey?: string }
 	const isIndex = !section && /^\/settings\/?$/.test(pathname)
 
 	return (
@@ -140,11 +143,11 @@ export function SettingLayout() {
 					{isIndex ? null : (
 						<header className="flex flex-col gap-1">
 							<Link
-								to="/settings"
+								to={back.backTo ?? '/settings'}
 								className="-ms-1 mb-2 flex w-fit items-center gap-1 rounded-xs px-1 text-desc font-medium text-foreground-secondary sm:hidden"
 							>
 								<Icon icon={ChevronLeft} size="sm" />
-								{t('common:settings.title')}
+								{t(back.backLabelKey ?? 'common:settings.title')}
 							</Link>
 							{section ? (
 								<>

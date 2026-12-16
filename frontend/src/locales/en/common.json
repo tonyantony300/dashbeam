@@ -850,13 +850,9 @@
 				"title": "Notifications",
 				"desc": "When DashBeam lets you know."
 			},
-			"appearance": {
-				"title": "Appearance",
-				"desc": "Theme and colours."
-			},
-			"language": {
-				"title": "Language",
-				"desc": "The language DashBeam uses."
+			"preferences": {
+				"title": "Preferences",
+				"desc": "Theme and language."
 			},
 			"network": {
 				"title": "Network",
