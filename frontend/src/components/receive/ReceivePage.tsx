@@ -76,6 +76,7 @@ import {
  */
 export function ReceivePage({ visible }: { visible: boolean }) {
 	const { t } = useTranslation()
+	const thisDevice = usePairingDataStore((s) => s.thisDevice)
 	const receiver = useReceiverContext()
 	const {
 		ticket,
@@ -220,8 +221,10 @@ export function ReceivePage({ visible }: { visible: boolean }) {
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1">
 			<main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-[calc(1rem+var(--safe-area-top))] pb-6 sm:gap-7 sm:px-8 sm:pt-6">
+				{/* The tab bar / rail already says Receive: the title names this
+				    device, the one others send to. */}
 				<PageTitle
-					title={t('common:receive')}
+					title={thisDevice?.display_name || t('common:receive')}
 					badge={
 						live ? (
 							<Badge tone="info" lead="spinner">
