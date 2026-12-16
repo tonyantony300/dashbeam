@@ -1519,6 +1519,14 @@ fn log_safe_url(raw: &str) -> String {
     url.to_string()
 }
 
+fn log_safe_nostr_relays(relays: &[String]) -> String {
+    relays
+        .iter()
+        .map(|relay| log_safe_url(relay))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// Verify connectivity to configured relay servers.
 #[tauri::command]
 pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse, String> {
@@ -1540,13 +1548,7 @@ pub async fn verify_discovery(
     discovery: DiscoveryConfigArg,
 ) -> Result<VerifyDiscoveryResponse, String> {
     let url = match discovery.mode.as_str() {
-        "nostr" => log_safe_url(
-            &discovery
-                .nostr_relays
-                .as_deref()
-                .unwrap_or_default()
-                .join(","),
-        ),
+        "nostr" => log_safe_nostr_relays(discovery.nostr_relays.as_deref().unwrap_or_default()),
         _ => log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default()),
     };
     engine_verify_discovery(discovery)
@@ -2421,6 +2423,19 @@ mod tests {
     fn log_safe_url_never_echoes_unparseable_input() {
         let logged = log_safe_url("https://user:hunter2@relay example.com");
         assert!(!logged.contains("hunter2"), "leaked: {logged}");
+    }
+
+    #[test]
+    fn log_safe_nostr_relays_sanitizes_each_relay_before_joining() {
+        let relays = vec![
+            "wss://first.example/path".to_string(),
+            "wss://user:hunter2@second.example/p?token=abc#frag".to_string(),
+        ];
+
+        assert_eq!(
+            log_safe_nostr_relays(&relays),
+            "wss://first.example/path,wss://second.example/p"
+        );
     }
 
     fn unique_temp_file(name_prefix: &str) -> PathBuf {
