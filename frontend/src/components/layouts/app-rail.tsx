@@ -1,6 +1,7 @@
-import { Display, Smartphone, ThunderboltFill } from '@gravity-ui/icons'
+import { Display, Smartphone } from '@gravity-ui/icons'
 import { Link, useLocation } from 'react-router-dom'
 import { Icon } from '@/components/ds/icon'
+import { Logo } from '@/components/ds/logo'
 import { Tile } from '@/components/ds/tile'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
@@ -115,9 +116,7 @@ export function AppRail({ className }: { className?: string }) {
 				className
 			)}
 		>
-			<span className="flex size-[30px] items-center justify-center rounded-sm bg-foreground text-primary-foreground">
-				<Icon icon={ThunderboltFill} size="sm" />
-			</span>
+			<Logo size={30} />
 			<div className="flex flex-col items-center gap-1">
 				{PRIMARY_NAV.map((item) => (
 					<RailItem
