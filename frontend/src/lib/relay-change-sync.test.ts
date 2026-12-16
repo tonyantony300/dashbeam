@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
 	type NetworkSettingsSnapshot,
 	canSyncNetworkSettings,
+	createSerialSyncQueue,
 	hasUnappliedNetworkChanges,
 	sameNetworkSettings,
 	seedAppliedSnapshot,
@@ -82,8 +83,8 @@ function settings(
 		relayUrls: ['https://a.example.com'],
 		relayAuthToken: '',
 		relayFallback: 'strict',
-		discoveryMode: 'default',
-		pkarrRelayUrl: '',
+		discoveryMode: 'custom',
+		pkarrRelayUrl: 'https://d.example.com/pkarr',
 		dnsOrigin: '',
 		nostrRelays: [],
 		...overrides,
@@ -205,5 +206,176 @@ describe('shouldFlushOnLeave', () => {
 			shouldFlushOnLeave({ leavingSettings: false, didSyncOnLeave: false }),
 			false
 		)
+	})
+})
+
+const A = settings({ pkarrRelayUrl: 'https://a.example.com/pkarr' })
+const B = settings({ pkarrRelayUrl: 'https://b.example.com/pkarr' })
+const C = settings({ pkarrRelayUrl: 'https://c.example.com/pkarr' })
+const D = settings({ pkarrRelayUrl: 'https://d.example.com/pkarr' })
+
+type Deferred = {
+	promise: Promise<void>
+	resolve: () => void
+}
+
+function deferred(): Deferred {
+	let resolve: () => void = () => {}
+	const promise = new Promise<void>((settle) => {
+		resolve = settle
+	})
+	return { promise, resolve }
+}
+
+/**
+ * A fake node: `send` records the configuration and blocks until the test
+ * opens that request's gate, so two requests can be sequenced against each
+ * other. `createSerialSyncQueue` starts the first send synchronously, so a
+ * gate is pushed before `request` returns.
+ */
+function queueHarness({
+	current,
+	rejected,
+}: {
+	current: NetworkSettingsSnapshot
+	/** Configurations the node refuses. Everything else is accepted. */
+	rejected: NetworkSettingsSnapshot[]
+}) {
+	const live = { current }
+	const sent: NetworkSettingsSnapshot[] = []
+	const gates: Deferred[] = []
+	const accepted: NetworkSettingsSnapshot[] = []
+	const queue = createSerialSyncQueue({
+		send: async (snapshot) => {
+			const gate = deferred()
+			gates.push(gate)
+			sent.push(snapshot)
+			await gate.promise
+			return !rejected.includes(snapshot)
+		},
+		onAccepted: (snapshot) => accepted.push(snapshot),
+		isCurrent: (snapshot) => sameNetworkSettings(snapshot, live.current),
+	})
+	return { queue, live, sent, gates, accepted }
+}
+
+async function settle() {
+	await new Promise((resolve) => setImmediate(resolve))
+}
+
+/** pkarr URLs in send order, hand-checked against each test's scenario. */
+function sentUrls(sent: NetworkSettingsSnapshot[]): string[] {
+	return sent.map((snapshot) => snapshot.pkarrRelayUrl)
+}
+
+describe('createSerialSyncQueue', () => {
+	it('records an accepted config even when a newer request already failed', async () => {
+		// Node ends on B while C is rejected: restoring A must still be pending.
+		const { queue, live, sent, gates, accepted } = queueHarness({
+			current: A,
+			rejected: [C],
+		})
+		live.current = C
+
+		queue.request(B)
+		queue.request(C)
+		assert.deepEqual(sentUrls(sent), ['https://b.example.com/pkarr'])
+
+		gates[0].resolve()
+		await settle()
+		assert.equal(sent.length, 2, 'the waiting C is sent once B settles')
+		gates[1].resolve()
+		await settle()
+
+		assert.deepEqual(accepted, [B])
+		assert.equal(hasUnappliedNetworkChanges(live.current, B), true)
+	})
+
+	it('sends only the latest edit once the in-flight request settles', async () => {
+		const { queue, live, sent, gates } = queueHarness({
+			current: A,
+			rejected: [],
+		})
+
+		queue.request(B)
+		live.current = C
+		queue.request(D)
+		queue.request(C)
+		assert.deepEqual(sentUrls(sent), ['https://b.example.com/pkarr'])
+
+		gates[0].resolve()
+		await settle()
+
+		assert.deepEqual(sentUrls(sent), [
+			'https://b.example.com/pkarr',
+			'https://c.example.com/pkarr',
+		])
+	})
+
+	it('drops a pending edit the user already moved past', async () => {
+		const { queue, live, sent, gates, accepted } = queueHarness({
+			current: A,
+			rejected: [],
+		})
+
+		queue.request(B)
+		queue.request(C)
+		live.current = A
+		gates[0].resolve()
+		await settle()
+
+		assert.deepEqual(sentUrls(sent), ['https://b.example.com/pkarr'])
+		assert.deepEqual(accepted, [B])
+	})
+
+	it('does not resend the configuration already in flight', async () => {
+		const { queue, sent, gates } = queueHarness({
+			current: A,
+			rejected: [],
+		})
+
+		queue.request(B)
+		queue.request(B)
+		assert.deepEqual(sentUrls(sent), ['https://b.example.com/pkarr'])
+
+		gates[0].resolve()
+		await settle()
+
+		assert.deepEqual(sentUrls(sent), ['https://b.example.com/pkarr'])
+	})
+
+	it('retries a rejected config that is still the current one', async () => {
+		const { queue, live, sent, gates, accepted } = queueHarness({
+			current: A,
+			rejected: [B],
+		})
+
+		queue.request(B)
+		live.current = B
+		gates[0].resolve()
+		await settle()
+		assert.deepEqual(accepted, [], 'a rejected config is not recorded')
+
+		queue.request(B)
+		assert.equal(sent.length, 2, 'a rejected config is not stuck in flight')
+		gates[1].resolve()
+		await settle()
+		assert.deepEqual(accepted, [], 'still rejected, still not recorded')
+	})
+
+	it('records an accepted retry of a config the node rejected earlier', async () => {
+		const { queue, gates, accepted } = queueHarness({
+			current: B,
+			rejected: [C],
+		})
+		queue.request(C)
+		gates[0].resolve()
+		await settle()
+		assert.deepEqual(accepted, [])
+
+		queue.request(B)
+		gates[1].resolve()
+		await settle()
+		assert.deepEqual(accepted, [B])
 	})
 })

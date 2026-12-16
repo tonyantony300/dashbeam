@@ -76,6 +76,67 @@ export function seedAppliedSnapshot(
 }
 
 /**
+ * Pushes snapshots to the node one at a time, keeping what the node accepted.
+ *
+ * A request number cannot tell which configuration the node ended up running:
+ * a rejected edit increments it too, so recording only the newest request's
+ * completion throws away an earlier configuration the node accepted. Requests
+ * are serialized instead, and every accepted configuration is recorded. An
+ * edit made while one is in flight replaces any earlier waiting edit, and is
+ * dropped if the user has moved on again by the time it is its turn.
+ */
+export type SerialSyncQueue = {
+	request: (snapshot: NetworkSettingsSnapshot) => void
+}
+
+export function createSerialSyncQueue({
+	send,
+	onAccepted,
+	isCurrent,
+}: {
+	send: (snapshot: NetworkSettingsSnapshot) => Promise<boolean>
+	onAccepted: (snapshot: NetworkSettingsSnapshot) => void
+	/** Whether a waiting snapshot is still what the user wants. */
+	isCurrent: (snapshot: NetworkSettingsSnapshot) => boolean
+}): SerialSyncQueue {
+	// What the node is being told right now, if anything.
+	let running: NetworkSettingsSnapshot | null = null
+	// The edit that replaced the waiting one, if any.
+	let waiting: NetworkSettingsSnapshot | null = null
+
+	const run = (first: NetworkSettingsSnapshot) => {
+		running = first
+		const step = async (snapshot: NetworkSettingsSnapshot): Promise<void> => {
+			const accepted = await send(snapshot)
+			if (accepted) onAccepted(snapshot)
+			const next = waiting
+			waiting = null
+			// Cleared before the drop check so a request arriving during it
+			// starts a fresh run instead of being lost.
+			running = null
+			if (next === null) return
+			// The user may have moved on while the last request was in flight;
+			// sending this now would apply a value they abandoned.
+			if (!isCurrent(next)) return
+			run(next)
+		}
+		void step(first)
+	}
+
+	return {
+		request(snapshot) {
+			// Already on its way: a second copy would only rebuild the network.
+			if (running !== null && sameNetworkSettings(running, snapshot)) return
+			if (running !== null) {
+				waiting = snapshot
+				return
+			}
+			run(snapshot)
+		},
+	}
+}
+
+/**
  * Whether an exit flush still has to call `sync`.
  *
  * The dialog's "continue" syncs by itself and marks the leave as synced, so

@@ -6,11 +6,16 @@ import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning
 import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
 import {
 	canSyncNetworkSettings,
+	createSerialSyncQueue,
 	hasUnappliedNetworkChanges,
+	sameNetworkSettings,
 	seedAppliedSnapshot,
 	shouldFlushOnLeave,
 } from '../../../lib/relay-change-sync'
-import type { NetworkSettingsSnapshot } from '../../../lib/relay-change-sync'
+import type {
+	NetworkSettingsSnapshot,
+	SerialSyncQueue,
+} from '../../../lib/relay-change-sync'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
 import { buildDiscoveryConfigArg } from '../../../lib/discovery-config'
 import { reconfigureNodeRelay } from '../../../lib/pairing-api'
@@ -149,11 +154,32 @@ export function RelayChangeGuard() {
 	// intermediate one. Seeded once, when Settings first opens on the hydrated
 	// store, and then advanced only by a sync the node accepted.
 	const appliedSnapshotRef = useRef<NetworkSettingsSnapshot | null>(null)
-	// Bumped when `appliedSnapshotRef` changes, so a sync that lands while the
-	// user has already moved on re-runs the debounce for the newer value.
+	// Bumped whenever the node accepts a configuration, so the debounce picks
+	// up a change the user made while that request was in flight.
 	const [appliedVersion, setAppliedVersion] = useState(0)
-	// Orders sync requests: an older response must not record itself as applied.
-	const syncRequestRef = useRef(0)
+	// What the user sees now, for the queue's staleness check, which runs long
+	// after the render that sent the request.
+	const liveSettingsRef = useRef<NetworkSettingsSnapshot | null>(null)
+	liveSettingsRef.current = currentSettings
+
+	// One request at a time, and every accepted configuration is recorded.
+	// A request number could not tell which configuration the node ended up
+	// running: a rejected edit bumps it too, so a completion from an earlier
+	// accepted edit was discarded and the baseline went stale.
+	const syncQueueRef = useRef<SerialSyncQueue | null>(null)
+	if (syncQueueRef.current === null) {
+		syncQueueRef.current = createSerialSyncQueue({
+			send: syncNodeNetworkSettings,
+			onAccepted: (snapshot) => {
+				appliedSnapshotRef.current = snapshot
+				setAppliedVersion((version) => version + 1)
+			},
+			isCurrent: (snapshot) => {
+				const live = liveSettingsRef.current
+				return live === null || sameNetworkSettings(snapshot, live)
+			},
+		})
+	}
 
 	const networkSettingsChanged = hasUnappliedNetworkChanges(
 		currentSettings,
@@ -273,23 +299,13 @@ export function RelayChangeGuard() {
 		if (blocker.state === 'blocked') blocker.reset()
 	}
 
-	// Sends one snapshot and records it as applied once the node accepts it.
-	//
-	// Only the newest request may record: a slower response to an older config
-	// must not claim that the node is running it.
-	const applySettings = useCallback(
-		async (snapshot: NetworkSettingsSnapshot) => {
-			const request = ++syncRequestRef.current
-			const applied = await syncNodeNetworkSettings(snapshot)
-			if (!applied || request !== syncRequestRef.current) return
-			appliedSnapshotRef.current = snapshot
-			// Re-render so the debounce sees the new baseline; if the user
-			// already changed something else, that change is now pending and
-			// gets its own pass instead of being wedged as "already equal".
-			setAppliedVersion((version) => version + 1)
-		},
-		[]
-	)
+	// Hands one snapshot to the serial queue, which sends it once the node is
+	// free and records it only if the node accepts it. A newer edit replaces a
+	// waiting one; nothing accepted is discarded because a newer request is
+	// queued behind it.
+	const applySettings = useCallback((snapshot: NetworkSettingsSnapshot) => {
+		syncQueueRef.current?.request(snapshot)
+	}, [])
 
 	const confirmLeave = () => {
 		if (blocker.state === 'blocked') {
@@ -298,7 +314,7 @@ export function RelayChangeGuard() {
 			if (IS_PAIRING_CAPABLE && isNodeReady) {
 				// Confirmed: the dialog's "continue" is the only path that
 				// applies a newly chosen discovery mode.
-				void applySettings(currentSettings)
+				applySettings(currentSettings)
 			}
 		}
 	}
@@ -362,7 +378,7 @@ export function RelayChangeGuard() {
 		// Confirmed custom (custom in the entry snapshot) sends its real URL;
 		// an unconfirmed switch to custom is held back for the dialog above.
 		const sync = () => {
-			void applySettings(snapshot)
+			applySettings(snapshot)
 		}
 
 		let cancelled = false
