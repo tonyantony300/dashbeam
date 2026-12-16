@@ -732,7 +732,12 @@ export function SendPage({
 			</div>
 		) : null
 
-	const pair = () => navigate('/settings/devices')
+	// Settings shows a back link to Send for this visit, so one tap returns
+	// here instead of going up to the Settings list first.
+	const pair = () =>
+		navigate('/settings/devices', {
+			state: { backTo: '/', backLabelKey: 'common:send' },
+		})
 	const sendButton = (
 		<Button
 			tone="primary"
