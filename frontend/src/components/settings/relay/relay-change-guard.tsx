@@ -7,6 +7,7 @@ import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
 import {
 	canSyncNetworkSettings,
 	hasUnappliedNetworkChanges,
+	seedAppliedSnapshot,
 	shouldFlushOnLeave,
 } from '../../../lib/relay-change-sync'
 import type { NetworkSettingsSnapshot } from '../../../lib/relay-change-sync'
@@ -145,8 +146,8 @@ export function RelayChangeGuard() {
 	// The last configuration the node accepted. Separate from the entry
 	// snapshot above: the debounce can apply an intermediate value, and
 	// restoring the entry value must still reach the node or it keeps the
-	// intermediate one. Seeded when Settings is entered, because that is what
-	// the node is running then.
+	// intermediate one. Seeded once, when Settings first opens on the hydrated
+	// store, and then advanced only by a sync the node accepted.
 	const appliedSnapshotRef = useRef<NetworkSettingsSnapshot | null>(null)
 	// Bumped when `appliedSnapshotRef` changes, so a sync that lands while the
 	// user has already moved on re-runs the debounce for the newer value.
@@ -175,9 +176,12 @@ export function RelayChangeGuard() {
 		initialPkarrRelayUrlRef.current = pkarrRelayUrl
 		initialDnsOriginRef.current = dnsOrigin
 		initialNostrRelaysRef.current = nostrRelays
-		// The node is running what the store held when Settings opened, so that
-		// is the first configuration it can be considered to have applied.
-		appliedSnapshotRef.current = {
+		// The node is running what the store held when Settings first opened,
+		// so that is the first configuration it can be considered to have
+		// applied. Later visits keep the baseline: a sync may still be in
+		// flight or a correction still owed, and reopening Settings must not
+		// call either of them applied.
+		appliedSnapshotRef.current = seedAppliedSnapshot(appliedSnapshotRef.current, {
 			relayMode,
 			relayUrls,
 			relayAuthToken,
@@ -186,7 +190,7 @@ export function RelayChangeGuard() {
 			pkarrRelayUrl,
 			dnsOrigin,
 			nostrRelays,
-		}
+		})
 	}, [
 		relayMode,
 		relayFallback,
@@ -198,14 +202,15 @@ export function RelayChangeGuard() {
 		nostrRelays,
 	])
 
-	// Snapshot on entry so warnings and the exit sync compare against what the
-	// user found when they opened Settings, not against app startup.
+	// Snapshot on entry so warnings compare against what the user found when
+	// they opened Settings, not against app startup.
 	//
-	// The snapshot is never refreshed by a later render, so an edit made right
-	// after entering is not mistaken for the starting value. Persisted settings
-	// load asynchronously, though, so a visit that starts before hydration
-	// completes takes its snapshot on the hydration render instead — the single
-	// time a render may replace it.
+	// The warning snapshot is refreshed on every visit. The accepted baseline
+	// passed alongside it is not: it only seeds on the first visit and is
+	// otherwise advanced by an accepted sync, so a correction still owed to
+	// the node survives reopening Settings. Persisted settings load
+	// asynchronously, though, so a visit that starts before hydration completes
+	// takes its snapshot on the hydration render instead.
 	useEffect(() => {
 		const wasInSettings = wasInSettingsRef.current
 		wasInSettingsRef.current = inSettings

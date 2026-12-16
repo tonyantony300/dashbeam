@@ -60,6 +60,22 @@ export function hasUnappliedNetworkChanges(
 }
 
 /**
+ * The accepted baseline to keep when Settings opens.
+ *
+ * The first visit takes the live settings as what the node is running. A later
+ * visit must not: a sync started before the visit can still be in flight, and
+ * the settings the user sees may already be a correction still owed to the
+ * node. Overwriting with them would make that correction look applied and
+ * cancel it.
+ */
+export function seedAppliedSnapshot(
+	applied: NetworkSettingsSnapshot | null,
+	current: NetworkSettingsSnapshot
+): NetworkSettingsSnapshot {
+	return applied ?? current
+}
+
+/**
  * Whether an exit flush still has to call `sync`.
  *
  * The dialog's "continue" syncs by itself and marks the leave as synced, so

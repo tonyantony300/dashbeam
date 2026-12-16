@@ -5,6 +5,7 @@ import {
 	canSyncNetworkSettings,
 	hasUnappliedNetworkChanges,
 	sameNetworkSettings,
+	seedAppliedSnapshot,
 	shouldFlushOnLeave,
 } from './relay-change-sync.js'
 
@@ -166,6 +167,21 @@ describe('hasUnappliedNetworkChanges', () => {
 			pkarrRelayUrl: 'https://dns.example.com/pkarr',
 		})
 		assert.equal(hasUnappliedNetworkChanges(current, applied), true)
+	})
+})
+
+describe('seedAppliedSnapshot', () => {
+	it('seeds an accepted baseline from the current config on the first visit', () => {
+		const current = settings()
+		assert.deepEqual(seedAppliedSnapshot(null, current), current)
+	})
+
+	it('keeps the accepted baseline when settings are reopened', () => {
+		// Node runs B, the tabs show A with a correction to A still pending:
+		// reopening Settings must not claim the node already runs A.
+		const accepted = settings({ relayUrls: ['https://b.example.com'] })
+		const current = settings({ relayUrls: ['https://a.example.com'] })
+		assert.deepEqual(seedAppliedSnapshot(accepted, current), accepted)
 	})
 })
 
