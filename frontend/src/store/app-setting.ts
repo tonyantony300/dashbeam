@@ -5,7 +5,8 @@ import {
 	migrateDownloadFolder,
 } from '../lib/download-folder-migration'
 import { IS_DESKTOP } from '../lib/platform'
-import { DEFAULT_NOSTR_RELAYS, type DiscoveryMode } from '../lib/discovery-config'
+import type { DiscoveryMode } from '../lib/discovery-config'
+import { migratePersistedNostrRelays } from '../lib/nostr-relay-settings'
 import {
 	defaultAppSettings,
 	localSettingLazyStoreStorage,
@@ -124,18 +125,19 @@ function migrateAppSettings(
 			: {}
 
 	const withDownloadFolder = migrateDownloadFolder(state, version)
+	const migrated =
+		version < 1
+			? { ...withDownloadFolder, minimizeToTray: true }
+			: withDownloadFolder
 
-	if (version < 1) {
-		return { ...withDownloadFolder, minimizeToTray: true }
-	}
 	// Nostr discovery was added without a version bump: `merge` takes the new
-	// field's default when the persisted file predates it. A file that *does*
-	// carry a stale value (e.g. an empty list) still needs the seeded defaults,
-	// because an empty list would leave the mode unusable.
-	if (!Array.isArray(state.nostrRelays) || state.nostrRelays.length === 0) {
-		return { ...withDownloadFolder, nostrRelays: [...DEFAULT_NOSTR_RELAYS] }
-	}
-	return withDownloadFolder
+	// field's default when the persisted file predates it, so an omitted field
+	// needs no entry here. Keep an explicit list as-is (including empty or blank
+	// entries) so an unusable saved list fails closed instead of silently
+	// selecting the public default relays.
+	const nostrRelays = migratePersistedNostrRelays(state.nostrRelays)
+	if (nostrRelays === undefined) return migrated
+	return { ...migrated, nostrRelays }
 }
 
 export const useAppSettingStore = create<AppSettings>()(

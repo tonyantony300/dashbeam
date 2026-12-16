@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { invoke } from '@/lib/platform-api'
 import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
@@ -24,6 +24,7 @@ import {
 	type DiscoveryMode,
 	type VerifyDiscoveryResponse,
 } from '../../../lib/discovery'
+import { relayDraftToCommit } from '../../../lib/nostr-relay-settings'
 import { cn } from '../../../lib/utils'
 import { Button } from '../../ui/button'
 import {
@@ -76,19 +77,6 @@ function sanitizeRelayUrlInput(value: string): string {
 	return sanitized.join('')
 }
 
-/**
- * Keeps the relay editor usable without letting a blank list be persisted.
- *
- * An all-blank list reaches Rust as `[]`, which it reads as "nothing configured"
- * and replaces with the public default relays — so a user who deliberately
- * removed those would silently get them back after a restart. Keep one blank row
- * in the UI, but leave the previous value in the store until something valid is
- * typed.
- */
-function normalizeRelayDraft(next: string[]): string[] {
-	if (next.some((url) => url.trim().length > 0)) return next
-	return next.length > 0 ? next : ['']
-}
 type RelayProbeState = 'idle' | 'ok' | 'failed'
 
 // Self-hosted and Nostr discovery are only wired up on native platforms for
@@ -103,6 +91,13 @@ export function DiscoverySettings() {
 	const setPkarrRelayUrl = useAppSettingStore((s) => s.setPkarrRelayUrl)
 	const setDnsOrigin = useAppSettingStore((s) => s.setDnsOrigin)
 	const setNostrRelays = useAppSettingStore((s) => s.setNostrRelays)
+
+	// Raw editor rows, including blank placeholders and incomplete values. Only a
+	// complete, valid list is committed to the store, so clearing the last relay
+	// stays local instead of persisting `['']` and falling back to public relays.
+	const [relayDraft, setRelayDraft] = useState<string[]>(() =>
+		nostrRelays.length > 0 ? [...nostrRelays] : ['']
+	)
 
 	const [verifyStatus, setVerifyStatus] = useState<'idle' | 'ok' | 'failed'>(
 		'idle'
@@ -120,6 +115,14 @@ export function DiscoverySettings() {
 	// mode mid-test used to leave a "verified" tick on a URL nobody tested.
 	const probeGeneration = useRef(0)
 	const nextProbeId = useRef(0)
+	// Last store value this editor wrote or observed, so hydration/external
+	// changes refresh the draft without discarding blank rows on our own commit.
+	const lastCommittedRelaysRef = useRef(nostrRelays)
+	useEffect(() => {
+		if (lastCommittedRelaysRef.current === nostrRelays) return
+		lastCommittedRelaysRef.current = nostrRelays
+		setRelayDraft(nostrRelays.length > 0 ? [...nostrRelays] : [''])
+	}, [nostrRelays])
 	const invalidateProbe = () => {
 		probeGeneration.current += 1
 		setVerifyStatus('idle')
@@ -139,7 +142,7 @@ export function DiscoverySettings() {
 	const isOriginInvalid =
 		trimmedOrigin.length > 0 && !isValidDnsOrigin(trimmedOrigin)
 
-	const meaningfulRelays = nostrRelays.filter((url) => url.trim().length > 0)
+	const meaningfulRelays = relayDraft.filter((url) => url.trim().length > 0)
 	const isRelayListEmpty = meaningfulRelays.length === 0
 	const hasInvalidRelay = meaningfulRelays.some(
 		(url) => !isValidNostrRelayUrl(url)
@@ -155,33 +158,52 @@ export function DiscoverySettings() {
 		return match.ok ? 'ok' : 'failed'
 	}
 
+	const commitRelayDraft = (next: string[]) => {
+		const committed = relayDraftToCommit(next)
+		if (committed === null) return
+		lastCommittedRelaysRef.current = committed
+		setNostrRelays(committed)
+	}
+
+	const updateRelayDraft = (next: string[]) => {
+		setRelayDraft(next)
+		commitRelayDraft(next)
+		invalidateProbe()
+	}
+
 	const handleModeChange = (value: string) => {
 		const next = value as DiscoveryMode
-		if (next === 'nostr' && nostrRelays.every((url) => url.trim() === '')) {
-			// Seed the editable defaults on first pick; an empty list would make
-			// the mode look broken.
-			setNostrRelays([...DEFAULT_NOSTR_RELAYS])
+		if (next === 'nostr') {
+			if (nostrRelays.some((url) => url.trim().length > 0)) {
+				// Re-entering the mode shows the applied list again, dropping an
+				// abandoned incomplete draft.
+				setRelayDraft([...nostrRelays])
+			} else if (relayDraft.every((url) => url.trim().length === 0)) {
+				// Seed the editable defaults on first pick; an empty list would make
+				// the mode look broken.
+				const seeded = [...DEFAULT_NOSTR_RELAYS]
+				setRelayDraft(seeded)
+				commitRelayDraft(seeded)
+			}
 		}
 		setDiscoveryMode(next)
 		invalidateProbe()
 	}
 
 	const updateRelayAt = (index: number, value: string) => {
-		const next = [...nostrRelays]
+		const next = [...relayDraft]
 		next[index] = sanitizeRelayUrlInput(value)
-		setNostrRelays(normalizeRelayDraft(next))
-		invalidateProbe()
+		updateRelayDraft(next)
 	}
 
 	const removeRelayAt = (index: number) => {
-		const next = nostrRelays.filter((_, i) => i !== index)
-		setNostrRelays(normalizeRelayDraft(next))
-		invalidateProbe()
+		const next = relayDraft.filter((_, i) => i !== index)
+		updateRelayDraft(next.length > 0 ? next : [''])
 	}
 
 	const addRelayRow = () => {
-		if (nostrRelays.length >= MAX_NOSTR_RELAYS) return
-		setNostrRelays([...nostrRelays, ''])
+		if (relayDraft.length >= MAX_NOSTR_RELAYS) return
+		setRelayDraft([...relayDraft, ''])
 	}
 
 	const updateUrl = (value: string) => {
@@ -471,7 +493,7 @@ export function DiscoverySettings() {
 						</div>
 
 						<div className="space-y-2">
-							{nostrRelays.map((relayUrl, index) => {
+							{relayDraft.map((relayUrl, index) => {
 								const relayTrimmed = relayUrl.trim()
 								const relayInvalid =
 									relayTrimmed.length > 0 &&
@@ -521,7 +543,7 @@ export function DiscoverySettings() {
 												size="icon"
 												onClick={() => removeRelayAt(index)}
 												disabled={
-													isTesting || nostrRelays.length <= 1
+													isTesting || relayDraft.length <= 1
 												}
 												aria-label={t(
 													'settings.network.discovery.nostrRemoveRelay'
@@ -550,7 +572,7 @@ export function DiscoverySettings() {
 							size="sm"
 							onClick={addRelayRow}
 							disabled={
-								isTesting || nostrRelays.length >= MAX_NOSTR_RELAYS
+								isTesting || relayDraft.length >= MAX_NOSTR_RELAYS
 							}
 						>
 							<Plus className="mr-2 h-4 w-4" />

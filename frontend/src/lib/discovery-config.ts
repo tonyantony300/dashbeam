@@ -6,7 +6,11 @@ export type DiscoveryConfigArg = {
 	mode: DiscoveryMode
 	pkarr_relay_url?: string | null
 	dns_origin?: string | null
-	/** Only sent for `mode === 'nostr'`; Rust's list wins when this is missing. */
+	/**
+	 * Only meaningful for `mode === 'nostr'`. Omitted lets Rust use its
+	 * prefilled defaults; an explicit empty list is rejected rather than
+	 * selecting those public defaults.
+	 */
 	nostr_relays?: string[]
 }
 

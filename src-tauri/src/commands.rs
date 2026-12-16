@@ -1540,7 +1540,13 @@ pub async fn verify_discovery(
     discovery: DiscoveryConfigArg,
 ) -> Result<VerifyDiscoveryResponse, String> {
     let url = match discovery.mode.as_str() {
-        "nostr" => log_safe_url(&discovery.nostr_relays.join(",")),
+        "nostr" => log_safe_url(
+            &discovery
+                .nostr_relays
+                .as_deref()
+                .unwrap_or_default()
+                .join(","),
+        ),
         _ => log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default()),
     };
     engine_verify_discovery(discovery)
@@ -1628,10 +1634,11 @@ struct PersistedNetworkSettings {
     discovery_mode: Option<String>,
     pkarr_relay_url: String,
     dns_origin: String,
-    /// Relays for `discovery_mode == "nostr"`. Defaulted so settings written
-    /// before this field existed still parse.
-    #[serde(default)]
-    nostr_relays: Vec<String>,
+    /// Relays for `discovery_mode == "nostr"`. `None` when settings were
+    /// written before this field existed (use the public defaults). An explicit
+    /// list is kept even when filtering leaves it empty, so an unusable saved
+    /// list fails closed instead of selecting the public default relays.
+    nostr_relays: Option<Vec<String>>,
 }
 
 #[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
@@ -1674,13 +1681,15 @@ impl PersistedNetworkSettings {
             pkarr_relay_url: custom.then(|| self.pkarr_relay_url.trim().to_string()),
             dns_origin: (custom && !origin.is_empty()).then(|| origin.to_string()),
             nostr_relays: if nostr_mode {
-                self.nostr_relays
-                    .iter()
-                    .map(|url| url.trim().to_string())
-                    .filter(|url| !url.is_empty())
-                    .collect()
+                self.nostr_relays.as_ref().map(|relays| {
+                    relays
+                        .iter()
+                        .map(|url| url.trim().to_string())
+                        .filter(|url| !url.is_empty())
+                        .collect()
+                })
             } else {
-                Vec::new()
+                None
             },
             mode,
         })
@@ -1718,10 +1727,11 @@ fn startup_network_modes(
             iroh::endpoint::RelayMode::Disabled
         }
     };
-    // iroh has no "no discovery" mode here; an unusable custom pkarr URL keeps
-    // the previous default behaviour until the user fixes it.
+    // An unusable custom pkarr URL or an explicitly empty Nostr relay list is
+    // rejected above; iroh has no "no discovery" mode here, so use default
+    // discovery until the user fixes it instead of selecting public Nostr relays.
     let discovery = build_discovery_mode(discovery_arg).unwrap_or_else(|error| {
-        tracing::warn!(%error, "saved custom discovery unusable; using default discovery");
+        tracing::warn!(%error, "saved discovery unusable; using default discovery");
         DiscoveryModeOption::Default
     });
     (relay, discovery)
@@ -2677,6 +2687,55 @@ mod tests {
                 assert_eq!(relays.len(), engine::nostr::DEFAULT_RELAYS.len());
             }
             other => panic!("expected nostr discovery with defaults, got {other:?}"),
+        }
+    }
+
+    /// An explicitly empty/all-blank saved list stays `Some` (and therefore
+    /// fails closed), while a settings file that predates the field stays
+    /// `None` so the legacy defaults still apply.
+    #[test]
+    fn persisted_nostr_relays_keep_explicit_empty_and_omitted_apart() {
+        let explicit = PersistedNetworkSettings {
+            discovery_mode: Some("nostr".to_string()),
+            nostr_relays: Some(vec!["  ".to_string()]),
+            ..Default::default()
+        };
+        assert_eq!(
+            explicit.discovery_arg().expect("nostr mode").nostr_relays,
+            Some(Vec::new()),
+            "an explicit blank list must fail closed"
+        );
+
+        let legacy = PersistedNetworkSettings {
+            discovery_mode: Some("nostr".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            legacy.discovery_arg().expect("nostr mode").nostr_relays,
+            None,
+            "an omitted relay list keeps the legacy default path"
+        );
+    }
+
+    /// An explicitly empty or all-blank saved relay list must not silently
+    /// become the public default relays after a restart.
+    #[test]
+    fn startup_network_modes_fail_closed_on_explicit_empty_nostr_relays() {
+        for nostr_relays in [
+            serde_json::json!([]),
+            serde_json::json!([""]),
+            serde_json::json!(["   "]),
+        ] {
+            let file = settings_file(serde_json::json!({
+                "discoveryMode": "nostr",
+                "nostrRelays": nostr_relays,
+            }));
+
+            let (_relay, discovery) = startup_network_modes(Some(&file));
+            assert!(
+                matches!(discovery, DiscoveryModeOption::Default),
+                "an explicitly empty relay list must not select Nostr defaults, got {discovery:?}"
+            );
         }
     }
 

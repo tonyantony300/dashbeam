@@ -12,12 +12,12 @@ pub struct DiscoveryConfigArg {
     /// Empty / omitted keeps HTTPS pkarr resolve only.
     #[serde(default)]
     pub dns_origin: Option<String>,
-    /// Relays for `mode == "nostr"`. Empty means [`crate::nostr::DEFAULT_RELAYS`].
-    ///
-    /// Defaulted on deserialize so a settings file written before this field
-    /// existed still parses.
+    /// Relays for `mode == "nostr"`. `None` means the field was omitted by
+    /// settings written before it existed and uses [`crate::nostr::DEFAULT_RELAYS`].
+    /// An explicit empty or all-blank list is rejected instead of silently
+    /// selecting the public default relays.
     #[serde(default)]
-    pub nostr_relays: Vec<String>,
+    pub nostr_relays: Option<Vec<String>>,
 }
 
 const MAX_DISCOVERY_URL_LENGTH: usize = 2048;
@@ -150,10 +150,9 @@ pub fn build_discovery_mode(
                 if !crate::nostr::ENABLED {
                     return Err("Nostr discovery is not compiled into this build".to_string());
                 }
-                let relays = if arg.nostr_relays.is_empty() {
-                    crate::nostr::default_relays()
-                } else {
-                    arg.nostr_relays.clone()
+                let relays = match arg.nostr_relays.as_deref() {
+                    Some(relays) => relays.to_vec(),
+                    None => crate::nostr::default_relays(),
                 };
                 let relays = crate::nostr::parse_relays(&relays)
                     .map_err(|err| format!("Invalid Nostr discovery relay: {err}"))?;
@@ -287,7 +286,7 @@ mod tests {
             mode: "default".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect("default mode should parse");
         assert!(matches!(mode, DiscoveryModeOption::Default));
@@ -299,7 +298,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://dns.example.com/pkarr".to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect("custom https should parse");
         match mode {
@@ -320,7 +319,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://example.com/pkarr".to_string()),
             dns_origin: Some("Example.COM.".to_string()),
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect("custom with origin should parse");
         match mode {
@@ -337,7 +336,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect_err("custom without url should fail");
         assert!(err.contains("pkarr relay URL is required"));
@@ -349,7 +348,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("http://dns.example.com/pkarr".to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect_err("plain http non-loopback should fail");
         assert!(err.contains("loopback"));
@@ -361,7 +360,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("http://127.0.0.1:8080/pkarr".to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect("loopback http should parse");
         assert!(matches!(mode, DiscoveryModeOption::Custom { .. }));
@@ -373,7 +372,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://user:pass@dns.example.com/pkarr".to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect_err("embedded credentials should fail");
         assert!(err.contains("username or password"));
@@ -386,7 +385,7 @@ mod tests {
             mode: "nope".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }))
         .expect_err("invalid mode should fail");
         assert!(err.contains("Invalid discovery mode"));
@@ -509,7 +508,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some(url.to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }
     }
 
@@ -573,7 +572,16 @@ mod tests {
             mode: "nostr".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
-            nostr_relays: relays.iter().map(|r| r.to_string()).collect(),
+            nostr_relays: Some(relays.iter().map(|r| r.to_string()).collect()),
+        }
+    }
+
+    fn nostr_arg_without_relays() -> DiscoveryConfigArg {
+        DiscoveryConfigArg {
+            mode: "nostr".to_string(),
+            pkarr_relay_url: None,
+            dns_origin: None,
+            nostr_relays: None,
         }
     }
 
@@ -594,14 +602,30 @@ mod tests {
 
     #[cfg(feature = "nostr-discovery")]
     #[test]
-    fn nostr_mode_defaults_to_the_prefilled_relays() {
-        let mode = build_discovery_mode(Some(nostr_arg(&[]))).expect("empty list should default");
+    fn nostr_mode_defaults_to_the_prefilled_relays_when_the_field_is_omitted() {
+        let mode = build_discovery_mode(Some(nostr_arg_without_relays()))
+            .expect("omitted relay list should use the defaults");
         match mode {
             DiscoveryModeOption::Nostr { relays } => {
                 assert_eq!(relays.len(), crate::nostr::DEFAULT_RELAYS.len());
             }
             other => panic!("expected nostr mode, got {other:?}"),
         }
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[test]
+    fn nostr_mode_rejects_an_explicit_empty_or_all_blank_relay_list() {
+        let raw = r#"{"mode":"nostr","pkarr_relay_url":null,"dns_origin":null,"nostr_relays":[]}"#;
+        let explicit_empty: DiscoveryConfigArg =
+            serde_json::from_str(raw).expect("must deserialize");
+        let err = build_discovery_mode(Some(explicit_empty))
+            .expect_err("an explicit empty list must not select the public defaults");
+        assert!(err.contains("at least one relay"), "unexpected error: {err}");
+
+        let err = build_discovery_mode(Some(nostr_arg(&["", "   "])))
+            .expect_err("an all-blank list must not select the public defaults");
+        assert!(err.contains("relay 1"), "unexpected error: {err}");
     }
 
     #[cfg(feature = "nostr-discovery")]
@@ -619,7 +643,7 @@ mod tests {
         // existed must not fail to deserialize.
         let raw = r#"{"mode":"nostr","pkarr_relay_url":null,"dns_origin":null}"#;
         let arg: DiscoveryConfigArg = serde_json::from_str(raw).expect("must deserialize");
-        assert!(arg.nostr_relays.is_empty());
+        assert!(arg.nostr_relays.is_none());
         if crate::nostr::ENABLED {
             assert!(matches!(
                 build_discovery_mode(Some(arg)),
@@ -634,14 +658,14 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://dns.example.com/pkarr".to_string()),
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }));
         assert!(matches!(custom, Ok(DiscoveryModeOption::Custom { .. })));
         let default = build_discovery_mode(Some(DiscoveryConfigArg {
             mode: "default".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
-            nostr_relays: Vec::new(),
+            nostr_relays: None,
         }));
         assert!(matches!(default, Ok(DiscoveryModeOption::Default)));
     }
