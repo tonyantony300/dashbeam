@@ -133,6 +133,16 @@ struct ResolveState {
     cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
 }
 
+/// The most recent data iroh reported and a revision that advances with each
+/// accepted publish. The publisher uses the revision to tell a real change
+/// from a stale wake-up; `Notify` alone stores permits even for changes that
+/// already made it into the last snapshot.
+#[derive(Debug, Default)]
+struct Latest {
+    data: Option<EndpointData>,
+    revision: u64,
+}
+
 #[derive(Debug)]
 struct Inner {
     secret: iroh::SecretKey,
@@ -143,7 +153,7 @@ struct Inner {
     /// `false` for a receiver: resolve only, never announce.
     publishes: bool,
     /// The most recent data iroh reported, ready for the publisher task.
-    latest: std::sync::Mutex<Option<EndpointData>>,
+    latest: std::sync::Mutex<Latest>,
     /// Wakes the publisher to start a debounce window.
     ///
     /// Shared with the publisher task so it can keep waiting while holding only
@@ -159,6 +169,9 @@ struct Inner {
     /// [`REPUBLISH_SECS`]; tests compress it so a leaked worker's next tick is
     /// observable.
     republish: Duration,
+    /// How many times the publisher actually attempted a fan-out (test-only).
+    #[cfg(test)]
+    publish_attempts: std::sync::atomic::AtomicUsize,
 }
 
 impl Drop for Inner {
@@ -310,12 +323,14 @@ impl NostrLookup {
                 }),
                 direct_addrs,
                 publishes,
-                latest: std::sync::Mutex::new(None),
+                latest: std::sync::Mutex::new(Latest::default()),
                 dirty: Arc::new(Notify::new()),
                 shutdown: Arc::new(Shutdown::default()),
 
                 publisher_started: std::sync::atomic::AtomicBool::new(false),
                 republish: Duration::from_secs(REPUBLISH_SECS),
+                #[cfg(test)]
+                publish_attempts: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
     }
@@ -335,6 +350,14 @@ impl NostrLookup {
     pub(crate) fn publisher_started(&self) -> bool {
         self.inner
             .publisher_started
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// How many fan-out attempts the publisher made (test-only introspection).
+    #[cfg(test)]
+    pub(crate) fn publish_attempts(&self) -> usize {
+        self.inner
+            .publish_attempts
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -391,7 +414,7 @@ impl NostrLookup {
         let notify: Arc<Notify> = dirty.clone();
         tokio::spawn(async move {
             let mut republish_at = time::Instant::now() + republish_every;
-            let mut changed = Box::pin(notify.notified());
+            let mut published_revision = 0u64;
             loop {
                 // Leave before parking if the lookup went away while we were
                 // publishing; otherwise this worker would idle for a whole
@@ -402,11 +425,14 @@ impl NostrLookup {
                     return;
                 }
                 // Wake on the next address change, the next republish, or the
-                // lookup being dropped.
+                // lookup being dropped. `Notify` is only a hint: a permit can
+                // survive a change that was already included in a snapshot, so
+                // the revision decides whether there is work to debounce.
                 let until_republish = republish_at.saturating_duration_since(time::Instant::now());
                 let timed_out = {
                     let until_republish = time::sleep(until_republish);
                     tokio::pin!(until_republish);
+                    let mut changed = Box::pin(notify.notified());
                     futures_lite::future::poll_fn(|cx| {
                         use std::future::Future;
                         if until_republish.as_mut().poll(cx).is_ready() {
@@ -420,14 +446,27 @@ impl NostrLookup {
                     .await
                 };
                 if !timed_out {
-                    // Address changed: coalesce the burst before publishing.
-                    // A drop notification wakes us too, so leave now rather
-                    // than sleeping the debounce out after a reconfigure. Only
-                    // the shared wake handle is held across this sleep.
                     if weak.strong_count() == 0 || shutdown.is_closed() {
                         debug!("nostr publisher exiting: its lookup was dropped");
                         return;
                     }
+                    let current_revision = {
+                        let Some(inner) = weak.upgrade().filter(|_| !shutdown.is_closed()) else {
+                            debug!("nostr publisher exiting: its lookup was dropped");
+                            return;
+                        };
+                        let latest = inner.latest.lock().unwrap_or_else(|p| p.into_inner());
+                        latest.revision
+                    };
+                    // A notification for data already in the last snapshot
+                    // must not start another debounce and fan-out.
+                    if current_revision == published_revision {
+                        continue;
+                    }
+                    // Address changed: coalesce the burst before publishing.
+                    // A drop notification wakes us too, so leave now rather
+                    // than sleeping the debounce out after a reconfigure. Only
+                    // the shared wake handle is held across this sleep.
                     time::sleep(PUBLISH_DEBOUNCE).await;
                 }
                 // Upgrade only for the work itself. Holding this handle across
@@ -439,19 +478,11 @@ impl NostrLookup {
                     return;
                 };
                 republish_at = time::Instant::now() + republish_every;
-                let data = {
+                let (data, revision) = {
                     let latest = inner.latest.lock().unwrap_or_else(|p| p.into_inner());
-                    latest.clone()
+                    (latest.data.clone(), latest.revision)
                 };
-                // Re-arm only after the snapshot, with the same registered
-                // `Notified` the wait above polled. A change that arrived
-                // during the debounce or before this snapshot marked *that*
-                // future, and dropping it here consumes the marking as part of
-                // this publish; replacing the future earlier left a permit
-                // behind, so the next iteration published the same change again
-                // two seconds later. Anything that arrives from now on marks
-                // the new future and is published by the next iteration.
-                changed.as_mut().set(notify.notified());
+                published_revision = revision;
                 let Some(data) = data else { continue };
                 Self::publish_now(&inner, &data);
             }
@@ -546,6 +577,10 @@ impl NostrLookup {
             debug!("nostr: could not build a record event");
             return;
         };
+        #[cfg(test)]
+        inner
+            .publish_attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let relays = inner.resolve.relays.clone();
         tokio::spawn(Self::publish_all(relays, event, inner.shutdown.clone()));
     }
@@ -769,7 +804,8 @@ impl AddressLookup for NostrLookup {
             if data.relay_urls().next().is_none() && data.ip_addrs().next().is_none() {
                 return;
             }
-            *latest = Some(data.clone());
+            latest.data = Some(data.clone());
+            latest.revision = latest.revision.wrapping_add(1);
         }
         self.start_publisher();
         self.inner.dirty.notify_one();

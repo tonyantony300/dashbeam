@@ -206,6 +206,18 @@ fn event_frames(relay: &FakeRelay) -> usize {
         .count()
 }
 
+fn published_addrs(relay: &FakeRelay) -> Vec<String> {
+    let stored = relay.stored();
+    let content: Value =
+        serde_json::from_str(stored[0].event["content"].as_str().unwrap()).unwrap();
+    content["addrs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect()
+}
+
 /// Waits until `relay` has seen at least `n` `EVENT` frames.
 ///
 /// Counts frames rather than stored events: a republish replaces the previous
@@ -273,7 +285,12 @@ async fn a_completed_resolve_does_not_stop_the_publisher() {
     relay.inject_raw(
         serde_json::to_value(event_for(
             &peer,
-            &EndpointRecord::new(Some("https://peer.example.com".into()), vec![], now_secs(), 600),
+            &EndpointRecord::new(
+                Some("https://peer.example.com".into()),
+                vec![],
+                now_secs(),
+                600,
+            ),
         ))
         .unwrap(),
     );
@@ -348,52 +365,6 @@ async fn an_in_flight_resolve_does_not_keep_the_lookup_alive() {
         "an in-flight resolve must not retain the dropped lookup"
     );
     drop(stream);
-}
-
-/// The permit a change leaves during the debounce must be consumed by the
-/// publish it joins, while a change after the re-arm must still reach the next
-/// loop.
-///
-/// A `notify_one()` with no waiter registered stores that permit in the
-/// `Notify`. The publisher's change future must already be registered at that
-/// point — it is re-armed only after the snapshot — so the re-arm cannot hand
-/// the stored permit to a freshly created future, which would publish the same
-/// change again.
-#[tokio::test]
-async fn a_permit_waits_for_a_registered_change_future() {
-    use std::pin::Pin;
-    use std::sync::Arc;
-    use std::task::{Context, Wake, Waker};
-
-    struct Noop;
-    impl Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
-    fn polls_ready_now<F: std::future::Future>(fut: &mut Pin<&mut F>) -> bool {
-        let waker = Waker::from(Arc::new(Noop));
-        let mut cx = Context::from_waker(&waker);
-        fut.as_mut().poll(&mut cx).is_ready()
-    }
-
-    let notify = tokio::sync::Notify::new();
-    // A change with nobody registered: the permit is stored.
-    notify.notify_one();
-    // The publisher's future is created, then registered, then the wait
-    // consumes the permit — a change is a change whenever it lands.
-    let mut changed = Box::pin(notify.notified());
-    changed.as_mut().enable();
-    assert!(polls_ready_now(&mut changed.as_mut()));
-
-    // After the snapshot the future is re-armed; nothing is pending then.
-    changed.as_mut().set(notify.notified());
-    assert!(
-        !polls_ready_now(&mut changed.as_mut()),
-        "a consumed change must not survive as a permit"
-    );
-    // A change after the re-arm marks the registered future.
-    notify.notify_one();
-    changed.as_mut().enable();
-    assert!(polls_ready_now(&mut changed.as_mut()));
 }
 
 #[tokio::test]
@@ -658,11 +629,10 @@ async fn burst_of_address_changes_publishes_once() {
 /// debounce window joins that publish instead of scheduling a second one.
 ///
 /// The change lands *inside* the sleep: the publisher is parked on the debounce
-/// timer, so `notify_one()` marks the registered `Notified` (or stores a permit)
-/// while the publisher cannot act on it. Consuming that notification has to
-/// happen as part of this publish — re-arming the change future before the
-/// snapshot left the notification behind, and the next iteration published the
-/// same change again two seconds later.
+/// timer, so `notify_one()` leaves a permit in the `Notify` while the publisher
+/// cannot act on it. That wake-up has to be treated as part of the snapshot
+/// this publish took; otherwise the next iteration sees the stale permit and
+/// publishes the same change again two seconds later.
 #[tokio::test(start_paused = true)]
 async fn a_change_during_the_debounce_joins_the_same_publish() {
     let relay = FakeRelay::spawn().await;
@@ -692,23 +662,58 @@ async fn a_change_during_the_debounce_joins_the_same_publish() {
     );
     time::sleep(PUBLISH_DEBOUNCE * 2).await;
     assert_eq!(
+        lookup.publish_attempts(),
+        1,
+        "a change inside the debounce must not start a second fan-out"
+    );
+    assert_eq!(
         event_frames(&relay),
         1,
         "a change inside the debounce must not buy a second publish: {:?}",
         relay.frames()
     );
-    let stored = relay.stored();
-    let addrs: Vec<String> = serde_json::from_str::<Value>(stored[0].event["content"].as_str().unwrap())
-        .unwrap()["addrs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a.as_str().unwrap().to_string())
-        .collect();
     assert_eq!(
-        addrs,
+        published_addrs(&relay),
         vec!["192.0.2.2:2".to_string()],
         "the single publish must carry the value from inside the debounce"
+    );
+}
+
+/// A genuine change after the debounced publish must still reach the relays.
+/// Only the stale wake-up from the previous snapshot is ignored.
+#[tokio::test(start_paused = true)]
+async fn a_change_after_a_publish_starts_another_publish() {
+    let relay = FakeRelay::spawn().await;
+    let secret = SecretKey::from([54u8; 32]);
+    let lookup = lookup_for(&secret, &[&relay.url], true);
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.1:1"),
+    ));
+    assert!(
+        wait_for_event_frames(&relay, 1, WAIT).await,
+        "first publish"
+    );
+
+    lookup.publish(&data_with(
+        Some("https://relay.example.com"),
+        Some("192.0.2.3:3"),
+    ));
+    assert!(
+        wait_for_event_frames(&relay, 2, WAIT).await,
+        "a change after the first publish must buy a second publish"
+    );
+    time::sleep(PUBLISH_DEBOUNCE * 2).await;
+    assert_eq!(
+        lookup.publish_attempts(),
+        2,
+        "the later change must be published exactly once"
+    );
+    assert_eq!(event_frames(&relay), 2, "{:?}", relay.frames());
+    assert_eq!(
+        published_addrs(&relay),
+        vec!["192.0.2.3:3".to_string()],
+        "the second publish must carry the newer value"
     );
 }
 
