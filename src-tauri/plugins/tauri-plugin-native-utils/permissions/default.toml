@@ -2,6 +2,7 @@
 description = "Default permissions for the plugin"
 permissions = [
     "allow-select-download-folder",
+    "allow-get-download-folder",
     "allow-select-send-document",
     "allow-select-send-folder",
     "allow-consume-share-intent",

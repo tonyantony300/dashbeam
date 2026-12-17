@@ -274,6 +274,8 @@
 		"fileSize": "File size",
 		"folderSize": "Folder size",
 		"downloadPath": "Download path",
+		"onMyIphone": "On My iPhone",
+		"iCloudDrive": "iCloud Drive",
 		"duration": "Duration",
 		"avgSpeed": "Avg Speed",
 		"multipleFiles": "{{count}} Files",

@@ -8,8 +8,15 @@ use crate::Result;
 #[command]
 pub(crate) async fn select_download_folder<R: Runtime>(
     app: AppHandle<R>,
-) -> Result<SelectDonwloadFolderResponse> {
+) -> Result<Option<SelectDonwloadFolderResponse>> {
     app.native_utils().select_download_folder()
+}
+
+#[command]
+pub(crate) async fn get_download_folder<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<SelectDonwloadFolderResponse>> {
+    app.native_utils().get_download_folder()
 }
 
 #[command]
