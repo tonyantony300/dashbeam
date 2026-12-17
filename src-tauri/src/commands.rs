@@ -1623,6 +1623,20 @@ pub fn load_persisted_minimize_to_tray(app_handle: &tauri::AppHandle) -> bool {
     parse_persisted_minimize_to_tray(&raw).unwrap_or(true)
 }
 
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+fn deserialize_nostr_relays<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    // A non-array value, or an array with a non-string item, is an explicit
+    // but unusable list. Keep it empty so startup fails closed.
+    Ok(Some(serde_json::from_value(value).unwrap_or_default()))
+}
+
 /// Relay + discovery fields of `useAppSettingStore` (same `settings.json`
 /// envelope as `parse_persisted_discoverability`).
 #[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
@@ -1640,6 +1654,7 @@ struct PersistedNetworkSettings {
     /// written before this field existed (use the public defaults). An explicit
     /// list is kept even when filtering leaves it empty, so an unusable saved
     /// list fails closed instead of selecting the public default relays.
+    #[serde(deserialize_with = "deserialize_nostr_relays")]
     nostr_relays: Option<Vec<String>>,
 }
 
@@ -2685,6 +2700,74 @@ mod tests {
                 assert_eq!(relays[0].as_str(), "wss://nos.lol/");
             }
             other => panic!("expected nostr discovery, got {other:?}"),
+        }
+    }
+
+    /// A malformed saved `nostrRelays` must not reject the whole settings
+    /// struct: strict custom relay and discovery settings still apply.
+    #[test]
+    fn startup_network_modes_preserve_custom_infra_with_malformed_nostr_relays() {
+        for nostr_relays in [
+            serde_json::json!({}),
+            serde_json::json!("wss://nos.lol"),
+            serde_json::json!(42),
+            serde_json::json!([42]),
+            serde_json::json!(["wss://nos.lol", 42]),
+        ] {
+            let file = settings_file(serde_json::json!({
+                "relayMode": "custom",
+                "relayUrls": ["https://relay.example.com"],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "custom",
+                "pkarrRelayUrl": "https://dns.example.com/pkarr",
+                "dnsOrigin": "",
+                "nostrRelays": nostr_relays,
+            }));
+
+            let (relay, discovery) = startup_network_modes(Some(&file));
+
+            assert!(
+                matches!(relay, iroh::endpoint::RelayMode::Custom(_)),
+                "malformed nostrRelays must not discard the strict custom relay"
+            );
+            assert!(
+                matches!(discovery, DiscoveryModeOption::Custom { .. }),
+                "malformed nostrRelays must not discard custom discovery"
+            );
+        }
+    }
+
+    /// Malformed saved `nostrRelays` is still an unusable explicit list and
+    /// must fail closed instead of selecting the public default relays.
+    #[test]
+    fn startup_network_modes_fail_closed_on_malformed_nostr_relays() {
+        for nostr_relays in [
+            serde_json::json!({}),
+            serde_json::json!("wss://nos.lol"),
+            serde_json::json!(42),
+            serde_json::json!([42]),
+            serde_json::json!(["wss://nos.lol", 42]),
+        ] {
+            let file = settings_file(serde_json::json!({
+                "relayMode": "custom",
+                "relayUrls": ["https://relay.example.com"],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "nostr",
+                "nostrRelays": nostr_relays,
+            }));
+
+            let (relay, discovery) = startup_network_modes(Some(&file));
+
+            assert!(
+                matches!(relay, iroh::endpoint::RelayMode::Custom(_)),
+                "custom relay settings should still parse around bad nostrRelays"
+            );
+            assert!(
+                matches!(discovery, DiscoveryModeOption::Default),
+                "malformed nostrRelays must fail closed, not select public Nostr relays; got {discovery:?}"
+            );
         }
     }
 
