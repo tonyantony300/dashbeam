@@ -562,6 +562,25 @@ pub async fn stop_sharing(state: State<'_, AppStateMutex>) -> Result<(), String>
     Ok(())
 }
 
+/// Compares two staging store paths by canonical parent directory and store
+/// directory name so a symlinked destination path is not mistaken for a
+/// different store and deleted before retry.
+fn same_store_location(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.file_name() != b.file_name() {
+        return false;
+    }
+    match (a.parent(), b.parent()) {
+        (Some(ap), Some(bp)) => match (std::fs::canonicalize(ap), std::fs::canonicalize(bp)) {
+            (Ok(ac), Ok(bc)) => ac == bc,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Receive a file using a ticket
 #[tauri::command]
 pub async fn receive_file(
@@ -640,7 +659,7 @@ pub async fn receive_file(
                 stale_dirs.push(engine::storage::temp_recv_store_dir(&stale_hash));
             }
             for stale_dir in stale_dirs {
-                if stale_dir == new_store || !stale_dir.exists() {
+                if same_store_location(&stale_dir, new_store) || !stale_dir.exists() {
                     continue;
                 }
                 if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
@@ -2394,6 +2413,34 @@ mod tests {
     fn log_safe_url_never_echoes_unparseable_input() {
         let logged = log_safe_url("https://user:hunter2@relay example.com");
         assert!(!logged.contains("hunter2"), "leaked: {logged}");
+    }
+
+    #[test]
+    fn same_store_location_matches_across_symlinked_parent_and_rejects_different_stores() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+
+        let store_name = ".dashbeam-recv-abc";
+        let real_store = real.join(store_name);
+        let other_store = real.join(".dashbeam-recv-def");
+        let missing_store = dir.path().join("does-not-exist").join(store_name);
+
+        assert!(same_store_location(&real_store, &real_store));
+        assert!(!same_store_location(&real_store, &other_store));
+        assert!(!same_store_location(&real_store, &missing_store));
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let linked_store = link.join(store_name);
+            assert!(same_store_location(&real_store, &linked_store));
+            assert!(!same_store_location(
+                &real_store,
+                &link.join(".dashbeam-recv-def")
+            ));
+        }
     }
 
     fn unique_temp_file(name_prefix: &str) -> PathBuf {
