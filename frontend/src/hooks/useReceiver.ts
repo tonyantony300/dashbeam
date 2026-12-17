@@ -359,7 +359,16 @@ export function useReceiver(): UseReceiverReturn {
 				// On iOS the plugin remembers the picked folder; it is the
 				// one Rust can write to, so it is the one to show.
 				const [picked] = await Promise.all([
-					IS_IOS ? getDownloadFolder() : null,
+					// A failed lookup falls back to the default folder.
+					IS_IOS
+						? getDownloadFolder().catch((error) => {
+								console.error(
+									'Failed to get the picked download folder:',
+									error
+								)
+								return null
+							})
+						: null,
 					// So our own folder is named properly from the first render.
 					loadIosDocumentsPath(),
 				])
