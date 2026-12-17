@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	type ChangeEvent,
+} from 'react'
 import { invoke } from '@/lib/platform-api'
 import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
@@ -118,17 +124,18 @@ export function DiscoverySettings() {
 	// Last store value this editor wrote or observed, so hydration/external
 	// changes refresh the draft without discarding blank rows on our own commit.
 	const lastCommittedRelaysRef = useRef(nostrRelays)
-	useEffect(() => {
-		if (lastCommittedRelaysRef.current === nostrRelays) return
-		lastCommittedRelaysRef.current = nostrRelays
-		setRelayDraft(nostrRelays.length > 0 ? [...nostrRelays] : [''])
-	}, [nostrRelays])
-	const invalidateProbe = () => {
+	const invalidateProbe = useCallback(() => {
 		probeGeneration.current += 1
 		setVerifyStatus('idle')
 		setVerifyResult(null)
 		setActiveProbe(0)
-	}
+	}, [])
+	useEffect(() => {
+		if (lastCommittedRelaysRef.current === nostrRelays) return
+		lastCommittedRelaysRef.current = nostrRelays
+		setRelayDraft(nostrRelays.length > 0 ? [...nostrRelays] : [''])
+		invalidateProbe()
+	}, [nostrRelays, invalidateProbe])
 	const releaseProbe = (probe: number) => {
 		setActiveProbe((owner) => (owner === probe ? 0 : owner))
 	}
