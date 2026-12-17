@@ -14,8 +14,14 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct NativeUtils<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> NativeUtils<R> {
-    pub fn select_download_folder(&self) -> crate::Result<SelectDonwloadFolderResponse> {
+    pub fn select_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
         Err(crate::Error::UnsupportedPlafrormError)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
+    pub fn get_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
+        Ok(None)
     }
 }
 
