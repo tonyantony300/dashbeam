@@ -15,6 +15,9 @@ const COMMANDS: &[&str] = &[
     "write_text_to_uri",
     "fetch_update_manifest",
     "set_keep_screen_on",
+    // Built into every mobile plugin; addPluginListener needs them (shareReceived).
+    "register_listener",
+    "remove_listener",
 ];
 
 fn main() {
