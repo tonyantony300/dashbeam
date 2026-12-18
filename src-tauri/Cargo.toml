@@ -27,7 +27,8 @@ tauri-plugin-single-instance = "2.4"
 tauri-plugin-updater = "2.14"
 tauri-plugin-native-utils = { path = "./plugins/tauri-plugin-native-utils" }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# Floor, not a pin: serde_json < 1.0.157 has RUSTSEC-2026-0649, -0650 and -0659.
+serde_json = "1.0.157"
 tokio = { version = "1.0", features = ["full"] }
 anyhow = "1.0"
 n0-watcher = "1.0"

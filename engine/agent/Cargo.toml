@@ -13,7 +13,8 @@ name = "agent"
 engine = { path = ".." }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Floor, not a pin: serde_json < 1.0.157 has RUSTSEC-2026-0649, -0650 and -0659.
+serde_json = "1.0.157"
 toml = "0.9"
 anyhow = "1"
 async-trait = "0.1"
