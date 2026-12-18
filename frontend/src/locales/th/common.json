@@ -507,7 +507,7 @@
 	"comingSoon": "เร็วๆ นี้",
 	"mobileKeepOpen": {
 		"backgroundTitle": "DashBeam อยู่ในพื้นหลัง",
-		"backgroundDescription": "โทรศัพท์ของคุณอาจหยุดชั่วคราวไว้ หากไม่มีอะไรเกิดขึ้น ให้เริ่มใหม่"
+		"backgroundDescription": "โทรศัพท์ของคุณอาจหยุด DashBeam ไว้ชั่วคราว หากไม่มีอะไรเกิดขึ้น ให้เริ่มใหม่"
 	},
 	"supportPrompt": {
 		"title": "ชอบ DashBeam ไหม?",

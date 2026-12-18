@@ -507,7 +507,7 @@
 	"comingSoon": "곧 제공",
 	"mobileKeepOpen": {
 		"backgroundTitle": "DashBeam이 백그라운드에 있었습니다",
-		"backgroundDescription": "휴대폰이 일시 중지했을 수 있습니다. 진행되지 않으면 다시 시작하세요."
+		"backgroundDescription": "휴대폰이 DashBeam을 일시 중지했을 수 있습니다. 진행되지 않으면 다시 시작하세요."
 	},
 	"supportPrompt": {
 		"title": "DashBeam이 마음에 드시나요?",

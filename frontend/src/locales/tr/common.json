@@ -507,7 +507,7 @@
 	"comingSoon": "Çok yakında",
 	"mobileKeepOpen": {
 		"backgroundTitle": "DashBeam arka plandaydı",
-		"backgroundDescription": "Telefonunuz duraklatmış olabilir. Hiçbir şey olmuyorsa yeniden başlatın."
+		"backgroundDescription": "Telefonunuz DashBeam'i duraklatmış olabilir. Hiçbir şey olmuyorsa yeniden başlatın."
 	},
 	"supportPrompt": {
 		"title": "DashBeam'i beğendiniz mi?",

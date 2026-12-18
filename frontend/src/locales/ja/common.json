@@ -507,7 +507,7 @@
 	"comingSoon": "近日公開",
 	"mobileKeepOpen": {
 		"backgroundTitle": "DashBeam はバックグラウンドにありました",
-		"backgroundDescription": "スマートフォンが一時停止した可能性があります。何も進まない場合は、もう一度始めてください。"
+		"backgroundDescription": "スマートフォンが DashBeam を一時停止した可能性があります。何も進まない場合は、もう一度始めてください。"
 	},
 	"supportPrompt": {
 		"title": "DashBeam を気に入っていただけましたか？",
