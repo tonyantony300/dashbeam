@@ -112,6 +112,18 @@ async fn e2e_pairing_lifecycle() {
         host_events.has_event("device-paired")
     })
     .await;
+    // Only the host's event says the pairing came through its host window.
+    let via = |events: &MockEventEmitter| {
+        events
+            .events_with_name("device-paired")
+            .iter()
+            .filter_map(|e| e.payload.as_deref())
+            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+            .map(|v| v["via"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(via(&host_events), vec![Some("host".to_owned())]);
+    assert_eq!(via(&joiner_events), vec![None]);
 
     // With the window closed, unknown peers must be rejected.
     host.stop_pairing_host().await;

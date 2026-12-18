@@ -370,7 +370,10 @@ impl ControlProtocol {
                     self.allow_peer(remote).await;
                     self.ctx.paired_connections.refresh().await;
 
-                    crate::pairing_util::emit_device_paired(&self.ctx.app_handle, display_name);
+                    crate::pairing_util::emit_host_device_paired(
+                        &self.ctx.app_handle,
+                        display_name,
+                    );
                 }
                 pairing_completed = true;
                 break;
