@@ -56,6 +56,12 @@ impl StagedStores {
         self.write(&entries)
     }
 
+    /// Every remembered store, newest first.
+    pub fn list(&self) -> Vec<PathBuf> {
+        let _guard = self.lock_file();
+        self.read()
+    }
+
     pub fn forget(&self, store: &Path) -> anyhow::Result<()> {
         let _guard = self.lock_file();
         let mut entries = self.read();

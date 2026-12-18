@@ -47,6 +47,7 @@ fn seed_identity(data_dir: &Path) -> String {
 
 /// `Discoverability::Off` keeps mDNS out of it, so relays are the only path.
 async fn start_node(data_dir: &Path, relay: &RelayUrl) -> NodeService {
+    engine::isolate_lan_discovery_for_tests();
     tokio::time::timeout(
         START_TIMEOUT,
         NodeService::start(

@@ -51,6 +51,7 @@ pub async fn start_share_bytes(
     );
 
     let (temp_tag, size) = import_single_file_bytes(file_name, bytes, blobs.store()).await?;
+    let payload_size = size;
 
     let outcome = run_share_session(
         endpoint,
@@ -58,6 +59,7 @@ pub async fn start_share_bytes(
         blobs,
         temp_tag,
         size,
+        payload_size,
         metadata,
         ticket_type,
         app_handle,
@@ -115,7 +117,8 @@ pub async fn start_share_items_bytes(
         )),
     );
 
-    let (temp_tag, size) = import_named_bytes_collection(items, blobs.store()).await?;
+    let (temp_tag, size, payload_size) =
+        import_named_bytes_collection(items, blobs.store()).await?;
 
     let outcome = run_share_session(
         endpoint,
@@ -123,6 +126,7 @@ pub async fn start_share_items_bytes(
         blobs,
         temp_tag,
         size,
+        payload_size,
         metadata,
         ticket_type,
         app_handle,

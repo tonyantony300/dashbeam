@@ -13,10 +13,10 @@ pub mod tls_config;
 pub mod types;
 
 pub use control::{ControlMessage, PairingTicket, CONTROL_ALPN, RememberVote, InviteResponse};
-pub use control::{text_preview, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS};
+pub use control::{invite_response_id, text_preview, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS};
 pub use identity::{
-    apple_device_model_name, default_device_type, default_display_name, detect_os,
-    device_type_from_chassis, device_type_from_mac_model, ios_default_display_name,
+    apple_device_model_name, canonical_endpoint_id, default_device_type, default_display_name,
+    detect_os, device_type_from_chassis, device_type_from_mac_model, ios_default_display_name,
     is_placeholder_display_name, normalize_display_name, sanitize_folder_name, DeviceMetaFile,
     PairedDevice, PairedDeviceList, PairingStatus,
 };
@@ -47,7 +47,7 @@ pub use discovery::{
 pub use discovery::verify_discovery;
 pub use tls_config::{uses_custom_infra, with_system_ca_if_custom};
 pub use control::{read_message, write_message};
-pub use send::{run_share_on_endpoint, run_share_session, MetadataProtocol, ShareSessionOutcome, METADATA_ALPN};
+pub use send::{run_share_on_endpoint, run_share_session, unique_payload_size, MetadataProtocol, ShareSessionOutcome, METADATA_ALPN};
 pub use types::*;
 
 #[cfg(target_arch = "wasm32")]

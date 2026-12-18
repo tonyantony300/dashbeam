@@ -191,14 +191,17 @@ export async function invitePairedDevice(
 	return result.delivered
 }
 
+/** `blobTicket` is the invite answered, so the sender can tell it from a later one. */
 export async function respondPairedInvite(
 	endpointId: string,
-	accepted: boolean
+	accepted: boolean,
+	blobTicket?: string
 ): Promise<void> {
 	if (!pairingCapable()) return
 	await invoke('respond_paired_invite', {
 		endpointId,
 		accepted,
+		blobTicket,
 	})
 }
 
@@ -310,6 +313,10 @@ export function formatDeviceTypeLabel(
 			return 'Phone'
 		case 'tablet':
 			return 'Tablet'
+		// The `dashbeam` CLI sends `CLI`; older builds sent `agent`.
+		case 'cli':
+		case 'agent':
+			return 'CLI'
 		default:
 			return deviceType?.trim() || 'Device'
 	}

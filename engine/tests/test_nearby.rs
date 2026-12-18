@@ -68,6 +68,7 @@ async fn unpaired_peer_can_probe_identity_when_discoverable_to_everyone() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     let identity = alice
         .probe_identity(&bob.endpoint_id())
@@ -78,6 +79,37 @@ async fn unpaired_peer_can_probe_identity_when_discoverable_to_everyone() {
     assert_eq!(identity.display_name, "bob");
 }
 
+/// A rename shows in the Nearby list as soon as someone asks for fresh names,
+/// not only once the minute-long identity cache runs out.
+#[tokio::test]
+async fn refreshing_nearby_names_picks_up_a_rename() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
+    alice
+        .inject_identified_nearby_device_for_tests(&bob.endpoint_id())
+        .await
+        .expect("identity probe should succeed");
+    let name = || async {
+        alice
+            .list_nearby()
+            .await
+            .into_iter()
+            .find(|d| d.endpoint_id == bob.endpoint_id())
+            .and_then(|d| d.display_name)
+    };
+    assert_eq!(name().await.as_deref(), Some("bob"));
+
+    bob.set_device_display_name("bob-renamed").unwrap();
+    // Past the gap a refresh keeps between two probes of one device.
+    tokio::time::sleep(Duration::from_millis(engine::NEARBY_REFRESH_MIN_MS)).await;
+    alice
+        .refresh_nearby_identities(Duration::from_secs(5))
+        .await;
+    assert_eq!(name().await.as_deref(), Some("bob-renamed"));
+}
+
 /// A stranger probing in a tight loop exhausts its token bucket and gets
 /// closed rather than served — see `native/src/rate_limit.rs`.
 #[tokio::test]
@@ -85,16 +117,39 @@ async fn unpaired_probe_loop_is_rate_limited() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
+
+    // Served inside the burst, so the refusal below is the limiter's.
+    alice
+        .probe_identity(&bob.endpoint_id())
+        .await
+        .expect("a first probe fits in the burst");
 
     // Well past the burst allowance; localhost probes outrun the refill.
-    let mut denied = false;
+    let mut refusal = None;
     for _ in 0..20 {
-        if alice.probe_identity(&bob.endpoint_id()).await.is_err() {
-            denied = true;
+        if let Err(err) = alice.probe_identity(&bob.endpoint_id()).await {
+            refusal = Some(format!("{err:#}"));
             break;
         }
     }
-    assert!(denied, "a probe loop must eventually be rate-limited");
+    let refusal = refusal.expect("a probe loop must eventually be rate-limited");
+    assert!(
+        refusal.contains("unpaired control rate limit"),
+        "expected the rate limiter to close the probe, got: {refusal}"
+    );
+}
+
+/// The probe must fail because bob refused it, not because it never reached him.
+fn assert_refused_as_unauthorized(result: anyhow::Result<engine::DeviceInfo>) {
+    let err = format!(
+        "{:#}",
+        result.expect_err("bob must refuse an unpaired peer's probe")
+    );
+    assert!(
+        err.contains("unauthorized control peer"),
+        "expected bob's handshake gate to refuse, got: {err}"
+    );
 }
 
 #[tokio::test]
@@ -102,11 +157,10 @@ async fn unpaired_peer_is_refused_when_paired_only() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::PairedOnly).await;
+    common::on_one_lan(&alice, &bob).await;
 
-    assert!(
-        alice.probe_identity(&bob.endpoint_id()).await.is_err(),
-        "an unpaired peer must not learn our name under PairedOnly"
-    );
+    // An unpaired peer must not learn our name under PairedOnly.
+    assert_refused_as_unauthorized(alice.probe_identity(&bob.endpoint_id()).await);
 }
 
 #[tokio::test]
@@ -114,8 +168,9 @@ async fn unpaired_peer_is_refused_when_off() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Off).await;
+    common::on_one_lan(&alice, &bob).await;
 
-    assert!(alice.probe_identity(&bob.endpoint_id()).await.is_err());
+    assert_refused_as_unauthorized(alice.probe_identity(&bob.endpoint_id()).await);
 }
 
 #[tokio::test]
@@ -144,6 +199,7 @@ async fn already_paired_peers_still_probe_under_paired_only() {
 async fn paired_peer_probe_refused_under_off_does_not_kill_session() {
     let (alice, bob) = common::spawn_paired_nodes().await;
     bob.set_discoverability(Discoverability::Off).await;
+    common::on_one_lan(&alice, &bob).await;
 
     common::wait_until(
         "bob to see alice online before probing",
@@ -152,9 +208,20 @@ async fn paired_peer_probe_refused_under_off_does_not_kill_session() {
     )
     .await;
 
+    // Off must refuse even an already-paired peer's probe. Bob takes the
+    // connection, then drops the probe's stream unanswered, which ends it.
+    let err = alice
+        .probe_identity(&bob.endpoint_id())
+        .await
+        .expect_err("Off must refuse even an already-paired peer's probe");
+    let ended_unanswered = err.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
+    });
     assert!(
-        alice.probe_identity(&bob.endpoint_id()).await.is_err(),
-        "Off must refuse even an already-paired peer's probe"
+        ended_unanswered,
+        "expected bob to end the probe without answering, got: {err:#}"
     );
 
     assert!(
@@ -379,6 +446,27 @@ async fn discoverability_off_stops_mdns_advertising() {
     );
 }
 
+/// Real multicast — opt-in, see `two_nodes_discover_each_other_over_mdns`.
+///
+/// `Off` hides a device but it still sees others (as the app's Settings say):
+/// it listens without advertising.
+#[tokio::test]
+#[ignore = "requires multicast on the local network"]
+async fn discoverability_off_still_sees_others() {
+    let alice = common::spawn_node_with_lan_discovery("alice").await;
+    alice.set_discoverability(Discoverability::Off).await;
+    let bob = common::spawn_node_with_lan_discovery("bob").await;
+
+    let found = common::wait_for_nearby(
+        &alice,
+        &bob.endpoint_id(),
+        std::time::Duration::from_secs(20),
+    )
+    .await
+    .expect("alice is Off but must still see bob");
+    assert_eq!(found.display_name.as_deref(), Some("bob"));
+}
+
 // The tests below seed the Nearby list via `inject_nearby_device_for_tests`
 // rather than real multicast, so they run on any CI runner. `NearbyRegistry`
 // is pure state — only the socket is skipped.
@@ -388,6 +476,7 @@ async fn accepting_a_nearby_invite_promotes_the_sender_to_paired() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     assert!(
         bob.list_paired().unwrap().is_empty(),
@@ -481,6 +570,7 @@ async fn declining_a_nearby_invite_leaves_the_sender_unpaired() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
@@ -527,6 +617,7 @@ async fn a_promoted_device_leaves_the_nearby_list() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
@@ -557,6 +648,7 @@ async fn accept_nearby_invite_succeeds_even_if_the_sender_is_unreachable() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
@@ -588,6 +680,7 @@ async fn unsolicited_invite_response_from_an_unpaired_peer_is_ignored() {
     let bob = common::spawn_node("bob").await;
     // The handshake gate must let bob in for the message-level check to apply.
     alice.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     // Bob never received an invite; `decline_nearby_invite` is just the entry
     // point that sends a raw `InviteResponse` unprompted.
@@ -608,6 +701,7 @@ async fn accepting_a_nearby_pair_request_promotes_both_sides() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
@@ -661,6 +755,89 @@ async fn accepting_a_nearby_pair_request_promotes_both_sides() {
     .await;
 }
 
+/// A `PairedOnly` requester (the agent's default) must still let the accept
+/// back in. Regression: the handshake gate admitted unpaired peers only at
+/// `Everyone`, so the ack was rejected and pairing stayed one-sided.
+#[tokio::test]
+async fn paired_only_requester_receives_the_accept() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    alice.set_discoverability(Discoverability::PairedOnly).await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
+
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+    assert!(
+        alice
+            .request_nearby_pair(&bob.endpoint_id())
+            .await
+            .expect("pair request should be delivered"),
+        "pair request must report delivered"
+    );
+    common::wait_until(
+        "bob to observe alice's pair request",
+        Duration::from_secs(15),
+        || bob.events.has_event("nearby-pair-request-received"),
+    )
+    .await;
+
+    bob.accept_nearby_invite(&alice.endpoint_id())
+        .await
+        .expect("accept should succeed");
+
+    common::wait_until(
+        "alice to record bob as paired",
+        Duration::from_secs(15),
+        || paired_status(&alice, &bob.endpoint_id()).is_some(),
+    )
+    .await;
+}
+
+/// Forget drops an outstanding pair request, so an answer that arrives after
+/// it can't pair the devices (or get past `PairedOnly`) again.
+#[tokio::test]
+async fn forget_cancels_an_outstanding_pair_request() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    alice.set_discoverability(Discoverability::PairedOnly).await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
+
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+    assert!(
+        alice
+            .request_nearby_pair(&bob.endpoint_id())
+            .await
+            .expect("pair request should be delivered"),
+        "pair request must report delivered"
+    );
+    common::wait_until(
+        "bob to observe alice's pair request",
+        Duration::from_secs(15),
+        || bob.events.has_event("nearby-pair-request-received"),
+    )
+    .await;
+
+    alice
+        .forget_paired(&bob.endpoint_id())
+        .await
+        .expect("forget should succeed");
+    bob.accept_nearby_invite(&alice.endpoint_id())
+        .await
+        .expect("accept should succeed");
+
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(
+        paired_status(&alice, &bob.endpoint_id()).is_none(),
+        "a pair request answered after Forget must not pair"
+    );
+    assert!(!alice.events.has_event("paired-invite-response"));
+}
+
 /// Accepting a nearby pair request must leave a durable pairing on BOTH sides.
 ///
 /// Regression: refreshing `paired_connections` before delivering the accept
@@ -670,6 +847,7 @@ async fn accepting_a_nearby_pair_request_leaves_both_sides_active() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
@@ -725,6 +903,7 @@ async fn the_initiator_stores_the_peer_name_when_the_probe_lands_late() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     // Clicked Pair while the identity probe was still in flight.
     alice
@@ -778,6 +957,7 @@ async fn a_declined_nearby_pair_request_names_the_peer_that_declined() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     alice
         .inject_identified_nearby_device_for_tests(&bob.endpoint_id())
@@ -828,6 +1008,7 @@ async fn a_pairing_that_commits_mid_session_is_not_rejected_as_unpaired() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     // Accepted while alice is still a stranger — the session that loses the race.
     let conn = open_stranger_control_connection(&alice, &bob).await;
@@ -861,6 +1042,7 @@ async fn a_strangers_recognition_is_still_rejected() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     let conn = open_stranger_control_connection(&alice, &bob).await;
     alice
@@ -887,6 +1069,7 @@ async fn a_recognition_refused_while_the_pairing_settles_does_not_unpair() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
 
     // Alice commits and dials; bob hasn't, so he refuses her `Recognition`.
     alice
@@ -918,6 +1101,7 @@ async fn a_text_invite_arrives_flagged_with_a_capped_preview() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
         .await;
@@ -957,6 +1141,7 @@ async fn a_file_invite_carries_no_message_fields() {
     let alice = common::spawn_node("alice").await;
     let bob = common::spawn_node("bob").await;
     bob.set_discoverability(Discoverability::Everyone).await;
+    common::on_one_lan(&alice, &bob).await;
     alice
         .inject_nearby_device_for_tests(&bob.endpoint_id())
         .await;

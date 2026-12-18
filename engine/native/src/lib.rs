@@ -25,7 +25,8 @@ pub use protocol::{
     FilePreviewItem, ReceiveOptions, RelayModeOption, SendOptions, VerifyDiscoveryResponse,
 };
 pub use device_identity::{
-    load_or_create_identity, DeviceIdentity, DeviceInfo, PairedDeviceInfo, PairedDeviceStore,
+    load_or_create_identity, load_or_create_identity_with, DeviceIdentity, DeviceInfo,
+    IdentityOptions, PairedDeviceInfo, PairedDeviceStore,
 };
 pub use history::{
     is_reclaimable_partial, partial_store_hash, reclaim_partial, TransferDirection,
@@ -33,8 +34,9 @@ pub use history::{
     TRANSFER_KIND_MESSAGE,
 };
 pub use staged_stores::StagedStores;
-pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
-pub use node::NodeService;
+pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome, NEARBY_REFRESH_MIN_MS};
+pub use lan_discovery::isolate_lan_discovery_for_tests;
+pub use node::{NodeService, NEARBY_INVITE_TTL};
 pub use receive::download;
 pub use send::{start_share, start_share_items};
 pub use types::{ReceiveResult, SendResult};

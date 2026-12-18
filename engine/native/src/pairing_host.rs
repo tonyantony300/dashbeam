@@ -146,6 +146,11 @@ impl NodeService {
             anyhow::bail!("expected host PairingInfo");
         };
         let peer_id = EndpointId::from_str(&endpoint_id).context("invalid host endpoint id")?;
+        // Save only the identity we dialed, as the host side does.
+        anyhow::ensure!(
+            peer_id == conn.remote_id(),
+            "host identity does not match the dialed endpoint"
+        );
         if !verify_challenge(&peer_id, &keying, &signature) {
             anyhow::bail!("host PairingInfo signature invalid");
         }

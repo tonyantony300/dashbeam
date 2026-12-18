@@ -36,6 +36,11 @@ pub struct ReceiveOptions {
     /// instead of writing a file. A hint only — anything that is not one small
     /// UTF-8 entry is still exported as usual.
     pub as_message: bool,
+    /// The output folder is one the user works in and already has files: the
+    /// sender's names must not reach into it. Refuse a top-level item named
+    /// with a leading `.` (`.git`, `.ssh`) and a top-level folder that already
+    /// exists there (it would merge, e.g. `project/.git/hooks`).
+    pub guard_existing_folder: bool,
 }
 
 #[derive(Clone, Debug)]
