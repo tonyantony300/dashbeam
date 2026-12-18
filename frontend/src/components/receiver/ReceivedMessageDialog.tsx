@@ -1,5 +1,6 @@
 import { Check, Copy, Download, MessageSquare } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { deviceTypeIcon } from '@/lib/device-icon'
 import { handleExternalLinkClick } from '@/lib/openExternalUrl'
@@ -30,7 +31,11 @@ import { toastManager } from '../ui/toast'
  * on phones, a modal elsewhere.
  */
 export function ReceivedMessageDialog() {
-	const message = useReceivedMessageStore((state) => state.queue[0] ?? null)
+	const { pathname } = useLocation()
+	// The Receive page lists messages inline.
+	const onReceivePage = pathname === '/receive'
+	const queued = useReceivedMessageStore((state) => state.queue[0] ?? null)
+	const message = onReceivePage ? null : queued
 	const waiting = useReceivedMessageStore((state) =>
 		Math.max(state.queue.length - 1, 0)
 	)
@@ -110,42 +115,7 @@ function MessageBody({
 		}
 	}
 
-	const save = async () => {
-		const fileName = textItemFileName(message.text)
-		try {
-			if (IS_WEB) {
-				const url = URL.createObjectURL(
-					new Blob([message.text], { type: 'text/plain;charset=utf-8' })
-				)
-				const link = document.createElement('a')
-				link.href = url
-				link.download = fileName
-				link.click()
-				URL.revokeObjectURL(url)
-				return
-			}
-			// iOS has no save-as picker; Documents is what the Files app shows.
-			const destPath = IS_IOS
-				? await joinPath(await downloadDir(), fileName)
-				: await saveDialog({
-						defaultPath: fileName,
-						filters: [{ name: 'Text', extensions: ['txt'] }],
-					})
-			if (!destPath) return
-			await invoke('save_text_file', { destPath, contents: message.text })
-			toastManager.add({
-				title: t('common:receiver.message.saved'),
-				type: 'success',
-			})
-		} catch (error) {
-			console.error('Failed to save message:', error)
-			toastManager.add({
-				title: t('common:receiver.message.saveFailed'),
-				description: String(error),
-				type: 'error',
-			})
-		}
-	}
+	const save = () => saveMessageText(message.text, t)
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col max-sm:pt-(--safe-area-top)">
@@ -219,4 +189,45 @@ function MessageBody({
 			</div>
 		</div>
 	)
+}
+
+/** Saves a received message as a .txt file (save dialog; Documents on iOS). */
+export async function saveMessageText(
+	text: string,
+	t: (key: string) => string
+): Promise<void> {
+	const fileName = textItemFileName(text)
+	try {
+		if (IS_WEB) {
+			const url = URL.createObjectURL(
+				new Blob([text], { type: 'text/plain;charset=utf-8' })
+			)
+			const link = document.createElement('a')
+			link.href = url
+			link.download = fileName
+			link.click()
+			URL.revokeObjectURL(url)
+			return
+		}
+		// iOS has no save-as picker; Documents is what the Files app shows.
+		const destPath = IS_IOS
+			? await joinPath(await downloadDir(), fileName)
+			: await saveDialog({
+					defaultPath: fileName,
+					filters: [{ name: 'Text', extensions: ['txt'] }],
+				})
+		if (!destPath) return
+		await invoke('save_text_file', { destPath, contents: text })
+		toastManager.add({
+			title: t('common:receiver.message.saved'),
+			type: 'success',
+		})
+	} catch (error) {
+		console.error('Failed to save message:', error)
+		toastManager.add({
+			title: t('common:receiver.message.saveFailed'),
+			description: String(error),
+			type: 'error',
+		})
+	}
 }
