@@ -59,38 +59,54 @@ export function SupportPromptDialog() {
 				if (!open) close()
 			}}
 		>
-			<DialogPopup>
-				<DialogHeader>
-					<DialogTitle>{t('supportPrompt.title')}</DialogTitle>
-					<DialogDescription>
-						{speed
-							? t('supportPrompt.transferStats', { size, speed })
-							: t('supportPrompt.transferSize', { size })}{' '}
+			{/* The beam's heart sits where the close button would; Maybe later closes. */}
+			<DialogPopup showCloseButton={false}>
+				<DialogHeader className="gap-3">
+					<TransferBeam
+						size={size}
+						speed={speed}
+						label={
+							speed
+								? t('supportPrompt.transferStats', { size, speed })
+								: t('supportPrompt.transferSize', { size })
+						}
+					/>
+					<DialogTitle className="pt-3">{t('supportPrompt.title')}</DialogTitle>
+					<DialogDescription className="text-pretty">
 						{t('supportPrompt.body')}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogPanel className="flex flex-col gap-2">
 					{IS_STORE_BUILD ? null : (
 						<>
-							<Button
-								variant="outline"
-								onClick={() => donate(GITHUB_SPONSORS_LINK)}
-							>
+							<Button onClick={() => donate(GITHUB_SPONSORS_LINK)}>
 								<Heart className="size-4" />
 								{t('supportPrompt.githubSponsors')}
 							</Button>
-							<Button variant="outline" onClick={() => donate(KOFI_LINK)}>
-								<Coffee className="size-4" />
-								{t('supportPrompt.kofi')}
-							</Button>
-							<Button variant="outline" onClick={() => donate(DONATE_LINK)}>
-								<Coffee className="size-4" />
-								{t('supportPrompt.buyMeACoffee')}
-							</Button>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									variant="outline"
+									className="flex-1 basis-44"
+									onClick={() => donate(KOFI_LINK)}
+								>
+									<Coffee className="size-4" />
+									{t('supportPrompt.kofi')}
+								</Button>
+								<Button
+									variant="outline"
+									className="flex-1 basis-44"
+									onClick={() => donate(DONATE_LINK)}
+								>
+									<Coffee className="size-4" />
+									{t('supportPrompt.buyMeACoffee')}
+								</Button>
+							</div>
 						</>
 					)}
 					<Button
 						variant="ghost"
+						// The label is long enough to need two lines on a phone.
+						className="h-auto min-h-9 whitespace-normal py-2 text-muted-foreground"
 						onClick={() => {
 							close()
 							void openExternalUrl(PRO_SURVEY_LINK)
@@ -104,9 +120,52 @@ export function SupportPromptDialog() {
 					<Button variant="ghost" onClick={optOut}>
 						{t('supportPrompt.dontAskAgain')}
 					</Button>
-					<Button onClick={close}>{t('supportPrompt.maybeLater')}</Button>
+					<Button variant="outline" onClick={close}>
+						{t('supportPrompt.maybeLater')}
+					</Button>
 				</DialogFooter>
 			</DialogPopup>
 		</Dialog>
+	)
+}
+
+/**
+ * The transfer that just finished, drawn as a beam from this device to a
+ * heart, with its size and speed at either end. Fills once on open.
+ */
+function TransferBeam({
+	size,
+	speed,
+	label,
+}: {
+	size: string
+	speed: string | null
+	label: string
+}) {
+	return (
+		<div role="img" aria-label={label} className="flex flex-col gap-2">
+			<div className="flex items-center gap-1.5" aria-hidden="true">
+				<span className="size-2.5 shrink-0 rounded-full bg-primary" />
+				<span className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-border">
+					<span className="absolute inset-0 origin-left bg-linear-to-r from-primary/20 to-primary motion-safe:animate-beam-fill" />
+				</span>
+				<span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+					<Heart className="size-4 fill-current" />
+				</span>
+			</div>
+			<div
+				className="flex items-baseline justify-between gap-4 tabular-nums"
+				aria-hidden="true"
+			>
+				<span className="font-semibold text-foreground text-lg leading-none">
+					{size}
+				</span>
+				{speed ? (
+					<span className="text-muted-foreground text-sm leading-none">
+						{speed}
+					</span>
+				) : null}
+			</div>
+		</div>
 	)
 }

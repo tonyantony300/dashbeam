@@ -135,8 +135,23 @@ pub fn emit_paired_invite_received(
 /// existing listeners ignore it — and lets the shell name the device in an
 /// OS notification instead of saying "a device".
 pub fn emit_device_paired(app_handle: &AppHandle, display_name: &str) {
-    let payload = serde_json::json!({ "display_name": display_name });
+    emit_device_paired_payload(
+        app_handle,
+        serde_json::json!({ "display_name": display_name }),
+    );
+}
 
+/// `device-paired` for a peer that joined through our pairing host, which
+/// then closes unless it is persistent. `via` lets the UI tell this apart
+/// from a join or Nearby pairing, which leave the host open.
+pub fn emit_host_device_paired(app_handle: &AppHandle, display_name: &str) {
+    emit_device_paired_payload(
+        app_handle,
+        serde_json::json!({ "display_name": display_name, "via": "host" }),
+    );
+}
+
+fn emit_device_paired_payload(app_handle: &AppHandle, payload: serde_json::Value) {
     let Some(handle) = app_handle else {
         return;
     };

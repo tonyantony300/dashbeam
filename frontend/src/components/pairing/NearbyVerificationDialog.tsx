@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTranslation } from '@/i18n'
 import { shortFingerprint } from '@/lib/fingerprint'
-import { IS_NEARBY_CAPABLE } from '@/lib/platform'
+import { IS_MOBILE, IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
@@ -16,6 +17,9 @@ import {
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
 import { VerificationCode } from './VerificationCode'
+
+/** Long enough to read and accept the code; a silent peer isn't coming back. */
+const VERIFICATION_HOLD_MS = 2 * 60_000
 
 /**
  * The sender's half of first-contact verification: this device's own code —
@@ -83,6 +87,10 @@ export function NearbyVerificationDialog() {
 		}
 	}, [target, clear])
 
+	// The other side can't answer a phone that locked and suspended. Capped,
+	// since a peer that went offline never answers and the prompt stays up.
+	useKeepScreenOn(IS_NEARBY_CAPABLE && target != null, VERIFICATION_HOLD_MS)
+
 	if (!IS_NEARBY_CAPABLE) return null
 
 	const code = thisEndpointId ? shortFingerprint(thisEndpointId) : null
@@ -103,6 +111,9 @@ export function NearbyVerificationDialog() {
 						{t('common:pairing.verification.description', {
 							name: target?.name ?? '',
 						})}
+						{IS_MOBILE
+							? ` ${t('common:pairing.verification.keepOpenMobile')}`
+							: null}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<div className="px-6 pb-4">

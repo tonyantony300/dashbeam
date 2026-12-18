@@ -1,4 +1,12 @@
-import { IS_LINUX, IS_MACOS, IS_TAURI, IS_WEB, IS_WINDOWS } from './platform'
+import {
+	IS_IOS,
+	IS_LINUX,
+	IS_MACOS,
+	IS_MOBILE,
+	IS_TAURI,
+	IS_WEB,
+	IS_WINDOWS,
+} from './platform'
 
 /** Max width for the framed web app shell (Tauri default window is 1024). */
 export const WEB_APP_MAX_WIDTH = 1024
@@ -33,5 +41,32 @@ export function initializePlatformStyles(): void {
 
 	if (IS_TAURI && IS_MACOS) {
 		root.style.setProperty('--body-bg', 'transparent')
+	}
+
+	if (IS_MOBILE) disablePageZoom(root)
+}
+
+/**
+ * The phone apps are a fixed UI, so pinch and double-tap must not zoom it.
+ * Also stops iOS zooming into a focused field. The web build keeps zoom,
+ * which mobile browsers need for accessibility.
+ */
+function disablePageZoom(root: HTMLElement): void {
+	document
+		.querySelector('meta[name="viewport"]')
+		?.setAttribute(
+			'content',
+			'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'
+		)
+	root.style.touchAction = 'pan-x pan-y'
+	if (IS_IOS) {
+		// WebKit's own pinch event, which the viewport limits don't always stop.
+		document.addEventListener(
+			'gesturestart',
+			(event) => event.preventDefault(),
+			{
+				passive: false,
+			}
+		)
 	}
 }

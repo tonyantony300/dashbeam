@@ -42,6 +42,7 @@
 		"shareThisTicket": "ตั๋วแชร์แบบใช้ครั้งเดียว",
 		"sendThisTicket": "ส่งตั๋วนี้ให้กับคนที่ต้องการรับไฟล์ของคุณ",
 		"keepAppOpen": "เปิดแอปนี้ไว้ขณะที่คนอื่นกำลังดาวน์โหลดไฟล์ของคุณ",
+		"keepAppOpenMobile": "เปิด DashBeam ไว้และเปิดหน้าจอไว้จนกว่าพวกเขาจะดาวน์โหลดเสร็จ",
 		"fileLabel": "ไฟล์:",
 		"listeningForConnection": "กำลังรอการเชื่อมต่อ",
 		"sharingInProgress": "กำลังแชร์",
@@ -175,6 +176,7 @@
 		"instruction4": "คลิกดาวน์โหลดเพื่อเริ่มรับ",
 		"instruction5": "ไฟล์จะถูกบันทึกลงในโฟลเดอร์ที่คุณเลือก",
 		"keepAppOpen": "เปิดแอปนี้ไว้ขณะที่กำลังดาวน์โหลดไฟล์",
+		"keepAppOpenMobile": "เปิด DashBeam ไว้และเปิดหน้าจอไว้จนกว่าการดาวน์โหลดจะเสร็จ",
 		"connectingToSender": "กำลังเชื่อมต่อกับผู้ส่ง",
 		"previewMultipleItems": "{{name}} ... และอีก {{count}} รายการ",
 		"multipleFilesFound": "พบหลายไฟล์",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "หมดอายุใน {{seconds}} วินาที",
 			"hostHint": "สแกนหรือคัดลอกรหัสนี้บนอุปกรณ์ที่คุณต้องการจับคู่ คุณสามารถปิดกล่องโต้ตอบนี้ได้ - การจับคู่จะเปิดอยู่จนกว่าจะหมดอายุ",
 			"hostStillOpen": "รอให้อุปกรณ์เข้าร่วม - การจับคู่เปิดอยู่ {{seconds}} วินาที",
+			"hostKeepOpenMobile": "เปิด DashBeam ไว้ที่นี่จนกว่าอุปกรณ์อีกเครื่องจะเข้าร่วม",
 			"joinHint": "วางรหัสจับคู่จากอุปกรณ์อื่นของคุณ",
 			"nameSaveFailed": "ไม่สามารถบันทึกชื่ออุปกรณ์ได้",
 			"nameSaved": "บันทึกชื่ออุปกรณ์แล้ว",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "ไม่สามารถติดตั้งอัปเดตได้"
 	},
 	"android": {
-		"preparingFile": "กำลังเตรียมไฟล์..."
+		"preparingFile": "กำลังเตรียมไฟล์...",
+		"webviewOutdated": {
+			"title": "อัปเดต Android System WebView",
+			"body": "DashBeam ต้องใช้ Android System WebView เวอร์ชัน {{required}} ขึ้นไป แต่อุปกรณ์นี้มีเวอร์ชัน {{version}} โปรดอัปเดตจาก Google Play หรือร้านค้าแอปของอุปกรณ์ แล้วเปิด DashBeam อีกครั้ง",
+			"continue": "ดำเนินการต่ออยู่ดี"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "เร็วๆ นี้",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam อยู่ในพื้นหลัง",
+		"backgroundDescription": "โทรศัพท์ของคุณอาจหยุด DashBeam ไว้ชั่วคราว หากไม่มีอะไรเกิดขึ้น ให้เริ่มใหม่"
+	},
 	"supportPrompt": {
 		"title": "ชอบ DashBeam ไหม?",
 		"transferStats": "การโอนครั้งนี้ส่ง {{size}} ด้วยความเร็ว {{speed}}",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "ข้อความ"
+			"message": "ข้อความ",
+			"messageNotKept": "เนื้อหาข้อความไม่ได้ถูกเก็บไว้ในประวัติ"
 		}
 	}
 }

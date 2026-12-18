@@ -15,7 +15,7 @@ import { Input } from '../../ui/input'
 import { Label } from '../../ui/label'
 import { toastManager } from '../../ui/toast'
 import { Frame, FrameDescription, FramePanel, FrameTitle } from '../../ui/frame'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	deviceSubtitle,
 	isPairedDeviceActive,
@@ -560,6 +560,9 @@ export function DevicesSettings() {
 											{t('common:settings.devices.hostStillOpen', {
 												seconds: hostExpiresIn,
 											})}
+											{IS_MOBILE
+												? ` ${t('common:settings.devices.hostKeepOpenMobile')}`
+												: null}
 										</p>
 										<Button
 											type="button"

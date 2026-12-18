@@ -42,6 +42,7 @@
 		"shareThisTicket": "تیکت اشتراک یک‌بارمصرف",
 		"sendThisTicket": "این تیکت رو برای کسی که میخواد فایل رو بگیره بفرستید",
 		"keepAppOpen": "تا پایان ارسال برنامه رو باز نگه دار",
+		"keepAppOpenMobile": "تا پایان دانلود اون‌ها، DashBeam رو باز و صفحه رو روشن نگه دار.",
 		"fileLabel": "فایل:",
 		"listeningForConnection": "در انتظار اتصال...",
 		"sharingInProgress": "در حال اشتراک‌گذاری",
@@ -175,6 +176,7 @@
 		"instruction4": "روی «دانلود» بزنید",
 		"instruction5": "فایل‌ها داخل فولدر انتخاب‌شده ذخیره میشن",
 		"keepAppOpen": "تا پایان دریافت برنامه رو باز نگه دار",
+		"keepAppOpenMobile": "تا پایان دانلود، DashBeam رو باز و صفحه رو روشن نگه دار.",
 		"connectingToSender": "در حال اتصال...",
 		"previewMultipleItems": "{{name}} ... و {{count}} مورد دیگر",
 		"multipleFilesFound": "چند فایل یافت شد",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "تا {{seconds}} ثانیه دیگر منقضی می‌شود.",
 			"hostHint": "این کد را روی دستگاهی که می‌خواهید جفت کنید اسکن یا کپی کنید. می‌توانید این پنجره را ببندید - جفت‌سازی تا انقضا باز می‌ماند.",
 			"hostStillOpen": "در انتظار پیوستن دستگاه - جفت‌سازی برای {{seconds}} ثانیه باز است.",
+			"hostKeepOpenMobile": "تا وقتی دستگاه دیگه وصل بشه، DashBeam رو همین‌جا باز نگه دار.",
 			"joinHint": "کد جفت‌سازی را از دستگاه دیگر بچسبانید.",
 			"nameSaveFailed": "ذخیره نام دستگاه ممکن نشد",
 			"nameSaved": "نام دستگاه ذخیره شد",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "نصب به‌روزرسانی انجام نشد"
 	},
 	"android": {
-		"preparingFile": "در حال آماده‌سازی فایل..."
+		"preparingFile": "در حال آماده‌سازی فایل...",
+		"webviewOutdated": {
+			"title": "Android System WebView را به‌روزرسانی کنید",
+			"body": "DashBeam به Android System WebView نسخهٔ {{required}} یا جدیدتر نیاز دارد، اما این دستگاه نسخهٔ {{version}} را دارد. آن را از Google Play یا فروشگاه برنامهٔ دستگاه خود به‌روزرسانی کنید و سپس DashBeam را دوباره باز کنید.",
+			"continue": "در هر صورت ادامه بده"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "به‌زودی",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam در پس‌زمینه بود",
+		"backgroundDescription": "ممکنه گوشیت متوقفش کرده باشه. اگه اتفاقی نمی‌افته، دوباره شروع کن."
+	},
 	"supportPrompt": {
 		"title": "از DashBeam راضی هستید؟",
 		"transferStats": "این انتقال {{size}} را با سرعت {{speed}} جابه‌جا کرد.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "پیام"
+			"message": "پیام",
+			"messageNotKept": "متن پیام توی تاریخچه نگه داشته نمی‌شه."
 		}
 	}
 }

@@ -42,6 +42,7 @@
 		"shareThisTicket": "تذكرة مشاركة لمرة واحدة",
 		"sendThisTicket": "أرسل هذه التذكرة للشخص الذي يريد استقبال ملفك",
 		"keepAppOpen": "احتفظ بهذا التطبيق مفتوحاً بينما يقوم الآخرون بتنزيل ملفاتك",
+		"keepAppOpenMobile": "أبقِ DashBeam مفتوحاً والشاشة قيد التشغيل حتى ينتهوا من التنزيل.",
 		"fileLabel": "الملف:",
 		"listeningForConnection": "في انتظار الاتصال",
 		"sharingInProgress": "المشاركة قيد التنفيذ",
@@ -184,6 +185,7 @@
 		"instruction4": "انقر على التنزيل لبدء الاستقبال",
 		"instruction5": "سيتم حفظ الملفات في المجلد المحدد",
 		"keepAppOpen": "احتفظ بهذا التطبيق مفتوحاً أثناء تنزيل الملفات",
+		"keepAppOpenMobile": "أبقِ DashBeam مفتوحاً والشاشة قيد التشغيل حتى ينتهي التنزيل.",
 		"connectingToSender": "الاتصال بالمرسل",
 		"previewMultipleItems": "{{name}} ... و {{count}} أخرى",
 		"multipleFilesFound": "تم العثور على ملفات متعددة",
@@ -481,6 +483,7 @@
 			"hostExpiresIn": "ينتهي خلال {{seconds}} ث.",
 			"hostHint": "امسح أو انسخ هذا الرمز على الجهاز الذي تريد اقترانه. يمكنك إغلاق هذا الحوار - يبقى الاقتران مفتوحاً حتى انتهاء صلاحيته.",
 			"hostStillOpen": "في انتظار انضمام جهاز - الاقتران مفتوح لمدة {{seconds}} ث.",
+			"hostKeepOpenMobile": "أبقِ DashBeam مفتوحاً هنا حتى ينضم الجهاز الآخر.",
 			"hostOpenedToast": "الاقتران مفتوح لمدة {{seconds}} ث",
 			"hostClosedToast": "أُغلقت نافذة الاقتران",
 			"copyOpensPairingHint": "انسخ الرمز لفتح الاقتران لمدة 3 دقائق. الصقه على الجهاز الآخر.",
@@ -589,7 +592,12 @@
 		"lastChecked": "آخر تحقق: {{time}}"
 	},
 	"android": {
-		"preparingFile": "جارٍ تحضير الملف..."
+		"preparingFile": "جارٍ تحضير الملف...",
+		"webviewOutdated": {
+			"title": "حدِّث Android System WebView",
+			"body": "يحتاج DashBeam إلى Android System WebView بالإصدار {{required}} أو أحدث، بينما يحتوي هذا الجهاز على الإصدار {{version}}. حدِّثه من Google Play أو من متجر التطبيقات على جهازك، ثم أعد فتح DashBeam.",
+			"continue": "المتابعة على أي حال"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -622,11 +630,16 @@
 		"verification": {
 			"title": "أكّد هويتك",
 			"description": "في انتظار قبول {{name}}.",
+			"keepOpenMobile": "أبقِ DashBeam مفتوحاً حتى يقبلوا.",
 			"unavailable": "تعذّر حساب رمز تحقق لهذا الجهاز. لن يتمكن {{name}} من التأكد من هويتك.",
 			"close": "إغلاق"
 		}
 	},
 	"comingSoon": "قريبًا",
+	"mobileKeepOpen": {
+		"backgroundTitle": "كان DashBeam في الخلفية",
+		"backgroundDescription": "ربما أوقفه هاتفك مؤقتاً. إذا لم يحدث شيء، فابدأ من جديد."
+	},
 	"supportPrompt": {
 		"title": "هل يعجبك DashBeam؟",
 		"transferStats": "نقلت هذه العملية {{size}} بسرعة {{speed}}.",
@@ -692,6 +705,7 @@
 			"directionReceived": "مُستقبَلة",
 			"unknownItem": "عنصر غير معروف",
 			"message": "رسالة",
+			"messageNotKept": "لا يُحفظ نص الرسالة في السجل.",
 			"unknownDevice": "جهاز غير معروف",
 			"duration": "المدة المستغرقة",
 			"speed": "السرعة",

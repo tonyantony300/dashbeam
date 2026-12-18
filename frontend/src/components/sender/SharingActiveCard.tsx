@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { SharingControlsProps } from '../../types/sender'
@@ -34,6 +35,8 @@ export function SharingActiveCard({
 	onSetBroadcast,
 }: SharingControlsProps) {
 	const { t } = useTranslation()
+	// A locked phone suspends the app and drops the share.
+	useKeepScreenOn(!isCompleted)
 	// Desktop shows the device list alongside the share link; mobile has no room,
 	// so it starts collapsed behind the "send to a device" button.
 	const [devicesOpen, setDevicesOpen] = useState(

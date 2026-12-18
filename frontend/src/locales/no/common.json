@@ -42,6 +42,7 @@
 		"shareThisTicket": "Engangs delingsnøkkel",
 		"sendThisTicket": "Send denne nøkkelen til personen som skal motta filen",
 		"keepAppOpen": "Hold appen åpen mens andre laster ned filene",
+		"keepAppOpenMobile": "Hold DashBeam åpen og skjermen på til de er ferdige med nedlastingen.",
 		"fileLabel": "Fil:",
 		"listeningForConnection": "Venter på tilkobling",
 		"sharingInProgress": "Deling pågår",
@@ -175,6 +176,7 @@
 		"instruction4": "Klikk på last ned for å starte overføringen",
 		"instruction5": "Filer vil bli lagret i den valgte mappen",
 		"keepAppOpen": "Hold appen åpen mens filer lastes ned",
+		"keepAppOpenMobile": "Hold DashBeam åpen og skjermen på til nedlastingen er ferdig.",
 		"connectingToSender": "Kobler til avsender",
 		"previewMultipleItems": "{{name}} ... og {{count}} til",
 		"multipleFilesFound": "Flere filer funnet",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Utløper om {{seconds}} s.",
 			"hostHint": "Skann eller kopier denne koden på enheten du vil koble sammen. Du kan lukke denne dialogen - sammenkoblingen forblir åpen til den utløper.",
 			"hostStillOpen": "Venter på at en enhet kobler til - sammenkobling åpen i {{seconds}} s.",
+			"hostKeepOpenMobile": "Hold DashBeam åpen her til den andre enheten kobler til.",
 			"joinHint": "Lim inn sammenkoblingskoden fra den andre enheten din.",
 			"nameSaveFailed": "Kunne ikke lagre enhetsnavn",
 			"nameSaved": "Enhetsnavn lagret",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "Kunne ikke installere oppdateringen"
 	},
 	"android": {
-		"preparingFile": "Forbereder fil..."
+		"preparingFile": "Forbereder fil...",
+		"webviewOutdated": {
+			"title": "Oppdater Android System WebView",
+			"body": "DashBeam trenger Android System WebView {{required}} eller nyere, og denne enheten har versjon {{version}}. Oppdater den fra Google Play eller enhetens appbutikk, og åpne DashBeam på nytt.",
+			"continue": "Fortsett likevel"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Kommer snart",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam var i bakgrunnen",
+		"backgroundDescription": "Telefonen kan ha satt den på pause. Hvis ingenting skjer, start på nytt."
+	},
 	"supportPrompt": {
 		"title": "Liker du DashBeam?",
 		"transferStats": "Denne overføringen flyttet {{size}} med {{speed}}.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Melding"
+			"message": "Melding",
+			"messageNotKept": "Meldingsteksten lagres ikke i historikken."
 		}
 	}
 }

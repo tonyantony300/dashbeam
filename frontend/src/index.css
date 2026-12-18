@@ -36,6 +36,7 @@
 	--text-8xl: calc(var(--font-size-base) * 6);
 	--text-9xl: calc(var(--font-size-base) * 8);
 	--animate-skeleton: skeleton 2s -1s infinite linear;
+	--animate-beam-fill: beam-fill 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
 	--color-warning-foreground: var(--warning-foreground);
 	--color-warning: var(--warning);
 	--color-success-foreground: var(--success-foreground);
@@ -80,6 +81,11 @@
 	@keyframes skeleton {
 		to {
 			background-position: -200% 0;
+		}
+	}
+	@keyframes beam-fill {
+		from {
+			transform: scaleX(0);
 		}
 	}
 }

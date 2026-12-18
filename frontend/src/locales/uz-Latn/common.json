@@ -42,6 +42,7 @@
 		"shareThisTicket": "Bir martalik ulashish ticketi",
 		"sendThisTicket": "Ushbu ticketni faylingizni qabul qiladigan kishiga yuboring",
 		"keepAppOpen": "Boshqalar fayllaringizni yuklab olayotganda ilovani ochiq qoldiring",
+		"keepAppOpenMobile": "Ular yuklab olishni tugatmaguncha DashBeam'ni ochiq va ekranni yoqiq qoldiring.",
 		"fileLabel": "Fayl:",
 		"listeningForConnection": "Ulanish kutilmoqda",
 		"sharingInProgress": "Ulashish davom etmoqda",
@@ -175,6 +176,7 @@
 		"instruction4": "Qabul qilishni boshlash uchun Yuklab olishni bosing",
 		"instruction5": "Fayllar tanlagan papkangizga saqlanadi",
 		"keepAppOpen": "Fayllar yuklab olinayotganda ilovani ochiq qoldiring",
+		"keepAppOpenMobile": "Yuklab olish tugaguncha DashBeam'ni ochiq va ekranni yoqiq qoldiring.",
 		"connectingToSender": "Yuboruvchiga ulanilmoqda",
 		"previewMultipleItems": "{{name}} ... va yana {{count}}",
 		"multipleFilesFound": "Bir nechta fayl topildi",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "{{seconds}} soniyada muddati tugaydi.",
 			"hostHint": "Juftlamoqchi bo'lgan qurilmada bu kodni skanerlang yoki nusxalang. Bu oynani yopishingiz mumkin - muddati tugaguncha juftlash ochiq qoladi.",
 			"hostStillOpen": "Qurilma qo'shilishini kutmoqda - juftlash {{seconds}} soniya ochiq.",
+			"hostKeepOpenMobile": "Boshqa qurilma qo'shilguncha DashBeam'ni shu yerda ochiq qoldiring.",
 			"joinHint": "Boshqa qurilmangizdan juftlash kodini qo'ying.",
 			"nameSaveFailed": "Qurilma nomi saqlanmadi",
 			"nameSaved": "Qurilma nomi saqlandi",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "Yangilanishni o'rnatib bo'lmadi"
 	},
 	"android": {
-		"preparingFile": "Fayl tayyorlanmoqda..."
+		"preparingFile": "Fayl tayyorlanmoqda...",
+		"webviewOutdated": {
+			"title": "Android System WebView'ni yangilang",
+			"body": "DashBeam uchun Android System WebView {{required}} yoki undan yangi versiyasi kerak, bu qurilmada esa {{version}} versiyasi o'rnatilgan. Uni Google Play yoki qurilmangizdagi ilovalar do'konidan yangilang, so'ng DashBeam'ni qayta oching.",
+			"continue": "Baribir davom etish"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Tez orada",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam fonda edi",
+		"backgroundDescription": "Telefoningiz uni to'xtatib qo'ygan bo'lishi mumkin. Hech narsa bo'lmayotgan bo'lsa, qaytadan boshlang."
+	},
 	"supportPrompt": {
 		"title": "DashBeam yoqyaptimi?",
 		"transferStats": "Bu uzatish {{size}} hajmni {{speed}} tezlikda yubordi.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Xabar"
+			"message": "Xabar",
+			"messageNotKept": "Xabar matni tarixda saqlanmaydi."
 		}
 	}
 }

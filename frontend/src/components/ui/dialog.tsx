@@ -59,6 +59,7 @@ function DialogPopup({
 	bottomStickOnMobile = true,
 	centered = false,
 	viewportClassName,
+	viewportStyle,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean
@@ -67,6 +68,8 @@ function DialogPopup({
 	centered?: boolean
 	/** Extra classes for the positioning viewport, e.g. a full-screen phone layout. */
 	viewportClassName?: string
+	/** Inline style for the positioning viewport, e.g. to follow the keyboard. */
+	viewportStyle?: React.CSSProperties
 }) {
 	const stickToBottom = bottomStickOnMobile && !centered
 
@@ -80,6 +83,7 @@ function DialogPopup({
 						'max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12',
 					viewportClassName
 				)}
+				style={viewportStyle}
 			>
 				<DialogPrimitive.Popup
 					className={cn(

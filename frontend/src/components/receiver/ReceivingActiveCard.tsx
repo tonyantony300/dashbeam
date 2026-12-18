@@ -1,4 +1,5 @@
 import { Square } from 'lucide-react'
+import { IS_MOBILE } from '@/lib/platform'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { TransferProgress } from '../../types/transfer'
 import { TransferProgressBar } from '../common/TransferProgressBar'
@@ -43,7 +44,9 @@ export function ReceivingActiveCard({
 			</div>
 
 			<p className="text-xs text-center my-10 sm:my-0">
-				{t('common:receiver.keepAppOpen')}
+				{IS_MOBILE
+					? t('common:receiver.keepAppOpenMobile')
+					: t('common:receiver.keepAppOpen')}
 			</p>
 
 			{isTransporting && transferProgress && (
