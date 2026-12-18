@@ -34,12 +34,11 @@ export const IS_DESKTOP =
 /** Persistent pairing node (host/join/invite) — every native app, not web. */
 export const IS_PAIRING_CAPABLE = IS_DESKTOP || IS_MOBILE
 /**
- * Nearby (mDNS LAN discovery) and the discoverability setting. Not iOS: iOS
- * drops the raw multicast socket mDNS uses unless the app holds the
- * Apple-approved com.apple.developer.networking.multicast entitlement. The
- * engine forces discoverability off there too (`effective_discoverability`).
+ * Nearby (mDNS LAN discovery) and the discoverability setting. On iOS the raw
+ * multicast socket mDNS uses needs the com.apple.developer.networking.multicast
+ * entitlement (src-tauri/ios/project.yml).
  */
-export const IS_NEARBY_CAPABLE = IS_PAIRING_CAPABLE && !IS_IOS
+export const IS_NEARBY_CAPABLE = IS_PAIRING_CAPABLE
 
 export const IS_FLATPAK = IS_TAURI && import.meta.env.VITE_IS_FLATPAK === 'true'
 
