@@ -43,6 +43,7 @@
 		"shareThisTicket": "One time share ticket",
 		"sendThisTicket": "Send this ticket to the person who wants to receive your file",
 		"keepAppOpen": "Keep this app open while others download your files",
+		"keepAppOpenMobile": "Keep DashBeam open with the screen on until they finish downloading.",
 		"fileLabel": "File:",
 		"listeningForConnection": "Listening for connection",
 		"sharingInProgress": "Sharing in progress",
@@ -240,6 +241,7 @@
 		"instruction4": "Click download to start receiving",
 		"instruction5": "Files will be saved to your selected folder",
 		"keepAppOpen": "Keep this app open while downloading files",
+		"keepAppOpenMobile": "Keep DashBeam open with the screen on until the download finishes.",
 		"connectingToSender": "Connecting to sender",
 		"previewMultipleItems": "{{name}} ... and {{count}} more",
 		"multipleFilesFound": "Multiple files found",
@@ -424,6 +426,7 @@
 			"hostHint": "Scan or copy this code on the device you want to pair. You can close this dialog - pairing stays open until it expires.",
 			"hostExpiresIn": "Expires in {{seconds}}s.",
 			"hostStillOpen": "Waiting for a device to join - pairing open for {{seconds}}s.",
+			"hostKeepOpenMobile": "Keep DashBeam open here until the other device joins.",
 			"hostOpenedToast": "Pairing open for {{seconds}}s",
 			"hostClosedToast": "Pairing window closed",
 			"copyOpensPairingHint": "Copy the code to open pairing for 3 minutes. Paste it on the other device.",
@@ -641,6 +644,7 @@
 		"verification": {
 			"title": "Confirm it's you",
 			"description": "Waiting for {{name}} to accept.",
+			"keepOpenMobile": "Keep DashBeam open until they accept.",
 			"unavailable": "Couldn't compute a verification code for this device. {{name}} won't be able to confirm it's you.",
 			"close": "Close"
 		}
@@ -708,6 +712,10 @@
 			"toggle": "Record transfers",
 			"toggleHint": "Turning this off stops new entries. Anything already recorded stays until you clear it."
 		}
+	},
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam was in the background",
+		"backgroundDescription": "Your phone may have paused it. If nothing is happening, start again."
 	},
 	"supportPrompt": {
 		"title": "Enjoying DashBeam?",

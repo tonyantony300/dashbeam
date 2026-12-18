@@ -42,6 +42,7 @@
 		"shareThisTicket": "Једнократна карта за дељење",
 		"sendThisTicket": "Пошаљи ову карту особи која жели да прими твоју датотеку",
 		"keepAppOpen": "Држи апликацију отвореном док други преузимају твоје датотеке",
+		"keepAppOpenMobile": "Држи DashBeam отвореним и екран упаљеним док не заврше преузимање.",
 		"fileLabel": "Датотека:",
 		"listeningForConnection": "Чекам повезивање",
 		"sharingInProgress": "Дељење је у току",
@@ -175,6 +176,7 @@
 		"instruction4": "Кликни „Преузми“ да започнеш пријем",
 		"instruction5": "Датотеке ће бити сачуване у изабраној фасцикли",
 		"keepAppOpen": "Држи апликацију отвореном током преузимања",
+		"keepAppOpenMobile": "Држи DashBeam отвореним и екран упаљеним док се преузимање не заврши.",
 		"connectingToSender": "Повезујем се са пошиљаоцем",
 		"previewMultipleItems": "{{name}} ... и још {{count}}",
 		"multipleFilesFound": "Пronađeno više datoteka",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Ističe za {{seconds}} s.",
 			"hostHint": "Skeniraj ili kopiraj ovaj kod na uređaju koji želiš da upariš. Možeš zatvoriti ovaj dijalog - uparivanje ostaje otvoreno do isteka.",
 			"hostStillOpen": "Čekanje da se uređaj priključi - uparivanje otvoreno {{seconds}} s.",
+			"hostKeepOpenMobile": "Држи DashBeam отвореним овде док се други уређај не повеже.",
 			"joinHint": "Nalepi kod za uparivanje sa drugog uređaja.",
 			"nameSaveFailed": "Nije moguće sačuvati naziv uređaja",
 			"nameSaved": "Naziv uređaja sačuvan",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "Ускоро",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam је био у позадини",
+		"backgroundDescription": "Телефон га је можда паузирао. Ако се ништа не дешава, почни поново."
+	},
 	"supportPrompt": {
 		"title": "Da li vam se sviđa DashBeam?",
 		"transferStats": "Ovaj prenos je poslao {{size}} brzinom {{speed}}.",

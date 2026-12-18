@@ -15,7 +15,8 @@ import { Input } from '../../ui/input'
 import { Label } from '../../ui/label'
 import { toastManager } from '../../ui/toast'
 import { Frame, FrameDescription, FramePanel, FrameTitle } from '../../ui/frame'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
+import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	deviceSubtitle,
 	isPairedDeviceActive,
@@ -327,6 +328,10 @@ export function DevicesSettings() {
 		renameDevice,
 		trustDevice,
 	} = usePairing()
+	// A locked phone suspends the app, and the other device can't reach it.
+	useKeepScreenOn(
+		(hostExpiresIn != null && hostExpiresIn > 0 && !!pairingTicket) || isJoining
+	)
 	const [joinOpen, setJoinOpen] = useState(false)
 	const [renameThisOpen, setRenameThisOpen] = useState(false)
 	const [renamePeerId, setRenamePeerId] = useState<string | null>(null)
@@ -560,6 +565,9 @@ export function DevicesSettings() {
 											{t('common:settings.devices.hostStillOpen', {
 												seconds: hostExpiresIn,
 											})}
+											{IS_MOBILE
+												? ` ${t('common:settings.devices.hostKeepOpenMobile')}`
+												: null}
 										</p>
 										<Button
 											type="button"

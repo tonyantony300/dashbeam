@@ -42,6 +42,7 @@
 		"shareThisTicket": "一次性分享票券",
 		"sendThisTicket": "將此票券傳送給想要接收您檔案的人",
 		"keepAppOpen": "在其他人下載您的檔案時請保持應用程式開啟",
+		"keepAppOpenMobile": "在對方下載完成前，請保持 DashBeam 開啟且螢幕常亮。",
 		"fileLabel": "檔案：",
 		"listeningForConnection": "等待連線中",
 		"sharingInProgress": "正在分享",
@@ -175,6 +176,7 @@
 		"instruction4": "點擊下載開始接收",
 		"instruction5": "檔案將儲存到您選擇的資料夾",
 		"keepAppOpen": "在下載檔案時請保持應用程式開啟",
+		"keepAppOpenMobile": "在下載完成前，請保持 DashBeam 開啟且螢幕常亮。",
 		"connectingToSender": "正在連線至傳送者",
 		"previewMultipleItems": "{{name}} ... 等 {{count}} 項",
 		"multipleFilesFound": "找到多個檔案",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "{{seconds}} 秒後過期。",
 			"hostHint": "在您要配對的裝置上掃描或複製此碼。您可以關閉此對話方塊 - 配對將保持有效直至過期。",
 			"hostStillOpen": "等待裝置加入 - 配對將在 {{seconds}} 秒內保持開放。",
+			"hostKeepOpenMobile": "在另一台裝置加入前，請在此保持 DashBeam 開啟。",
 			"joinHint": "貼上您其他裝置上的配對碼。",
 			"nameSaveFailed": "無法儲存裝置名稱",
 			"nameSaved": "裝置名稱已儲存",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "即將推出",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam 曾在背景執行",
+		"backgroundDescription": "手機可能已將其暫停。如果沒有進展，請重新開始。"
+	},
 	"supportPrompt": {
 		"title": "喜歡 DashBeam 嗎？",
 		"transferStats": "本次傳輸以 {{speed}} 的速度傳送了 {{size}}。",

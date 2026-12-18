@@ -42,6 +42,7 @@
 		"shareThisTicket": "Einmaliges Share-Ticket",
 		"sendThisTicket": "Senden Sie dieses Ticket an die Person, die Ihre Datei empfangen möchte",
 		"keepAppOpen": "Lassen Sie diese App geöffnet, während andere Ihre Dateien herunterladen",
+		"keepAppOpenMobile": "Lassen Sie DashBeam geöffnet und den Bildschirm an, bis die anderen fertig heruntergeladen haben.",
 		"fileLabel": "Datei:",
 		"listeningForConnection": "Warte auf Verbindung",
 		"sharingInProgress": "Freigabe läuft",
@@ -175,6 +176,7 @@
 		"instruction4": "Klicken Sie auf Herunterladen, um den Empfang zu starten",
 		"instruction5": "Dateien werden in Ihrem ausgewählten Ordner gespeichert",
 		"keepAppOpen": "Lassen Sie diese App geöffnet, während Sie Dateien herunterladen",
+		"keepAppOpenMobile": "Lassen Sie DashBeam geöffnet und den Bildschirm an, bis der Download abgeschlossen ist.",
 		"connectingToSender": "Verbindung zum Absender wird hergestellt",
 		"previewMultipleItems": "{{name}} ... und {{count}} weitere",
 		"multipleFilesFound": "Mehrere Dateien gefunden",
@@ -421,6 +423,7 @@
 			"hostExpiresIn": "Läuft ab in {{seconds}} s.",
 			"hostHint": "Scannen oder kopieren Sie diesen Code auf dem Gerät, das Sie koppeln möchten. Sie können diesen Dialog schließen - die Kopplung bleibt bis zum Ablauf offen.",
 			"hostStillOpen": "Warten auf ein Gerät - Kopplung noch {{seconds}} s offen.",
+			"hostKeepOpenMobile": "Lassen Sie DashBeam hier geöffnet, bis das andere Gerät beitritt.",
 			"joinHint": "Fügen Sie den Kopplungscode von Ihrem anderen Gerät ein.",
 			"nameSaveFailed": "Gerätename konnte nicht gespeichert werden",
 			"nameSaved": "Gerätename gespeichert",
@@ -506,6 +509,10 @@
 		}
 	},
 	"comingSoon": "Demnächst",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam war im Hintergrund",
+		"backgroundDescription": "Ihr Telefon hat es möglicherweise angehalten. Wenn nichts passiert, starten Sie neu."
+	},
 	"supportPrompt": {
 		"title": "Gefällt Ihnen DashBeam?",
 		"transferStats": "Diese Übertragung hat {{size}} mit {{speed}} übertragen.",

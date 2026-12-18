@@ -43,6 +43,7 @@
 		"shareThisTicket": "一次性分享票据",
 		"sendThisTicket": "将此票据发送给想要接收您文件的人",
 		"keepAppOpen": "在其他人下载您的文件时请保持应用打开",
+		"keepAppOpenMobile": "在对方下载完成前，请保持 DashBeam 打开且屏幕常亮。",
 		"fileLabel": "文件：",
 		"listeningForConnection": "等待连接中",
 		"sharingInProgress": "正在共享",
@@ -240,6 +241,7 @@
 		"instruction4": "点击下载开始接收",
 		"instruction5": "文件将保存到您选择的文件夹",
 		"keepAppOpen": "在下载文件时请保持应用打开",
+		"keepAppOpenMobile": "在下载完成前，请保持 DashBeam 打开且屏幕常亮。",
 		"connectingToSender": "正在连接到发送者",
 		"previewMultipleItems": "{{name}} ... 等 {{count}} 个项目",
 		"multipleFilesFound": "找到多个文件",
@@ -400,6 +402,7 @@
 			"hostHint": "在您要配对的设备上扫描或复制此码。您可以关闭此对话框 - 配对将保持有效直至过期。",
 			"hostExpiresIn": "{{seconds}} 秒后过期。",
 			"hostStillOpen": "等待设备加入 - 配对将在 {{seconds}} 秒内保持开放。",
+			"hostKeepOpenMobile": "在另一台设备加入前，请在此保持 DashBeam 打开。",
 			"hostOpenedToast": "配对将在 {{seconds}} 秒内保持开放",
 			"hostClosedToast": "配对停止开放",
 			"copyOpensPairingHint": "复制配对码后，配对会保持开放 3 分钟。请在另一台设备上粘贴。",
@@ -589,6 +592,7 @@
 		"verification": {
 			"title": "确认是你本人",
 			"description": "请等待 {{name}} 接受。",
+			"keepOpenMobile": "在对方接受前，请保持 DashBeam 打开。",
 			"unavailable": "无法为此设备计算验证码。{{name}} 将无法确认是你本人。",
 			"close": "关闭"
 		}
@@ -648,6 +652,10 @@
 			"toggle": "记录传输",
 			"toggleHint": "关闭后将不再新增条目。已记录的内容将保留，直到你将其清除。"
 		}
+	},
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam 曾在后台运行",
+		"backgroundDescription": "手机可能已将其暂停。如果没有进展，请重新开始。"
 	},
 	"supportPrompt": {
 		"title": "喜欢 DashBeam 吗？",

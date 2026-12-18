@@ -42,6 +42,7 @@
 		"shareThisTicket": "Ticket de compartilhamento único",
 		"sendThisTicket": "Envie este ticket para a pessoa que deseja receber seu arquivo",
 		"keepAppOpen": "Mantenha este aplicativo aberto enquanto outros baixam seus arquivos",
+		"keepAppOpenMobile": "Mantenha o DashBeam aberto e a tela ligada até que terminem de baixar.",
 		"fileLabel": "Arquivo:",
 		"listeningForConnection": "Aguardando conexão",
 		"sharingInProgress": "Compartilhamento em andamento",
@@ -175,6 +176,7 @@
 		"instruction4": "Clique em baixar para começar a receber",
 		"instruction5": "Os arquivos serão salvos na pasta selecionada",
 		"keepAppOpen": "Mantenha este aplicativo aberto enquanto baixa arquivos",
+		"keepAppOpenMobile": "Mantenha o DashBeam aberto e a tela ligada até o download terminar.",
 		"connectingToSender": "Conectando ao remetente",
 		"previewMultipleItems": "{{name}} ... e mais {{count}}",
 		"multipleFilesFound": "Vários arquivos encontrados",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Expira em {{seconds}} s.",
 			"hostHint": "Escaneie ou copie este código no dispositivo que deseja parear. Você pode fechar esta janela - o pareamento permanece aberto até expirar.",
 			"hostStillOpen": "Aguardando um dispositivo entrar - pareamento aberto por {{seconds}} s.",
+			"hostKeepOpenMobile": "Mantenha o DashBeam aberto aqui até o outro dispositivo entrar.",
 			"joinHint": "Cole o código de pareamento do seu outro dispositivo.",
 			"nameSaveFailed": "Não foi possível salvar o nome do dispositivo",
 			"nameSaved": "Nome do dispositivo salvo",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "Em breve",
+	"mobileKeepOpen": {
+		"backgroundTitle": "O DashBeam estava em segundo plano",
+		"backgroundDescription": "Seu celular pode tê-lo pausado. Se nada estiver acontecendo, comece de novo."
+	},
 	"supportPrompt": {
 		"title": "Curtindo o DashBeam?",
 		"transferStats": "Esta transferência enviou {{size}} a {{speed}}.",

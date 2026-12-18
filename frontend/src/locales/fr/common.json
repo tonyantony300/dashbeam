@@ -43,6 +43,7 @@
 		"shareThisTicket": "Ticket de partage unique",
 		"sendThisTicket": "Envoyez ce ticket à la personne qui souhaite recevoir votre fichier",
 		"keepAppOpen": "Gardez cette application ouverte pendant que d'autres téléchargent vos fichiers",
+		"keepAppOpenMobile": "Gardez DashBeam ouvert et l'écran allumé jusqu'à la fin de leur téléchargement.",
 		"fileLabel": "Fichier :",
 		"listeningForConnection": "En attente de connexion",
 		"sharingInProgress": "Partage en cours",
@@ -240,6 +241,7 @@
 		"instruction4": "Cliquez sur télécharger pour commencer à recevoir",
 		"instruction5": "Les fichiers seront enregistrés dans votre dossier sélectionné",
 		"keepAppOpen": "Gardez cette application ouverte pendant le téléchargement des fichiers",
+		"keepAppOpenMobile": "Gardez DashBeam ouvert et l'écran allumé jusqu'à la fin du téléchargement.",
 		"connectingToSender": "Connexion à l'expéditeur",
 		"previewMultipleItems": "{{name}} ... et {{count}} de plus",
 		"multipleFilesFound": "Plusieurs fichiers trouvés",
@@ -418,6 +420,7 @@
 			"hostHint": "Scannez ou copiez ce code sur l’appareil que vous souhaitez associer. Vous pouvez fermer cette fenêtre - l’association reste ouverte jusqu’à expiration.",
 			"hostExpiresIn": "Expire dans {{seconds}} s.",
 			"hostStillOpen": "En attente qu’un appareil se joigne - association ouverte pendant {{seconds}} s.",
+			"hostKeepOpenMobile": "Gardez DashBeam ouvert ici jusqu'à ce que l'autre appareil se joigne.",
 			"hostOpenedToast": "Association ouverte pendant {{seconds}}s",
 			"hostClosedToast": "La période d'association est terminée",
 			"copyOpensPairingHint": "Copiez le code pour activer le mode d'association pendant 3 minutes. Collez-le sur l'autre appareil.",
@@ -635,6 +638,7 @@
 		"verification": {
 			"title": "Vérifiez que c'est bien vous",
 			"description": "En attente de la confirmation de {{name}}.",
+			"keepOpenMobile": "Gardez DashBeam ouvert jusqu'à leur confirmation.",
 			"unavailable": "Impossible de générer un code de vérification pour cet appareil. {{name}} ne pourra pas confirmer que c'est bien vous.",
 			"close": "Fermer"
 		}
@@ -702,6 +706,10 @@
 			"toggle": "Enregistrer les transferts",
 			"toggleHint": "La désactivation de cette option bloque les nouvelles entrées. Tout ce qui a déjà été enregistré reste jusqu’à ce que vous l’effaciez."
 		}
+	},
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam était en arrière-plan",
+		"backgroundDescription": "Votre téléphone l'a peut-être mis en pause. Si rien ne se passe, recommencez."
 	},
 	"supportPrompt": {
 		"title": "Vous aimez DashBeam ?",

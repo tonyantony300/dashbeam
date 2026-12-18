@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTranslation } from '@/i18n'
 import { shortFingerprint } from '@/lib/fingerprint'
-import { IS_NEARBY_CAPABLE } from '@/lib/platform'
+import { IS_MOBILE, IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
@@ -83,6 +84,9 @@ export function NearbyVerificationDialog() {
 		}
 	}, [target, clear])
 
+	// The other side can't answer a phone that locked and suspended.
+	useKeepScreenOn(IS_NEARBY_CAPABLE && target != null)
+
 	if (!IS_NEARBY_CAPABLE) return null
 
 	const code = thisEndpointId ? shortFingerprint(thisEndpointId) : null
@@ -103,6 +107,9 @@ export function NearbyVerificationDialog() {
 						{t('common:pairing.verification.description', {
 							name: target?.name ?? '',
 						})}
+						{IS_MOBILE
+							? ` ${t('common:pairing.verification.keepOpenMobile')}`
+							: null}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<div className="px-6 pb-4">

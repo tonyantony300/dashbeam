@@ -42,6 +42,7 @@
 		"shareThisTicket": "Ticket di condivisione monouso",
 		"sendThisTicket": "Invia questo ticket al destinatario del tuo file",
 		"keepAppOpen": "Mantieni questa app aperta mentre gli altri scaricano i tuoi file",
+		"keepAppOpenMobile": "Tieni DashBeam aperto e lo schermo acceso finché non hanno finito di scaricare.",
 		"fileLabel": "File:",
 		"listeningForConnection": "In attesa di connessione",
 		"sharingInProgress": "Condivisione in corso",
@@ -175,6 +176,7 @@
 		"instruction4": "Clicca su scarica per iniziare a ricevere",
 		"instruction5": "I file verranno salvati nella cartella selezionata",
 		"keepAppOpen": "Mantieni questa app aperta durante il download dei file",
+		"keepAppOpenMobile": "Tieni DashBeam aperto e lo schermo acceso finché il download non è terminato.",
 		"connectingToSender": "Connessione al mittente",
 		"previewMultipleItems": "{{name}} ... e altri {{count}}",
 		"multipleFilesFound": "Trovati più file",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Scade tra {{seconds}} s.",
 			"hostHint": "Scansiona o copia questo codice sul dispositivo che vuoi associare. Puoi chiudere questa finestra - l’associazione resta aperta fino alla scadenza.",
 			"hostStillOpen": "In attesa che un dispositivo si unisca - associazione aperta per {{seconds}} s.",
+			"hostKeepOpenMobile": "Tieni DashBeam aperto qui finché l'altro dispositivo non si unisce.",
 			"joinHint": "Incolla il codice di associazione dal tuo altro dispositivo.",
 			"nameSaveFailed": "Impossibile salvare il nome del dispositivo",
 			"nameSaved": "Nome dispositivo salvato",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "Prossimamente",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam era in background",
+		"backgroundDescription": "Il telefono potrebbe averlo messo in pausa. Se non succede nulla, ricomincia."
+	},
 	"supportPrompt": {
 		"title": "Ti piace DashBeam?",
 		"transferStats": "Questo trasferimento ha spostato {{size}} a {{speed}}.",

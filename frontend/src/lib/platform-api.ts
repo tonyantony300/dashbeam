@@ -321,6 +321,7 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'plugin:native-utils|consume_share_intent':
 		case 'plugin:native-utils|cancel_job':
 		case 'plugin:native-utils|open_download_folder':
+		case 'plugin:native-utils|set_keep_screen_on':
 			return null as T
 		case 'is_windows_portable':
 		case 'is_context_menu_supported':

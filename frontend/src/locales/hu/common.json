@@ -43,6 +43,7 @@
 		"shareThisTicket": "Egyszeri megosztási jegy",
 		"sendThisTicket": "A fogadófélnek ezt a jegyet add át",
 		"keepAppOpen": "Tartsd megnyitva ezt az ablakot, míg a többiek letölti a fájl(okat)",
+		"keepAppOpenMobile": "Tartsd nyitva a DashBeamet és bekapcsolva a képernyőt, amíg befejezik a letöltést.",
 		"fileLabel": "Fájl:",
 		"listeningForConnection": "Várakozás kapcsolatra",
 		"sharingInProgress": "Átvitel folyamatban",
@@ -240,6 +241,7 @@
 		"instruction4": "Kattints a Letöltésre a fogadás megkezdéséhez.",
 		"instruction5": "A fájlok a kiválasztott könyvtárba lesznek mentve.",
 		"keepAppOpen": "Tartsd nyitva ezt az ablakot letöltés közben.",
+		"keepAppOpenMobile": "Tartsd nyitva a DashBeamet és bekapcsolva a képernyőt, amíg a letöltés befejeződik.",
 		"connectingToSender": "Csatlakozás a küldő félhez",
 		"previewMultipleItems": "{{name}} ... és még {{count}}",
 		"multipleFilesFound": "Több fájl található",
@@ -422,6 +424,7 @@
 			"hostHint": "Olvasd be vagy másold ezt a kódot a párosítani kívánt eszközön. Bezárhatod ezt az ablakot - a párosítás a lejáratig nyitva marad.",
 			"hostExpiresIn": "Lejár {{seconds}} mp múlva.",
 			"hostStillOpen": "Várakozás eszköz csatlakozására - párosítás nyitva {{seconds}} mp-ig.",
+			"hostKeepOpenMobile": "Tartsd itt nyitva a DashBeamet, amíg a másik eszköz csatlakozik.",
 			"hostOpenedToast": "Párosítás nyitva {{seconds}} mp-ig",
 			"hostClosedToast": "A párosítási ablak bezárult",
 			"copyOpensPairingHint": "Másold ki a kódot a párosítás 3 percre történő megnyitásához. Illeszd be a másik eszközön.",
@@ -639,6 +642,7 @@
 		"verification": {
 			"title": "Erősítsd meg, hogy te vagy",
 			"description": "Várakozás arra, hogy {{name}} elfogadja.",
+			"keepOpenMobile": "Tartsd nyitva a DashBeamet, amíg elfogadja.",
 			"unavailable": "Nem sikerült ellenőrző kódot számítani ehhez az eszközhöz. {{name}} nem fogja tudni megerősíteni, hogy te vagy.",
 			"close": "Bezárás"
 		}
@@ -706,6 +710,10 @@
 			"toggle": "Átvitelek rögzítése",
 			"toggleHint": "Ennek kikapcsolása leállítja az új bejegyzéseket. A már rögzítettek megmaradnak, amíg nem törlöd őket."
 		}
+	},
+	"mobileKeepOpen": {
+		"backgroundTitle": "A DashBeam a háttérben volt",
+		"backgroundDescription": "Lehet, hogy a telefonod szüneteltette. Ha semmi sem történik, kezdd újra."
 	},
 	"supportPrompt": {
 		"title": "Tetszik a DashBeam?",

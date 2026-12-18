@@ -149,3 +149,13 @@ impl<R: Runtime> NativeUtils<R> {
             .map_err(Into::into)
     }
 }
+
+impl<R: Runtime> NativeUtils<R> {
+    /// Stops the screen from dimming and locking, which would suspend the app
+    /// mid-transfer or mid-pairing.
+    pub fn set_keep_screen_on(&self, args: KeepScreenOnArgs) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin("set_keep_screen_on", args)
+            .map_err(Into::into)
+    }
+}

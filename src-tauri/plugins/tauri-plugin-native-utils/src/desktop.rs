@@ -107,3 +107,11 @@ impl<R: Runtime> NativeUtils<R> {
         Err(crate::Error::UnsupportedPlafrormError)
     }
 }
+
+impl<R: Runtime> NativeUtils<R> {
+    /// Desktops don't dim the display under a running app in a way that
+    /// suspends it, so there is nothing to hold.
+    pub fn set_keep_screen_on(&self, _: KeepScreenOnArgs) -> crate::Result<()> {
+        Ok(())
+    }
+}

@@ -42,6 +42,7 @@
 		"shareThisTicket": "ワンタイム共有チケット",
 		"sendThisTicket": "ファイルを受け取りたい相手にこのチケットを送信してください",
 		"keepAppOpen": "他の人があなたのファイルをダウンロードしている間、このアプリを開いたままにしてください",
+		"keepAppOpenMobile": "相手のダウンロードが終わるまで、DashBeam を開いたまま画面をオンにしておいてください。",
 		"fileLabel": "ファイル：",
 		"listeningForConnection": "接続を待機中",
 		"sharingInProgress": "共有中",
@@ -175,6 +176,7 @@
 		"instruction4": "ダウンロードをクリックして受信を開始",
 		"instruction5": "ファイルは選択したフォルダに保存されます",
 		"keepAppOpen": "ファイルをダウンロードしている間、このアプリを開いたままにしてください",
+		"keepAppOpenMobile": "ダウンロードが終わるまで、DashBeam を開いたまま画面をオンにしておいてください。",
 		"connectingToSender": "送信者に接続中",
 		"previewMultipleItems": "{{name}} ... 他 {{count}} 件",
 		"multipleFilesFound": "複数のファイルが見つかりました",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "あと {{seconds}} 秒で期限切れです。",
 			"hostHint": "ペアリングしたいデバイスでこのコードをスキャンまたはコピーしてください。このダイアログを閉じても、期限切れまでペアリングは有効です。",
 			"hostStillOpen": "デバイスの参加を待っています - ペアリングはあと {{seconds}} 秒間有効です。",
+			"hostKeepOpenMobile": "もう一方のデバイスが参加するまで、ここで DashBeam を開いたままにしてください。",
 			"joinHint": "他のデバイスからペアリングコードを貼り付けてください。",
 			"nameSaveFailed": "デバイス名を保存できませんでした",
 			"nameSaved": "デバイス名を保存しました",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "近日公開",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam はバックグラウンドにありました",
+		"backgroundDescription": "スマートフォンが一時停止した可能性があります。何も進まない場合は、もう一度始めてください。"
+	},
 	"supportPrompt": {
 		"title": "DashBeam を気に入っていただけましたか？",
 		"transferStats": "今回の転送では {{size}} を {{speed}} で送りました。",

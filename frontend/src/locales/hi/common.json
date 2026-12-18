@@ -42,6 +42,7 @@
 		"shareThisTicket": "एक बार का शेयर टिकट",
 		"sendThisTicket": "इस टिकट को उस व्यक्ति को भेजें जो आपकी फ़ाइल प्राप्त करना चाहता है",
 		"keepAppOpen": "जब तक अन्य लोग आपकी फ़ाइलें डाउनलोड कर रहे हों, ऐप खुला रखें",
+		"keepAppOpenMobile": "जब तक वे डाउनलोड पूरा न कर लें, DashBeam खुला और स्क्रीन चालू रखें।",
 		"fileLabel": "फ़ाइल:",
 		"listeningForConnection": "कनेक्शन की प्रतीक्षा हो रही है",
 		"sharingInProgress": "साझा किया जा रहा है",
@@ -175,6 +176,7 @@
 		"instruction4": "डाउनलोड पर क्लिक करके प्राप्त करना शुरू करें",
 		"instruction5": "फ़ाइलें आपके चयनित फ़ोल्डर में सहेजी जाएंगी",
 		"keepAppOpen": "फ़ाइलें डाउनलोड होने तक ऐप खुला रखें",
+		"keepAppOpenMobile": "डाउनलोड पूरा होने तक DashBeam खुला और स्क्रीन चालू रखें।",
 		"connectingToSender": "प्रेषक से कनेक्ट किया जा रहा है",
 		"previewMultipleItems": "{{name}} ... और {{count}} और",
 		"multipleFilesFound": "कई फ़ाइलें मिलीं",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "{{seconds}} सेकंड में समाप्त होगा।",
 			"hostHint": "जिस उपकरण को जोड़ना है उस पर यह कोड स्कैन या कॉपी करें। आप यह संवाद बंद कर सकते हैं - समाप्ति तक जोड़ना खुला रहेगा।",
 			"hostStillOpen": "किसी उपकरण के जुड़ने की प्रतीक्षा - जोड़ना {{seconds}} सेकंड के लिए खुला है।",
+			"hostKeepOpenMobile": "दूसरा उपकरण जुड़ने तक DashBeam यहीं खुला रखें।",
 			"joinHint": "अपने दूसरे उपकरण से जोड़ने का कोड पेस्ट करें।",
 			"nameSaveFailed": "उपकरण का नाम सहेजा नहीं जा सका",
 			"nameSaved": "उपकरण का नाम सहेजा गया",
@@ -502,6 +505,10 @@
 		}
 	},
 	"comingSoon": "जल्द आ रहा है",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam बैकग्राउंड में था",
+		"backgroundDescription": "हो सकता है आपके फ़ोन ने इसे रोक दिया हो। अगर कुछ नहीं हो रहा है, तो फिर से शुरू करें।"
+	},
 	"supportPrompt": {
 		"title": "DashBeam पसंद आ रहा है?",
 		"transferStats": "इस ट्रांसफ़र ने {{speed}} की गति से {{size}} भेजा।",

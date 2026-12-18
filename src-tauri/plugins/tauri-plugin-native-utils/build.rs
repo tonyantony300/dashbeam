@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "stop_presence_service",
     "write_text_to_uri",
     "fetch_update_manifest",
+    "set_keep_screen_on",
 ];
 
 fn main() {
