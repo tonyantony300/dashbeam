@@ -158,3 +158,7 @@ func totalSize(of url: URL) throws -> Int {
   }
   return total
 }
+
+// Keeps this file in the app: see keep_swift_extensions in ../../src/mobile.rs.
+@_cdecl("native_utils_link_send")
+public func nativeUtilsLinkSend() {}

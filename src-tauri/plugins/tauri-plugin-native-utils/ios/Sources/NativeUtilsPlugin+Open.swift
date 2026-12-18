@@ -93,3 +93,7 @@ extension NativeUtilsPlugin {
     (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
   }
 }
+
+// Keeps this file in the app: see keep_swift_extensions in ../../src/mobile.rs.
+@_cdecl("native_utils_link_open")
+public func nativeUtilsLinkOpen() {}

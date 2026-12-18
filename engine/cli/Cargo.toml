@@ -1,6 +1,6 @@
 [package]
 name = "dashbeam-cli"
-version = "0.7.3"
+version = "0.7.4"
 edition = "2021"
 license = "AGPL-3.0-only"
 rust-version = "1.91"
@@ -21,9 +21,12 @@ clap = { version = "4.4.10", features = ["derive"] }
 clap_complete = "4"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Floor, not a pin: serde_json < 1.0.157 has RUSTSEC-2026-0649, -0650 and -0659.
+serde_json = "1.0.157"
 anyhow = "1"
-rmcp = { version = "=3.8.0", features = ["server", "macros", "transport-io"] }
+# Pinned: exact so rmcp-macros matches and `cargo install --locked` resolves the same build; 3.9.0 fixes RUSTSEC-2026-0462.
+# Unpin when: we upgrade rmcp deliberately (keep the server and dev-dependency client versions equal).
+rmcp = { version = "=3.9.0", features = ["server", "macros", "transport-io"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
 url = "2"
@@ -44,5 +47,5 @@ windows-sys = { version = "0.59.0", features = [
 
 [dev-dependencies]
 rqrr = { version = "0.11", default-features = false }
-rmcp = { version = "=3.8.0", features = ["client"] }
+rmcp = { version = "=3.9.0", features = ["client"] }
 tempfile = "3"
