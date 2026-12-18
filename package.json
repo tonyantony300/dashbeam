@@ -37,6 +37,9 @@
 	"packageManager": "pnpm@10.12.1",
 	"dependencies": {
 		"@base-ui/react": "^1.1.0",
+		"@fontsource-variable/geist": "^5.3.1",
+		"@fontsource-variable/geist-mono": "^5.3.1",
+		"@gravity-ui/icons": "2.18.0",
 		"@phosphor-icons/react": "^2.1.10",
 		"@radix-ui/react-alert-dialog": "^1.1.15",
 		"@tanstack/react-query": "^5.90.21",

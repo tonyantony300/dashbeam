@@ -1,28 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-} from '@/components/animate-ui/components/tabs'
-import * as SingleLayoutPage from '@/components/common/SingleLayoutPage'
-import { Receiver } from '@/components/receiver/Receiver'
+import { useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { ReceivePage } from '@/components/receive/ReceivePage'
 import { useReceiverContext } from '@/components/receiver/ReceiverProvider'
-import { Sender } from '@/components/sender/Sender'
-import { Frame, FrameHeader, FramePanel } from '@/components/ui/frame'
+import { SendPage } from '@/components/send/SendPage'
 import { toastManager } from '@/components/ui/toast'
 import { useTranslation } from '@/i18n'
 import { invoke, listen, listenForReceiveLinks } from '@/lib/platform-api'
 import { ticketFromReceiveLink } from '@/lib/receive-link'
 import { relayFallbackToastDescriptionKey } from '@/lib/relay-fallback-toast'
+import { cn } from '@/lib/utils'
 import { useSenderStore } from '@/store/sender-store'
 import { useTransferTabStore } from '@/store/transfer-tab-store'
 
 export function IndexPage() {
-	const [activeTab, setActiveTab] = useState<'send' | 'receive'>('send')
-	const [isSharing, setIsSharing] = useState(false)
-	const [isReceiving, setIsReceiving] = useState(false)
-	const isInitialRender = useRef(false)
+	const { pathname } = useLocation()
+	const navigate = useNavigate()
+	const activeTab: 'send' | 'receive' = pathname.startsWith('/receive')
+		? 'receive'
+		: 'send'
 	const { t } = useTranslation()
 	const { handleTicketChange } = useReceiverContext()
 
@@ -39,27 +34,25 @@ export function IndexPage() {
 			const ticket = ticketFromReceiveLink(url)
 			if (!ticket) return
 			handleTicketChange(ticket)
-			setActiveTab('receive')
+			navigate('/receive')
 		}
 
 		const unlisten = listenForReceiveLinks(applyReceiveLink)
 		return () => {
 			void unlisten.then((stop) => stop())
 		}
-	}, [handleTicketChange])
+	}, [handleTicketChange, navigate])
 
 	useEffect(() => {
 		if (requestedTab) {
-			setActiveTab(requestedTab)
+			navigate(requestedTab === 'receive' ? '/receive' : '/')
 			clearRequestedTab()
 		}
-	}, [requestedTab, clearRequestedTab])
+	}, [requestedTab, clearRequestedTab, navigate])
 
 	useEffect(() => {
-		isInitialRender.current = true
-
 		const applyIntent = async (path: string) => {
-			setActiveTab('send')
+			navigate('/')
 			setSelectedPath(path)
 			try {
 				const type = await invoke<string>('check_path_type', { path })
@@ -101,49 +94,27 @@ export function IndexPage() {
 			unlistenPromise.then((unlisten) => unlisten())
 			unlistenFellBackPromise.then((unlisten) => unlisten())
 		}
-	}, [setSelectedPath, setPathType, t])
+	}, [setSelectedPath, setPathType, t, navigate])
 
-	// Example: Routes can be accessed at different paths
-	// You can navigate using: import { useNavigate } from 'react-router-dom'
-	// const navigate = useNavigate(); navigate('/send') or navigate('/receive')
-
+	// Both pages stay mounted so a running send or receive keeps its listeners.
 	return (
-		<SingleLayoutPage.SingleLayoutPage>
-			<div className="max-w-2xl mx-auto w-full pt-8 sm:pt-0">
-				<Frame>
-					<Tabs
-						value={activeTab}
-						onValueChange={(v) => setActiveTab(v as 'send' | 'receive')}
-					>
-						<FrameHeader>
-							<TabsList className="w-full">
-								<TabsTrigger disabled={isReceiving} value="send">
-									{t('common:send')}
-								</TabsTrigger>
-								<TabsTrigger disabled={isSharing} value="receive">
-									{t('common:receive')}
-								</TabsTrigger>
-							</TabsList>
-						</FrameHeader>
-						<FramePanel>
-							<TabsContent
-								forceMount
-								value="send"
-								className="data-[state=inactive]:hidden"
-							>
-								<Sender onTransferStateChange={setIsSharing} />
-							</TabsContent>
-							<TabsContent
-								forceMount
-								value="receive"
-								className="data-[state=inactive]:hidden"
-							>
-								<Receiver onTransferStateChange={setIsReceiving} />
-							</TabsContent>
-						</FramePanel>
-					</Tabs>
-				</Frame>
+		<div className="flex min-h-0 min-w-0 flex-1">
+			<div
+				className={cn(
+					'flex min-h-0 min-w-0 flex-1',
+					activeTab !== 'send' && 'hidden'
+				)}
+			>
+				<SendPage visible={activeTab === 'send'} />
 			</div>
-		</SingleLayoutPage.SingleLayoutPage>
+			<div
+				className={cn(
+					'flex min-h-0 min-w-0 flex-1',
+					activeTab !== 'receive' && 'hidden'
+				)}
+			>
+				<ReceivePage visible={activeTab === 'receive'} />
+			</div>
+		</div>
 	)
 }

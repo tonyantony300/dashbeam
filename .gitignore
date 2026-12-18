@@ -131,6 +131,9 @@ src-tauri/gen/*
 !CONTRIBUTING.md
 !SECURITY.md
 !CODE_OF_CONDUCT.md
+# Design system reference and agent skills
+!DESIGN.md
+!.claude/skills/**/SKILL.md
 # Release notes, one per version; compiled into the app
 !changelog/*.md
 
@@ -141,6 +144,9 @@ docs/*
 !docs/readme/**
 # User-facing; linked from README and the bug report template
 !docs/troubleshooting.md
+# Design reference exported from the Doop canvas (see DESIGN.md)
+!docs/design/
+!docs/design/**
 
 .github-reference/
 .github-reference-readest/
