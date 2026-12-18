@@ -180,12 +180,21 @@ pub(super) fn print_transfers(list: &[TransferRecord]) {
             .and_then(|p| p.name.clone().or(p.endpoint_id.clone()))
             .map(|p| safe(&p))
             .unwrap_or_else(|| "-".into());
+        // A message travels as a `.txt` named after its text; `msg list` has the text.
+        let what = match r.file_names.as_slice() {
+            [name] if r.message => {
+                format!(
+                    "message: {}",
+                    safe(name.strip_suffix(".txt").unwrap_or(name))
+                )
+            }
+            names => safe(&names.join(", ")),
+        };
         println!(
-            "{}  {dir}  {:<20}  {:<16}  {}  ({})",
+            "{}  {dir}  {:<20}  {:<16}  {what}  ({})",
             short_id(&r.id),
             status_str(r.status),
             peer,
-            safe(&r.file_names.join(", ")),
             format_bytes(r.total_bytes)
         );
     }
