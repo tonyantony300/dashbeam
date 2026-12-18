@@ -15,9 +15,10 @@ pub mod types;
 pub use control::{ControlMessage, PairingTicket, CONTROL_ALPN, RememberVote, InviteResponse};
 pub use control::{text_preview, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS};
 pub use identity::{
-    default_device_type, default_display_name, detect_os, device_type_from_chassis,
-    device_type_from_mac_model, is_placeholder_display_name, normalize_display_name,
-    sanitize_folder_name, DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
+    apple_device_model_name, default_device_type, default_display_name, detect_os,
+    device_type_from_chassis, device_type_from_mac_model, ios_default_display_name,
+    is_placeholder_display_name, normalize_display_name, sanitize_folder_name, DeviceMetaFile,
+    PairedDevice, PairedDeviceList, PairingStatus,
 };
 pub use pairing::{
     pairing_host_is_persistent, PAIRING_VOTE_TIMEOUT_SECS, PAIRED_INVITE_WAIT_SECS,

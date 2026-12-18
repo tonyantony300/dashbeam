@@ -5,8 +5,8 @@ use anyhow::Context;
 use data_encoding::HEXLOWER;
 use iroh::SecretKey;
 use protocol::{
-    default_device_type, default_display_name, detect_os, is_placeholder_display_name,
-    normalize_display_name, DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
+    default_device_type, detect_os, is_placeholder_display_name, normalize_display_name,
+    DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
 };
 use serde::{Deserialize, Serialize};
 
@@ -273,6 +273,75 @@ impl DeviceIdentity {
     }
 }
 
+/// This device's auto-detected name. iOS hides the user-assigned name, so it
+/// is built from the model and the endpoint id instead.
+fn detected_display_name(endpoint_id: &str) -> String {
+    #[cfg(target_os = "ios")]
+    {
+        protocol::ios_default_display_name(&ios_machine_id(), endpoint_id)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = endpoint_id;
+        protocol::default_display_name()
+    }
+}
+
+/// `hw.machine`, e.g. `iPhone16,1`. The simulator reports its host CPU there
+/// and the simulated model in an env var.
+#[cfg(target_os = "ios")]
+fn ios_machine_id() -> String {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+
+    if let Ok(model) = std::env::var("SIMULATOR_MODEL_IDENTIFIER") {
+        return model;
+    }
+    extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let name = c"hw.machine";
+    let mut len = 0usize;
+    // SAFETY: a null buffer asks only for the length; `len` is a valid out pointer.
+    let ok = unsafe {
+        sysctlbyname(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    if !ok || len == 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u8; len];
+    // SAFETY: `buf` is writable for `len` bytes, and sysctl writes at most that.
+    let ok = unsafe {
+        sysctlbyname(
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    if !ok {
+        return String::new();
+    }
+    buf.truncate(len);
+    let machine = CStr::from_bytes_until_nul(&buf)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    tracing::debug!(machine = %machine, "iOS hardware model");
+    machine
+}
+
 pub fn load_or_create_identity(data_dir: &Path) -> anyhow::Result<DeviceIdentity> {
     std::fs::create_dir_all(data_dir)?;
     let meta_path = data_dir.join("device.json");
@@ -299,12 +368,12 @@ pub fn load_or_create_identity(data_dir: &Path) -> anyhow::Result<DeviceIdentity
             meta.endpoint_id = endpoint_id;
         }
         meta.migrate();
-        // Refresh auto-detected hostname only when the user has not renamed.
-        if !meta.name_is_custom {
-            let detected = default_display_name();
-            if is_placeholder_display_name(&meta.display_name) {
-                meta.display_name = detected;
-            }
+        // Refresh the auto-detected name only when the user has not renamed.
+        // iOS names are derived (model + code), so they are always kept current.
+        if !meta.name_is_custom
+            && (cfg!(target_os = "ios") || is_placeholder_display_name(&meta.display_name))
+        {
+            meta.display_name = detected_display_name(&meta.endpoint_id);
         }
         if meta.os.trim().is_empty() {
             meta.os = detect_os();
@@ -314,7 +383,8 @@ pub fn load_or_create_identity(data_dir: &Path) -> anyhow::Result<DeviceIdentity
         meta.device_type = default_device_type();
         meta
     } else {
-        DeviceMetaFile::new(endpoint_id, default_display_name(), default_device_type())
+        let name = detected_display_name(&endpoint_id);
+        DeviceMetaFile::new(endpoint_id, name, default_device_type())
     };
 
     meta.migrate();
