@@ -537,10 +537,10 @@ async fn send_to_offline_device_waits_and_delivers_when_it_returns() {
         .send_to_device("Bravo", vec![file], src.path().to_path_buf())
         .await
         .unwrap();
-    wait_for("the send to hold", || {
-        status(&a, &rec.id) == TransferStatus::WaitingForDevice
-    })
-    .await;
+    // A is told at once that B left, so the first invite attempt (up to ~40 s
+    // against an offline device) already shows as holding.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(status(&a, &rec.id), TransferStatus::WaitingForDevice);
     let held = a.registry().get(&rec.id).unwrap();
     assert!(held.expires_at_ms.is_some(), "{held:?}");
     assert!(

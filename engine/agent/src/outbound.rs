@@ -449,6 +449,10 @@ impl AgentService {
         self.outbound.set_responses(key, Some(Responses { tx, id }));
         let hold = Duration::from_secs(self.config().offline_hold_secs);
         let mut hold_until = None;
+        // Inviting an offline device takes ~40 s to fail; say it is held meanwhile.
+        if self.node().known_offline(&job.endpoint_id) && !hold.is_zero() {
+            self.mark_held(job, *hold_until.insert(Instant::now() + hold));
+        }
         let end = loop {
             let end = self
                 .invite_and_wait(job, &share, &progress, &mut responses, cancel, hold_until)
@@ -487,15 +491,7 @@ impl AgentService {
         let mut online = self.outbound.online.subscribe();
         let mut stop = self.stop_signal();
         let left = until.saturating_duration_since(Instant::now());
-        let expires = engine::unix_now_ms() + left.as_millis() as u64;
-        self.registry().update_live(&job.id, |r| {
-            r.status = TransferStatus::WaitingForDevice;
-            r.error = Some(format!(
-                "{} is offline; sending when it comes online",
-                job.name
-            ));
-            r.expires_at_ms = Some(expires);
-        });
+        self.mark_held(job, until);
         let retry = tokio::time::sleep(OFFLINE_RETRY.min(left));
         tokio::pin!(retry);
         loop {
@@ -531,6 +527,20 @@ impl AgentService {
                 }
             }
         }
+    }
+
+    /// Shows the send as held for its offline device until `until`.
+    fn mark_held(&self, job: &Job, until: Instant) {
+        let left = until.saturating_duration_since(Instant::now());
+        let expires = engine::unix_now_ms() + left.as_millis() as u64;
+        self.registry().update_live(&job.id, |r| {
+            r.status = TransferStatus::WaitingForDevice;
+            r.error = Some(format!(
+                "{} is offline; sending when it comes online",
+                job.name
+            ));
+            r.expires_at_ms = Some(expires);
+        });
     }
 
     async fn invite_and_wait(

@@ -1263,6 +1263,13 @@ impl NodeService {
         Ok(infos)
     }
 
+    /// Offline because a dial or session to the device failed or ended, not
+    /// just because none is up yet (as right after start).
+    pub fn known_offline(&self, endpoint_id: &str) -> bool {
+        let presence = self.presence.read().expect("presence lock");
+        presence.get(&endpoint_id.to_lowercase()) == Some(&false)
+    }
+
     /// `(online, total)` across actively-paired devices. Used by the desktop
     /// tray, which has no access to the presence map directly.
     pub fn presence_summary(&self) -> anyhow::Result<(usize, usize)> {
