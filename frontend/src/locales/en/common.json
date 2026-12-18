@@ -684,6 +684,7 @@
 			"directionReceived": "Received",
 			"unknownItem": "Unknown item",
 			"message": "Message",
+			"messageNotKept": "Message text isn't kept in history.",
 			"unknownDevice": "Unknown device",
 			"duration": "Time taken",
 			"speed": "Speed",

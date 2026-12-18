@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "메시지"
+			"message": "메시지",
+			"messageNotKept": "메시지 내용은 기록에 저장되지 않습니다."
 		}
 	}
 }

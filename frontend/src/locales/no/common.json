@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Melding"
+			"message": "Melding",
+			"messageNotKept": "Meldingsteksten lagres ikke i historikken."
 		}
 	}
 }

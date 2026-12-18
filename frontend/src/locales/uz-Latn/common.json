@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Xabar"
+			"message": "Xabar",
+			"messageNotKept": "Xabar matni tarixda saqlanmaydi."
 		}
 	}
 }

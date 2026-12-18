@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "訊息"
+			"message": "訊息",
+			"messageNotKept": "訊息內容不會保存在歷史紀錄中。"
 		}
 	}
 }

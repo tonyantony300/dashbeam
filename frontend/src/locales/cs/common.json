@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Zpráva"
+			"message": "Zpráva",
+			"messageNotKept": "Text zprávy se v historii neukládá."
 		}
 	}
 }

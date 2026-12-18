@@ -632,6 +632,7 @@
 			"directionReceived": "已接收",
 			"unknownItem": "未知项目",
 			"message": "消息",
+			"messageNotKept": "消息内容不会保存在历史记录中。",
 			"unknownDevice": "未知设备",
 			"duration": "用时",
 			"speed": "速度",

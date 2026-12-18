@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Mesaj"
+			"message": "Mesaj",
+			"messageNotKept": "Mesaj metni geçmişte tutulmaz."
 		}
 	}
 }

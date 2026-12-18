@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Wiadomość"
+			"message": "Wiadomość",
+			"messageNotKept": "Treść wiadomości nie jest zapisywana w historii."
 		}
 	}
 }

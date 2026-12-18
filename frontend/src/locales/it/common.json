@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Messaggio"
+			"message": "Messaggio",
+			"messageNotKept": "Il testo del messaggio non viene conservato nella cronologia."
 		}
 	}
 }

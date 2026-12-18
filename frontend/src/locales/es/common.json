@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Mensaje"
+			"message": "Mensaje",
+			"messageNotKept": "El texto del mensaje no se guarda en el historial."
 		}
 	}
 }

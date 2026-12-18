@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "メッセージ"
+			"message": "メッセージ",
+			"messageNotKept": "メッセージの本文は履歴に保存されません。"
 		}
 	}
 }

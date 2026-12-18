@@ -700,6 +700,7 @@
 			"directionReceived": "مُستقبَلة",
 			"unknownItem": "عنصر غير معروف",
 			"message": "رسالة",
+			"messageNotKept": "لا يُحفظ نص الرسالة في السجل.",
 			"unknownDevice": "جهاز غير معروف",
 			"duration": "المدة المستغرقة",
 			"speed": "السرعة",

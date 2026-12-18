@@ -678,6 +678,7 @@
 			"directionReceived": "Reçu",
 			"unknownItem": "Élément inconnu",
 			"message": "Message",
+			"messageNotKept": "Le texte du message n'est pas conservé dans l'historique.",
 			"unknownDevice": "Périphérique inconnu",
 			"duration": "Délai nécessaire",
 			"speed": "Vitesse",

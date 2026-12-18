@@ -682,6 +682,7 @@
 			"directionReceived": "Fogadva",
 			"unknownItem": "Ismeretlen elem",
 			"message": "Üzenet",
+			"messageNotKept": "Az üzenet szövege nem marad meg az előzményekben.",
 			"unknownDevice": "Ismeretlen eszköz",
 			"duration": "Eltelt idő",
 			"speed": "Sebesség",

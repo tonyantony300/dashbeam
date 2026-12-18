@@ -528,7 +528,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Poruka"
+			"message": "Poruka",
+			"messageNotKept": "Tekst poruke se ne čuva u istoriji."
 		}
 	}
 }

@@ -532,7 +532,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Nachricht"
+			"message": "Nachricht",
+			"messageNotKept": "Der Nachrichtentext wird im Verlauf nicht gespeichert."
 		}
 	}
 }
