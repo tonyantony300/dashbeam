@@ -1338,6 +1338,46 @@ textarea {
 	animation: var(--animate-shimmer);
 }
 
+/*
+  Settings pages reuse the existing setting components, which are built on
+  ui/frame. Inside the redesigned Settings they read as SettingsGroups:
+  heading + description above a bordered card (DESIGN.md §4). Unlayered so it
+  wins over the components' utility classes.
+*/
+.ds-settings [data-slot="frame"] {
+	background: transparent;
+	padding: 0;
+	border-radius: 0;
+	gap: 12px;
+}
+.ds-settings [data-slot="frame-panel-header"] {
+	padding: 0;
+}
+.ds-settings [data-slot="frame-panel-title"] {
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.35;
+	color: var(--ds-foreground);
+}
+.ds-settings [data-slot="frame-panel-description"] {
+	font-size: 13px;
+	line-height: 1.35;
+	color: var(--ds-foreground-secondary);
+}
+.ds-settings [data-slot="frame-panel"] {
+	border-radius: 14px;
+	border-color: var(--ds-line);
+	background: var(--ds-raised);
+	box-shadow: none;
+	padding: 16px;
+}
+.ds-settings [data-slot="frame-panel"]::before {
+	display: none;
+}
+.ds-settings [data-slot="switch"][data-checked] {
+	background: var(--ds-success);
+}
+
 /* A list that scrolls in place, fading out at the bottom edge (Send lists). */
 @utility scroll-fade {
 	overflow-y: auto;

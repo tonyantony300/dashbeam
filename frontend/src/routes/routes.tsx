@@ -5,11 +5,18 @@ import { SettingLayout } from '../components/layouts/SettingLayout'
 import { IndexPage } from '.'
 import { HistoryPage } from './history'
 import { NotFoundPage } from './notfound'
-import { SettingsPage } from './settings'
 import { SettingChangelogPage } from './settings.changelog'
-import { SettingDevicesPage } from './settings.devices'
-import { SettingGeneralPage } from './settings.general'
-import { SettingNetworkPage } from './settings.network'
+import {
+	AboutPage,
+	NetworkPage,
+	NotificationsPage,
+	PairedDevicesPage,
+	PreferencesPage,
+	PrivacyPage,
+	SettingsIndexPage,
+	ThisDevicePage,
+	TransfersPage,
+} from './settings.sections'
 
 export interface RouteConfig {
 	path: string
@@ -38,29 +45,28 @@ export const routers = createBrowserRouter(
 					path: '/settings',
 					Component: SettingLayout,
 					children: [
-						{
-							index: true,
-							Component: SettingGeneralPage,
-						},
+						{ index: true, Component: SettingsIndexPage },
+						{ path: 'this-device', Component: ThisDevicePage },
+						{ path: 'devices', Component: PairedDevicesPage },
+						{ path: 'transfers', Component: TransfersPage },
+						{ path: 'notifications', Component: NotificationsPage },
+						{ path: 'preferences', Component: PreferencesPage },
+						{ path: 'network', Component: NetworkPage },
+						{ path: 'privacy', Component: PrivacyPage },
+						{ path: 'about', Component: AboutPage },
+						{ path: 'changelog', Component: SettingChangelogPage },
+						// Older links into Settings.
 						{
 							path: 'appearance',
-							Component: SettingsPage,
+							element: <Navigate to="/settings/preferences" replace />,
+						},
+						{
+							path: 'language',
+							element: <Navigate to="/settings/preferences" replace />,
 						},
 						{
 							path: 'general',
-							element: <Navigate to="/settings" replace />,
-						},
-						{
-							path: 'network',
-							Component: SettingNetworkPage,
-						},
-						{
-							path: 'devices',
-							Component: SettingDevicesPage,
-						},
-						{
-							path: 'changelog',
-							Component: SettingChangelogPage,
+							element: <Navigate to="/settings/transfers" replace />,
 						},
 					],
 				},
