@@ -261,9 +261,7 @@ pub async fn download_to_staging(
             match content.next().await {
                 BlobContentNext::More((rest, item)) => {
                     content = rest;
-                    if let BaoContentItem::Leaf(leaf) =
-                        item.context("received data failed verification")?
-                    {
+                    if let BaoContentItem::Leaf(leaf) = item.map_err(explain_decode_error)? {
                         received += leaf.data.len() as u64;
                         writer
                             .send(WriteOp::Write {
@@ -321,6 +319,22 @@ pub async fn download_to_staging(
         payload_size,
         download_duration_ms: progress.finish(),
     })
+}
+
+/// A chunk that couldn't be read, named by what it says about the transfer.
+/// Only a hash mismatch means bad data; the others mean it was cut off.
+fn explain_decode_error(e: fsm::DecodeError) -> anyhow::Error {
+    let why = match &e {
+        fsm::DecodeError::Read { .. } => "the connection to the sender broke",
+        fsm::DecodeError::ChunkNotFound { .. }
+        | fsm::DecodeError::ParentNotFound { .. }
+        | fsm::DecodeError::LeafNotFound { .. } => "the sender stopped before sending everything",
+        fsm::DecodeError::ParentHashMismatch { .. } | fsm::DecodeError::LeafHashMismatch { .. } => {
+            "received data failed verification (the file may have changed while it was sent)"
+        }
+        _ => "receiving the data failed",
+    };
+    anyhow::Error::new(e).context(why)
 }
 
 fn emit_file_names(app_handle: &AppHandle, collection: &Collection) {

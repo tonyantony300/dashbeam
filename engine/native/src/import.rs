@@ -16,11 +16,12 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
-/// Import one or more filesystem paths into the blob store.
+/// Import one or more filesystem paths into the blob store. Returns the
+/// total size and the payload size (repeated content counted once).
 pub async fn import_paths(
     paths: Vec<PathBuf>,
     db: &Store,
-) -> anyhow::Result<(TempTag, u64, Collection)> {
+) -> anyhow::Result<(TempTag, u64, u64, Collection)> {
     let mut entries: Vec<(String, TempTag, u64)> = Vec::new();
     let mut name_seen: BTreeMap<String, usize> = BTreeMap::new();
 
@@ -82,6 +83,8 @@ pub async fn import_paths(
         "no valid files found in provided paths"
     );
     let total_size = entries.iter().map(|(_, _, size)| *size).sum::<u64>();
+    let payload_size =
+        protocol::unique_payload_size(entries.iter().map(|(_, tag, size)| (tag.hash(), *size)));
     let (collection, tags) = entries
         .into_iter()
         .map(|(name, tag, _)| ((name, tag.hash()), tag))
@@ -89,7 +92,7 @@ pub async fn import_paths(
 
     let temp_tag = collection.clone().store(db).await?;
     drop(tags);
-    Ok((temp_tag, total_size, collection))
+    Ok((temp_tag, total_size, payload_size, collection))
 }
 
 pub fn canonicalized_path_to_string(

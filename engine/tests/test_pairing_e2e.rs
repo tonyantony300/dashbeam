@@ -22,6 +22,7 @@ fn seed_identity(data_dir: &Path) -> String {
 }
 
 async fn start_node(data_dir: &Path, emitter: std::sync::Arc<MockEventEmitter>) -> NodeService {
+    engine::isolate_lan_discovery_for_tests();
     tokio::time::timeout(
         START_TIMEOUT,
         NodeService::start(

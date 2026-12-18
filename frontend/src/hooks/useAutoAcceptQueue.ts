@@ -64,11 +64,13 @@ export function useAutoAcceptQueue(): void {
 						invite.sender_name
 					)
 
-					void respondPairedInvite(invite.remote_endpoint_id, true).catch(
-						() => {
-							// Best-effort notify; the transfer proceeds regardless.
-						}
-					)
+					void respondPairedInvite(
+						invite.remote_endpoint_id,
+						true,
+						invite.blob_ticket
+					).catch(() => {
+						// Best-effort notify; the transfer proceeds regardless.
+					})
 
 					try {
 						// Resolves when the transfer finishes, so the next pass

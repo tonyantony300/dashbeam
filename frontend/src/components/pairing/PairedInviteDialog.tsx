@@ -37,8 +37,15 @@ export function PairedInviteDialog() {
 	const browseSaveFolder = useReceiverActionsStore((s) => s.browseSaveFolder)
 	const savePath = useReceiverActionsStore((s) => s.savePath)
 
-	const notifyInviteResponse = (endpointId: string, accepted: boolean) => {
-		void respondPairedInvite(endpointId, accepted).catch(() => {
+	const notifyInviteResponse = (
+		invite: { remote_endpoint_id: string; blob_ticket: string },
+		accepted: boolean
+	) => {
+		void respondPairedInvite(
+			invite.remote_endpoint_id,
+			accepted,
+			invite.blob_ticket
+		).catch(() => {
 			// Best-effort notify; accept/decline UI already proceeded.
 		})
 	}
@@ -47,7 +54,7 @@ export function PairedInviteDialog() {
 		const current = usePairedInviteStore.getState().invite
 		if (!current) return
 		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, false)
+		notifyInviteResponse(current, false)
 	}
 
 	const accept = async () => {
@@ -63,7 +70,7 @@ export function PairedInviteDialog() {
 		}
 
 		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, true)
+		notifyInviteResponse(current, true)
 		// A message opens over whatever screen is showing.
 		if (!isTextInvite(current) && location.pathname !== '/') {
 			navigate('/')

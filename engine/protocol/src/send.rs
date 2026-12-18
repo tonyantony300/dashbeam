@@ -176,6 +176,8 @@ pub async fn run_share_session<S>(
     blobs: BlobsProtocol,
     temp_tag: TempTag,
     size: u64,
+    // What a full download sends: `size` with repeated content counted once.
+    payload_size: u64,
     metadata: Option<FileMetadata>,
     ticket_type: AddrInfoOptions,
     app_handle: &AppHandle,
@@ -191,7 +193,7 @@ where
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
-        size,
+        payload_size,
         completed_peers.clone(),
     ));
 
@@ -234,6 +236,7 @@ pub async fn run_share_on_endpoint(
     endpoint: &Endpoint,
     temp_tag: TempTag,
     size: u64,
+    payload_size: u64,
     ticket_type: AddrInfoOptions,
     app_handle: &AppHandle,
     entry_type: String,
@@ -245,7 +248,7 @@ pub async fn run_share_on_endpoint(
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
-        size,
+        payload_size,
         completed_peers.clone(),
     ));
 
@@ -282,6 +285,13 @@ fn is_sizes_probe_request(ranges: &iroh_blobs::protocol::ChunkRangesSeq) -> bool
     ranges == &ChunkRangesSeq::verified_child_sizes()
         || ranges
             == &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk()])
+}
+
+/// Bytes a full download moves: each distinct content once. Identical files
+/// share one blob, so this is less than their total size when some repeat.
+pub fn unique_payload_size(blobs: impl IntoIterator<Item = (iroh_blobs::Hash, u64)>) -> u64 {
+    let distinct: std::collections::HashMap<_, _> = blobs.into_iter().collect();
+    distinct.values().sum()
 }
 
 /// Only treat a request as the final payload transfer once nearly all bytes were sent.
@@ -355,11 +365,53 @@ fn emit_transfer_completed(app_handle: &AppHandle, session: &SessionProgress) {
     }
 }
 
+/// How long a sender waits, after handing the last byte of a payload to QUIC,
+/// for the receiver to close the connection, which it does once it has read
+/// everything. Closing ours sooner (stopping the share on "delivered") drops
+/// whatever is still in flight, and a packet lost near the end is never resent.
+const RECEIVER_CLOSE_WAIT: Duration = Duration::from_secs(30);
+
+/// Connections the receivers closed, and finished requests waiting for that.
+#[derive(Default)]
+struct ReceiverCloses {
+    closed: std::collections::HashSet<u64>,
+    waiting: std::collections::HashMap<u64, Vec<tokio::sync::oneshot::Sender<()>>>,
+}
+
+impl ReceiverCloses {
+    fn closed(&mut self, connection_id: u64) {
+        self.closed.insert(connection_id);
+        for tx in self.waiting.remove(&connection_id).into_iter().flatten() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+/// Returns once the receiver closed `connection_id`, or after
+/// [`RECEIVER_CLOSE_WAIT`] for one that keeps it open.
+async fn wait_receiver_closed(closes: &std::sync::Mutex<ReceiverCloses>, connection_id: u64) {
+    let rx = {
+        let mut closes = closes.lock().unwrap_or_else(|e| e.into_inner());
+        if closes.closed.contains(&connection_id) {
+            return;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        closes.waiting.entry(connection_id).or_default().push(tx);
+        rx
+    };
+    if timeout(RECEIVER_CLOSE_WAIT, rx).await.is_err() {
+        tracing::debug!(
+            connection_id,
+            "receiver kept the connection open; counting it delivered"
+        );
+    }
+}
+
 async fn show_provide_progress_with_logging(
     mut recv: mpsc::Receiver<iroh_blobs::provider::events::ProviderMessage>,
     app_handle: AppHandle,
     total_collection_size: u64,
-    completed_requests: Arc<AtomicUsize>,
+    delivered_peers: Arc<AtomicUsize>,
 ) -> anyhow::Result<()> {
     use n0_future::FuturesUnordered;
     use std::sync::atomic::Ordering;
@@ -367,6 +419,9 @@ async fn show_provide_progress_with_logging(
     use tokio::sync::Mutex;
 
     let mut tasks = FuturesUnordered::new();
+    // Finished requests, aborted ones included: drives the session's own
+    // completed/failed events. `delivered_peers` counts full payloads only.
+    let completed_requests = Arc::new(AtomicUsize::new(0));
 
     let session: Arc<Mutex<SessionProgress>> =
         Arc::new(Mutex::new(SessionProgress::new(total_collection_size)));
@@ -376,6 +431,7 @@ async fn show_provide_progress_with_logging(
     let has_emitted_completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let last_request_time: Arc<tokio::sync::Mutex<Option<Instant>>> =
         Arc::new(tokio::sync::Mutex::new(None));
+    let receiver_closes = Arc::new(std::sync::Mutex::new(ReceiverCloses::default()));
 
     loop {
         tokio::select! {
@@ -399,7 +455,11 @@ async fn show_provide_progress_with_logging(
                             }
                         }
                     }
-                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(_msg) => {
+                    iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
+                        receiver_closes
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .closed(msg.inner.connection_id);
                     }
                     iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                         let is_sizes_probe_request = is_sizes_probe_request(&msg.request.ranges);
@@ -419,9 +479,11 @@ async fn show_provide_progress_with_logging(
                         let session_task = session.clone();
                         let active_requests_task = active_requests.clone();
                         let completed_requests_task = completed_requests.clone();
+                        let delivered_peers_task = delivered_peers.clone();
                         let has_emitted_started_task = has_emitted_started.clone();
                         let has_emitted_completed_task = has_emitted_completed.clone();
                         let last_request_time_task = last_request_time.clone();
+                        let receiver_closes_task = receiver_closes.clone();
                         let total_collection_size_task = total_collection_size;
 
                         let mut rx = msg.rx;
@@ -512,6 +574,9 @@ async fn show_provide_progress_with_logging(
                                                 continue;
                                             }
 
+                                            // Sent is not received: the tail may still be in flight.
+                                            wait_receiver_closed(&receiver_closes_task, connection_id).await;
+                                            delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                             let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                             let active = active_requests_task.load(Ordering::SeqCst);
 
@@ -566,6 +631,8 @@ async fn show_provide_progress_with_logging(
                                             let active_count = {
                                                 let mut session = session_task.lock().await;
                                                 let bytes_sent = session.ledger.request_bytes(key);
+                                                // Progress keeps a near-complete abort's bytes,
+                                                // but only a completed request counts as delivered.
                                                 let credited = transfer_payload_complete(
                                                     bytes_sent,
                                                     total_collection_size_task,
@@ -609,6 +676,8 @@ async fn show_provide_progress_with_logging(
                                     return;
                                 }
 
+                                wait_receiver_closed(&receiver_closes_task, connection_id).await;
+                                delivered_peers_task.fetch_add(1, Ordering::SeqCst);
                                 let completed = completed_requests_task.fetch_add(1, Ordering::SeqCst) + 1;
                                 let active = active_requests_task.load(Ordering::SeqCst);
 
@@ -683,8 +752,15 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, transfer_payload_complete};
+    use super::{is_sizes_probe_request, transfer_payload_complete, unique_payload_size};
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
+
+    #[test]
+    fn unique_payload_counts_repeated_content_once() {
+        let (a, b) = (iroh_blobs::Hash::new(b"a"), iroh_blobs::Hash::new(b"b"));
+        assert_eq!(unique_payload_size([(a, 100), (a, 100), (b, 30)]), 130);
+        assert_eq!(unique_payload_size([]), 0);
+    }
 
     #[test]
     fn sizes_probe_detection() {

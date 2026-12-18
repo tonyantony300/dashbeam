@@ -127,6 +127,16 @@ pub enum InviteResponse {
     Declined,
 }
 
+/// The `session_id` an `InviteResponse` carries so the sender can tell which
+/// invite it answers: the hash of the invite's blob. Empty (as older peers
+/// send) if the ticket doesn't parse.
+pub fn invite_response_id(blob_ticket: &str) -> String {
+    use std::str::FromStr;
+    iroh_blobs::ticket::BlobTicket::from_str(blob_ticket.trim())
+        .map(|t| t.hash().to_string())
+        .unwrap_or_default()
+}
+
 /// Pairing join payload encoded in QR / paste code.
 ///
 /// Encoded as a bare 64-char endpoint id when no relay hint is needed; JSON
@@ -245,6 +255,21 @@ pub async fn read_message(
         bytes = len,
     );
     Ok(message)
+}
+
+#[cfg(test)]
+mod invite_response_id_tests {
+    use super::invite_response_id;
+    use iroh_blobs::{ticket::BlobTicket, BlobFormat, Hash};
+
+    #[test]
+    fn names_the_ticket_blob_and_is_empty_for_junk() {
+        let key = iroh::SecretKey::from_bytes(&[7; 32]);
+        let hash = Hash::new(b"invite");
+        let ticket = BlobTicket::new(key.public().into(), hash, BlobFormat::HashSeq);
+        assert_eq!(invite_response_id(&ticket.to_string()), hash.to_string());
+        assert_eq!(invite_response_id("not a ticket"), "");
+    }
 }
 
 #[cfg(test)]
