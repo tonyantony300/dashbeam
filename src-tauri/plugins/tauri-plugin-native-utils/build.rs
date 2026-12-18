@@ -1,5 +1,6 @@
 const COMMANDS: &[&str] = &[
     "select_download_folder",
+    "get_download_folder",
     "select_send_document",
     "select_send_folder",
     "consume_share_intent",
