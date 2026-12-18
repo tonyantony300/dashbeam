@@ -88,6 +88,7 @@ for (const file of readmePaths) {
 	readme = readme.replace(/DashBeam_[\d.]+_/g, `DashBeam_${version}_`)
 	readme = readme.replace(/DashBeam-v[\d.]+-/g, `DashBeam-v${version}-`)
 	readme = readme.replace(/DashBeam-[\d.]+-1\./g, `DashBeam-${version}-1.`)
+	readme = readme.replace(/dashbeam-cli_[\d.]+_/g, `dashbeam-cli_${version}_`)
 	readme = readme.replace(
 		/\[badge-version\]:\s*https:\/\/img\.shields\.io\/badge\/version-[\d.]+-blue/g,
 		`[badge-version]: https://img.shields.io/badge/version-${version}-blue`
