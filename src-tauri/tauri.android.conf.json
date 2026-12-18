@@ -17,7 +17,7 @@
 		"createUpdaterArtifacts": false,
 		"android": {
 			"minSdkVersion": 24,
-			"versionCode": 8003
+			"versionCode": 8004
 		}
 	}
 }
