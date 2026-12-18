@@ -321,10 +321,24 @@ pub async fn wait_until_absent(node: &TestNode, endpoint_id: &str, deadline: Dur
     }
 }
 
-/// Two nodes already paired with each other.
+/// What mDNS gives two nodes on one LAN: each other's addresses. CI runners
+/// block multicast, and a dial by id must not hang on n0 DNS. Call again
+/// after a node moves to `Off`: that rebuilds its endpoint, and mDNS would
+/// announce it afresh.
+pub async fn on_one_lan(a: &TestNode, b: &TestNode) {
+    for (observer, peer) in [(a, b), (b, a)] {
+        observer
+            .learn_lan_addr_for_tests(peer.lan_addr_for_tests().await)
+            .await
+            .expect("learn the peer's LAN address");
+    }
+}
+
+/// Two nodes on one LAN, already paired with each other.
 pub async fn spawn_paired_nodes() -> (TestNode, TestNode) {
     let host = spawn_node("alice").await;
     let joiner = spawn_node("bob").await;
+    on_one_lan(&host, &joiner).await;
 
     let ticket = host
         .start_pairing_host(Some(300))

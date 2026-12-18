@@ -177,13 +177,15 @@ async fn share(dir: &Path, name: &str, contents: &[u8]) -> SendResult {
         .expect("share")
 }
 
-/// What mDNS tells `observer` when it sees `peer`: its LAN addresses. CI
+/// What mDNS gives two devices on one LAN: each other's addresses. CI
 /// runners block multicast, and a dial by id must not hang on n0 DNS.
-async fn sees_on_lan(observer: &NodeService, peer: &NodeService) {
-    observer
-        .learn_lan_addr_for_tests(peer.lan_addr_for_tests().await)
-        .await
-        .expect("learn the peer's LAN address");
+async fn on_one_lan(a: &NodeService, b: &NodeService) {
+    for (observer, peer) in [(a, b), (b, a)] {
+        observer
+            .learn_lan_addr_for_tests(peer.lan_addr_for_tests().await)
+            .await
+            .expect("learn the peer's LAN address");
+    }
 }
 
 /// A nearby pair request, retried until delivered: right after the agent
@@ -494,6 +496,7 @@ async fn nearby_invite_declined_without_approval() {
     let agent = start_agent(agent_dir.path(), config).await;
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     // Seeds Nearby without multicast, as the engine's nearby tests do.
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     let src = tempfile::tempdir().unwrap();
@@ -538,6 +541,7 @@ async fn preapproved_nearby_pair_request_is_accepted() {
     let agent = start_agent(agent_dir.path(), authorizing(&sender)).await;
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
 
@@ -560,6 +564,7 @@ async fn preapproved_nearby_invite_is_received() {
     let agent = start_agent(agent_dir.path(), everyone(authorizing(&sender))).await;
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     let src = tempfile::tempdir().unwrap();
     let shared = share(src.path(), "hi.txt", b"hi there").await;
@@ -595,6 +600,7 @@ async fn flag_holds_nearby_invite_for_accept_incoming() {
     let agent = start_agent_with(agent_dir.path(), everyone(AgentConfig::default()), true).await;
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     let src = tempfile::tempdir().unwrap();
     let shared = share(src.path(), "hi.txt", b"hello").await;
@@ -642,6 +648,7 @@ async fn pair_request_waits_for_a_person_not_the_flag() {
     let agent_id = agent.identity().endpoint_id;
     let id = sender.id();
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
 
@@ -694,6 +701,7 @@ async fn waiting_pair_request_can_be_declined() {
     let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
     wait_for("the request to wait", || {
@@ -720,7 +728,7 @@ async fn pair_target_follows_a_rename() {
     let agent_dir = tempfile::tempdir().unwrap();
     let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
     let id = sender.id();
-    sees_on_lan(agent.node(), &sender.node).await;
+    on_one_lan(&sender.node, agent.node()).await;
     agent
         .node()
         .inject_identified_nearby_device_for_tests(&id)
@@ -757,8 +765,7 @@ async fn a_waiting_request_answers_to_its_own_name() {
     let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
     let agent_id = agent.identity().endpoint_id;
     let id = sender.id();
-    sees_on_lan(agent.node(), &sender.node).await;
-    sees_on_lan(&sender.node, agent.node()).await;
+    on_one_lan(&sender.node, agent.node()).await;
     agent
         .node()
         .inject_identified_nearby_device_for_tests(&id)
@@ -790,6 +797,7 @@ async fn both_sides_asking_pairs_them() {
     let agent_id = agent.identity().endpoint_id;
     let id = sender.id();
 
+    on_one_lan(&sender.node, agent.node()).await;
     // A person here asks first; the other device asks back.
     agent.node().inject_nearby_device_for_tests(&id).await;
     let mut r = agent.pair_nearby(&id, None).await.unwrap();
@@ -824,6 +832,7 @@ async fn declined_pair_request_is_reported() {
     let agent_id = agent.identity().endpoint_id;
     let id = sender.id();
 
+    on_one_lan(&sender.node, agent.node()).await;
     agent.node().inject_nearby_device_for_tests(&id).await;
     let end = tokio::time::Instant::now() + DEADLINE;
     while agent.pair_nearby(&id, None).await.unwrap().outcome != PairOutcome::Requested {
@@ -894,6 +903,7 @@ async fn approved_nearby_pair_request_reports_paired() {
     .expect("agent start");
     let agent_id = agent.identity().endpoint_id;
 
+    on_one_lan(&sender.node, agent.node()).await;
     sender.node.inject_nearby_device_for_tests(&agent_id).await;
     request_pair(&sender, &agent_id).await;
 
