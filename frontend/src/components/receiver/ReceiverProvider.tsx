@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useReceiver, type UseReceiverReturn } from '@/hooks/useReceiver'
 
 const ReceiverContext = createContext<UseReceiverReturn | null>(null)
@@ -6,6 +7,9 @@ const ReceiverContext = createContext<UseReceiverReturn | null>(null)
 /** Keeps receive handlers alive across routes (e.g. settings) so paired invites can be accepted globally. */
 export function ReceiverProvider({ children }: { children: React.ReactNode }) {
 	const receiver = useReceiver()
+	// Held here, not in the receive card: the download carries on if the user
+	// opens settings, and a locked phone would stall it.
+	useKeepScreenOn(receiver.isReceiving && !receiver.isCompleted)
 	return (
 		<ReceiverContext.Provider value={receiver}>
 			{children}

@@ -19,8 +19,26 @@ import {
 	usePairedDeviceEvents,
 } from './usePairedDeviceEvents'
 import { usePairingDataStore } from '@/store/pairing-data-store'
+import { holdScreenOn } from './use-keep-screen-on'
 
 const PAIRING_HOST_TTL_SECS = 180
+
+// The host stays open in the backend after the settings page unmounts, so its
+// screen-on hold lives here and ends with the window at the latest.
+let releaseHostHold: (() => void) | null = null
+let hostHoldTimer: number | undefined
+
+function endHostHold() {
+	window.clearTimeout(hostHoldTimer)
+	releaseHostHold?.()
+	releaseHostHold = null
+}
+
+function startHostHold() {
+	endHostHold()
+	releaseHostHold = holdScreenOn()
+	hostHoldTimer = window.setTimeout(endHostHold, PAIRING_HOST_TTL_SECS * 1000)
+}
 
 export function usePairing() {
 	const { t } = useTranslation()
@@ -72,6 +90,7 @@ export function usePairing() {
 				// The backend closes the pairing host once a peer completes the
 				// handshake, so the ticket is no longer valid.
 				if (pairingTicketRef.current != null) {
+					endHostHold()
 					setPairingTicket(null)
 					setHostExpiresIn(null)
 					setHostPairedCount((count) => count + 1)
@@ -85,6 +104,7 @@ export function usePairing() {
 			}
 
 			const expiredUnlisten = await listen('pairing-host-expired', () => {
+				endHostHold()
 				setPairingTicket(null)
 				setHostExpiresIn(null)
 				toastManager.add({
@@ -156,6 +176,7 @@ export function usePairing() {
 			const ticket = await startPairingHost({ ttlSecs: PAIRING_HOST_TTL_SECS })
 			setPairingTicket(ticket)
 			setHostExpiresIn(PAIRING_HOST_TTL_SECS)
+			startHostHold()
 			toastManager.add({
 				title: t('common:settings.devices.hostOpenedToast', {
 					seconds: PAIRING_HOST_TTL_SECS,
@@ -171,6 +192,7 @@ export function usePairing() {
 	const closeHostPairing = useCallback(async () => {
 		setPairingTicket(null)
 		setHostExpiresIn(null)
+		endHostHold()
 		await stopPairingHost()
 	}, [])
 
@@ -182,10 +204,12 @@ export function usePairing() {
 				throw new Error('Pairing node is not ready')
 			}
 			setIsJoining(true)
+			const release = holdScreenOn()
 			try {
 				await joinPairing(ticket.trim())
 				await hydrate()
 			} finally {
+				release()
 				setIsJoining(false)
 			}
 		},

@@ -15,7 +15,6 @@ import { Input } from '../../ui/input'
 import { Label } from '../../ui/label'
 import { toastManager } from '../../ui/toast'
 import { Frame, FrameDescription, FramePanel, FrameTitle } from '../../ui/frame'
-import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	deviceSubtitle,
@@ -328,10 +327,6 @@ export function DevicesSettings() {
 		renameDevice,
 		trustDevice,
 	} = usePairing()
-	// A locked phone suspends the app, and the other device can't reach it.
-	useKeepScreenOn(
-		(hostExpiresIn != null && hostExpiresIn > 0 && !!pairingTicket) || isJoining
-	)
 	const [joinOpen, setJoinOpen] = useState(false)
 	const [renameThisOpen, setRenameThisOpen] = useState(false)
 	const [renamePeerId, setRenamePeerId] = useState<string | null>(null)

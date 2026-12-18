@@ -1,5 +1,4 @@
 import { Square } from 'lucide-react'
-import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { IS_MOBILE } from '@/lib/platform'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { TransferProgress } from '../../types/transfer'
@@ -25,8 +24,6 @@ export function ReceivingActiveCard({
 	onStopReceiving,
 }: ReceivingActiveCardProps) {
 	const { t } = useTranslation()
-	// A locked phone suspends the app and stalls the download.
-	useKeepScreenOn(!isCompleted)
 
 	const getStatusText = () => {
 		if (isCompleted) return t('common:receiver.downloadCompleted')

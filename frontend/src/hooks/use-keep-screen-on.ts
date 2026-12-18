@@ -14,11 +14,18 @@ const BACKGROUND_WARN_MS = IS_IOS ? 10_000 : 120_000
 let holders = 0
 let hiddenAt: number | null = null
 let listening = false
+let queue: Promise<void> = Promise.resolve()
 
+/**
+ * The command is async, so back-to-back calls (StrictMode runs effects twice)
+ * could land out of order. Send them one at a time.
+ */
 function setScreenOn(enabled: boolean) {
-	invoke<void>('plugin:native-utils|set_keep_screen_on', { enabled }).catch(
-		(error) => console.warn('Failed to set keep-screen-on:', error)
-	)
+	queue = queue
+		.then(() =>
+			invoke<void>('plugin:native-utils|set_keep_screen_on', { enabled })
+		)
+		.catch((error) => console.warn('Failed to set keep-screen-on:', error))
 }
 
 /**
@@ -44,25 +51,34 @@ function onVisibilityChange() {
 }
 
 /**
- * Keeps a phone's screen on while `active`. Holders are counted, so a share
- * screen and a pairing dialog open together don't release each other.
- * No-op off mobile.
+ * Keeps a phone's screen on until the returned release runs (safe to call
+ * twice). Holders are counted, so a share and a pairing window open together
+ * don't release each other. No-op off mobile.
  */
+export function holdScreenOn(): () => void {
+	if (!IS_MOBILE) return () => {}
+	if (!listening) {
+		document.addEventListener('visibilitychange', onVisibilityChange)
+		listening = true
+	}
+	holders += 1
+	if (holders === 1) setScreenOn(true)
+	let released = false
+	return () => {
+		if (released) return
+		released = true
+		holders -= 1
+		if (holders === 0) {
+			hiddenAt = null
+			setScreenOn(false)
+		}
+	}
+}
+
+/** Holds the screen on while `active` and the caller stays mounted. */
 export function useKeepScreenOn(active: boolean): void {
 	useEffect(() => {
-		if (!active || !IS_MOBILE) return
-		if (!listening) {
-			document.addEventListener('visibilitychange', onVisibilityChange)
-			listening = true
-		}
-		holders += 1
-		if (holders === 1) setScreenOn(true)
-		return () => {
-			holders -= 1
-			if (holders === 0) {
-				hiddenAt = null
-				setScreenOn(false)
-			}
-		}
+		if (!active) return
+		return holdScreenOn()
 	}, [active])
 }
