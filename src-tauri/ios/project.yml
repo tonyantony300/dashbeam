@@ -7,9 +7,8 @@
 # changes: "Build Rust Code" runs through build-rust-code.sh so Xcode builds
 # get the nix dev shell, the Files app keys, and the ShareExtension target
 # (sources in ../../ios/ShareExtension) with the app group it shares with the
-# app, the app icon catalog and privacy manifest read from ../../ios
-# (gen/apple is gitignored), and -ObjC in the app's OTHER_LDFLAGS. Re-sync
-# with upstream when bumping @tauri-apps/cli.
+# app, and the app icon catalog and privacy manifest read from ../../ios
+# (gen/apple is gitignored). Re-sync with upstream when bumping @tauri-apps/cli.
 #
 # The app group is group.net.dashbeam.share, not group.<identifier>: app group
 # ids are global and group.com.dashbeam.desktop is taken by another team.
@@ -158,14 +157,6 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
-        # Plugin commands are `@objc` methods in Swift extensions, which
-        # compile to ObjC categories. Some toolchains (Xcode 26's SwiftPM)
-        # archive each Swift file as its own object, and the linker only loads
-        # objects something references by symbol, so an extension file nothing
-        # else calls into (e.g. NativeUtilsPlugin+Open.swift) was silently left
-        # out: "No command open_download_target found for plugin native-utils".
-        # -ObjC loads every object that defines a class or category.
-        OTHER_LDFLAGS: $(inherited) -ObjC
       groups: [app]
     dependencies:
       - target: ShareExtension

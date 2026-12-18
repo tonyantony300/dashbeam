@@ -72,3 +72,7 @@ extension NativeUtilsPlugin {
     accessedDownloadFolder = url
   }
 }
+
+// Keeps this file in the app: see keep_swift_extensions in ../../src/mobile.rs.
+@_cdecl("native_utils_link_download_folder")
+public func nativeUtilsLinkDownloadFolder() {}

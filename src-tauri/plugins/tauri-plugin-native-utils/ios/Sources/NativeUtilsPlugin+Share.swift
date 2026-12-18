@@ -104,3 +104,7 @@ extension NativeUtilsPlugin {
     }
   }
 }
+
+// Keeps this file in the app: see keep_swift_extensions in ../../src/mobile.rs.
+@_cdecl("native_utils_link_share")
+public func nativeUtilsLinkShare() {}
