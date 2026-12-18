@@ -177,6 +177,15 @@ async fn share(dir: &Path, name: &str, contents: &[u8]) -> SendResult {
         .expect("share")
 }
 
+/// What mDNS tells `observer` when it sees `peer`: its LAN addresses. CI
+/// runners block multicast, and a dial by id must not hang on n0 DNS.
+async fn sees_on_lan(observer: &NodeService, peer: &NodeService) {
+    observer
+        .learn_lan_addr_for_tests(peer.lan_addr_for_tests().await)
+        .await
+        .expect("learn the peer's LAN address");
+}
+
 /// A nearby pair request, retried until delivered: right after the agent
 /// starts, its address may not be discoverable yet.
 async fn request_pair(sender: &Sender, agent_id: &str) {
@@ -711,6 +720,7 @@ async fn pair_target_follows_a_rename() {
     let agent_dir = tempfile::tempdir().unwrap();
     let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
     let id = sender.id();
+    sees_on_lan(agent.node(), &sender.node).await;
     agent
         .node()
         .inject_identified_nearby_device_for_tests(&id)
@@ -747,6 +757,8 @@ async fn a_waiting_request_answers_to_its_own_name() {
     let agent = start_agent(agent_dir.path(), everyone(AgentConfig::default())).await;
     let agent_id = agent.identity().endpoint_id;
     let id = sender.id();
+    sees_on_lan(agent.node(), &sender.node).await;
+    sees_on_lan(&sender.node, agent.node()).await;
     agent
         .node()
         .inject_identified_nearby_device_for_tests(&id)

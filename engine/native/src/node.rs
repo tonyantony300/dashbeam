@@ -1973,6 +1973,31 @@ impl NodeService {
         Ok(())
     }
 
+    /// Test-only: this node's LAN addresses, what an mDNS sighting of it
+    /// carries (IPs, no relay). Pair with [`Self::learn_lan_addr_for_tests`].
+    #[doc(hidden)]
+    pub async fn lan_addr_for_tests(&self) -> iroh::EndpointAddr {
+        let endpoint = self.runtime.lock().await.endpoint.clone();
+        let mut addr = endpoint.addr();
+        apply_options(&mut addr, AddrInfoOptions::Addresses);
+        addr
+    }
+
+    /// Test-only: gives this node's address lookup `peer`'s LAN addresses, as
+    /// the mDNS lookup does for a device it sees. CI runners block multicast,
+    /// so without it a dial by id waits on n0 DNS, which may be slow or
+    /// unreachable there. Lost if the network is rebuilt.
+    #[doc(hidden)]
+    pub async fn learn_lan_addr_for_tests(&self, peer: iroh::EndpointAddr) -> anyhow::Result<()> {
+        anyhow::ensure!(peer.ip_addrs().next().is_some(), "peer has no LAN address");
+        let endpoint = self.runtime.lock().await.endpoint.clone();
+        endpoint
+            .address_lookup()
+            .context("endpoint has no address lookup registry")?
+            .add(iroh::address_lookup::memory::MemoryLookup::from_endpoint_info([peer]));
+        Ok(())
+    }
+
     /// Test-only: the `ObserveOutcome::Paired` branch of
     /// `spawn_lan_event_loop` — rediscovery must not tear down a live session.
     #[doc(hidden)]
