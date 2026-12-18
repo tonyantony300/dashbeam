@@ -53,6 +53,9 @@ function checkAndroidWebView(strings, minChrome) {
 	const show = () => {
 		const overlay = document.createElement('div')
 		overlay.setAttribute('role', 'alertdialog')
+		overlay.setAttribute('aria-modal', 'true')
+		overlay.setAttribute('aria-labelledby', 'webview-check-title')
+		overlay.setAttribute('aria-describedby', 'webview-check-body')
 		overlay.setAttribute('dir', lang === 'ar' || lang === 'fa' ? 'rtl' : 'ltr')
 		// No inset, gap or flex shorthand: none of them exist in old WebViews.
 		overlay.style.cssText =
@@ -66,10 +69,12 @@ function checkAndroidWebView(strings, minChrome) {
 		box.style.cssText = 'max-width:420px;text-align:center;'
 
 		const title = document.createElement('h1')
+		title.id = 'webview-check-title'
 		title.textContent = text('title')
 		title.style.cssText = 'font-size:20px;font-weight:600;margin:0 0 12px;'
 
 		const body = document.createElement('p')
+		body.id = 'webview-check-body'
 		body.textContent = text('body')
 		body.style.cssText =
 			'font-size:15px;line-height:1.5;margin:0 0 24px;color:#444444;'
