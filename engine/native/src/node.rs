@@ -56,6 +56,10 @@ pub const NEARBY_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
 const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);
 
+/// How long the peer has to acknowledge an invite's bytes before it counts as
+/// not delivered. Generous: a relayed path can take seconds per round trip.
+const INVITE_ACK_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Waits up to [`UNPAIRED_DIRECT_PATH_DEADLINE`] for `conn` to have a direct
 /// (non-relay) path. Not a LAN check — a successful hole punch counts too —
 /// but it shuts out strangers reaching us relay-only with just our endpoint id.
@@ -1576,6 +1580,20 @@ impl NodeService {
         if let Err(err) = write_message(&mut send, &invite).await {
 
             return Err(err).context("write Invite message");
+        }
+
+        // A write only fills the local buffer, and a session outlives a peer
+        // that vanished by up to the idle timeout: delivered means acked.
+        send.finish().context("finish Invite stream")?;
+        let acked = matches!(
+            tokio::time::timeout(INVITE_ACK_TIMEOUT, send.stopped()).await,
+            Ok(Ok(_))
+        );
+        if !acked {
+            // Most likely a dead session: close it so presence goes offline
+            // and the next attempt dials afresh.
+            conn.close(0u32.into(), b"invite not acknowledged");
+            return Ok(false);
         }
 
         // Hold the connection open in the background so the receiver can read

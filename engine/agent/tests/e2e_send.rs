@@ -564,6 +564,73 @@ async fn send_to_offline_device_waits_and_delivers_when_it_returns() {
     b.shutdown().await.unwrap();
 }
 
+/// A send right after the device vanished without closing (a phone losing its
+/// network), while this node still holds the dead session: the invite never
+/// arrives, so the send must hold for the device, not wait for an answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_into_a_dead_session_holds_for_the_device() {
+    // B runs on its own runtime so it can be dropped without closing anything.
+    let b_rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = start_agent(da.path(), named("Alpha", 600)).await;
+    let b_dir = db.path().to_path_buf();
+    let b = b_rt
+        .spawn(async move { start_agent(&b_dir, named("Bravo", 600)).await })
+        .await
+        .unwrap();
+    let (a_id, b_id) = (a.identity().endpoint_id, b.identity().endpoint_id);
+    a.node()
+        .set_authorized_peers(vec![b_id.clone()])
+        .await
+        .unwrap();
+    let (b2, a_id2) = (b.clone(), a_id.clone());
+    let ticket = b_rt
+        .spawn(async move {
+            b2.node().set_authorized_peers(vec![a_id2]).await.unwrap();
+            b2.node().pairing_ticket().unwrap()
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(DEADLINE, a.node().join_pairing(&ticket))
+        .await
+        .expect("join_pairing timed out")
+        .unwrap();
+    wait_for("both sides to store the pairing", || {
+        knows(&a, &b_id) && knows(&b, &a_id)
+    })
+    .await;
+    let (b2, a_id2) = (b.clone(), a_id.clone());
+    b_rt.spawn(async move { b2.node().trust_paired(&a_id2, true).unwrap() })
+        .await
+        .unwrap();
+    wait_for("A to see B online", || {
+        a.list_devices().unwrap().iter().any(|d| d.online)
+    })
+    .await;
+
+    // Silent: B's tasks and sockets go away; A gets no close.
+    b_rt.shutdown_background();
+    std::mem::forget(b);
+    assert!(a.list_devices().unwrap()[0].online, "A noticed too soon");
+
+    let src = tempfile::tempdir().unwrap();
+    let file = write(src.path(), "lost.txt", b"into the void");
+    let rec = a
+        .send_to_device("Bravo", vec![file], src.path().to_path_buf())
+        .await
+        .unwrap();
+    wait_for("the send to hold for the device", || {
+        status(&a, &rec.id) == TransferStatus::WaitingForDevice
+    })
+    .await;
+    a.cancel_transfer(&rec.id).await.unwrap();
+    a.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn send_to_offline_device_ends_unreachable_after_the_hold() {
     let a_cfg = AgentConfig {
