@@ -475,7 +475,12 @@
 		"installFailedDesc": "Güncelleme kurulamadı"
 	},
 	"android": {
-		"preparingFile": "Dosya hazırlanıyor..."
+		"preparingFile": "Dosya hazırlanıyor...",
+		"webviewOutdated": {
+			"title": "Android System WebView'i güncelleyin",
+			"body": "DashBeam, Android System WebView {{required}} veya daha yeni bir sürüm gerektirir; bu cihazda {{version}} sürümü var. Google Play'den veya cihazınızın uygulama mağazasından güncelleyin, ardından DashBeam'i yeniden açın.",
+			"continue": "Yine de devam et"
+		}
 	},
 	"footer": {
 		"relay": {

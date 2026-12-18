@@ -475,7 +475,12 @@
 		"installFailedDesc": "មិនអាចដំឡើងការអាប់ដេតបានទេ"
 	},
 	"android": {
-		"preparingFile": "កំពុងរៀបចំឯកសារ..."
+		"preparingFile": "កំពុងរៀបចំឯកសារ...",
+		"webviewOutdated": {
+			"title": "ធ្វើបច្ចុប្បន្នភាព Android System WebView",
+			"body": "DashBeam ត្រូវការ Android System WebView កំណែ {{required}} ឬថ្មីជាងនេះ ប៉ុន្តែឧបករណ៍នេះមានកំណែ {{version}}។ សូមធ្វើបច្ចុប្បន្នភាពវាពី Google Play ឬហាងកម្មវិធីនៃឧបករណ៍របស់អ្នក រួចបើក DashBeam ម្ដងទៀត។",
+			"continue": "បន្តទោះយ៉ាងណាក៏ដោយ"
+		}
 	},
 	"footer": {
 		"relay": {

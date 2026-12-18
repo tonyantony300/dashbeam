@@ -544,7 +544,12 @@
 		"portableDescription": "你正在运行的是便携版 ZIP 文件。无法自动更新 - 如需升级，请从 GitHub Releases 页面下载最新的便携版。"
 	},
 	"android": {
-		"preparingFile": "正在准备文件..."
+		"preparingFile": "正在准备文件...",
+		"webviewOutdated": {
+			"title": "请更新 Android System WebView",
+			"body": "DashBeam 需要 Android System WebView {{required}} 或更高版本，而此设备的版本为 {{version}}。请通过 Google Play 或设备的应用商店更新，然后重新打开 DashBeam。",
+			"continue": "仍然继续"
+		}
 	},
 	"notifications": {
 		"pairRequestTitle": "{{sender}} 想要配对",

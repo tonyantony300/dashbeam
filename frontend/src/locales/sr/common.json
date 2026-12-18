@@ -475,7 +475,12 @@
 		"installFailedDesc": "Није могуће инсталирати ажурирање"
 	},
 	"android": {
-		"preparingFile": "Priprema datoteke..."
+		"preparingFile": "Priprema datoteke...",
+		"webviewOutdated": {
+			"title": "Ажурирај Android System WebView",
+			"body": "DashBeam захтева Android System WebView верзије {{required}} или новије, а овај уређај има верзију {{version}}. Ажурирај га преко Google Play-а или продавнице апликација на уређају, па поново отвори DashBeam.",
+			"continue": "Ипак настави"
+		}
 	},
 	"footer": {
 		"relay": {

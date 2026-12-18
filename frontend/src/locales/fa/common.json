@@ -475,7 +475,12 @@
 		"installFailedDesc": "نصب به‌روزرسانی انجام نشد"
 	},
 	"android": {
-		"preparingFile": "در حال آماده‌سازی فایل..."
+		"preparingFile": "در حال آماده‌سازی فایل...",
+		"webviewOutdated": {
+			"title": "Android System WebView را به‌روزرسانی کنید",
+			"body": "DashBeam به Android System WebView نسخهٔ {{required}} یا جدیدتر نیاز دارد، اما این دستگاه نسخهٔ {{version}} را دارد. آن را از Google Play یا فروشگاه برنامهٔ دستگاه خود به‌روزرسانی کنید و سپس DashBeam را دوباره باز کنید.",
+			"continue": "در هر صورت ادامه بده"
+		}
 	},
 	"footer": {
 		"relay": {

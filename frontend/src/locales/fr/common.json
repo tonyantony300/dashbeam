@@ -587,7 +587,12 @@
 		"lastChecked": "Dernière vérification {{time}}"
 	},
 	"android": {
-		"preparingFile": "Préparation du fichier..."
+		"preparingFile": "Préparation du fichier...",
+		"webviewOutdated": {
+			"title": "Mettez à jour Android System WebView",
+			"body": "DashBeam nécessite Android System WebView {{required}} ou une version plus récente, et cet appareil dispose de la version {{version}}. Mettez-le à jour depuis Google Play ou la boutique d'applications de votre appareil, puis rouvrez DashBeam.",
+			"continue": "Continuer quand même"
+		}
 	},
 	"notifications": {
 		"pairRequestTitle": "{{sender}} souhaite s'appairer",

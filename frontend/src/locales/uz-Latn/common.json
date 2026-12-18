@@ -475,7 +475,12 @@
 		"installFailedDesc": "Yangilanishni o'rnatib bo'lmadi"
 	},
 	"android": {
-		"preparingFile": "Fayl tayyorlanmoqda..."
+		"preparingFile": "Fayl tayyorlanmoqda...",
+		"webviewOutdated": {
+			"title": "Android System WebView'ni yangilang",
+			"body": "DashBeam uchun Android System WebView {{required}} yoki undan yangi versiyasi kerak, bu qurilmada esa {{version}} versiyasi o'rnatilgan. Uni Google Play yoki qurilmangizdagi ilovalar do'konidan yangilang, so'ng DashBeam'ni qayta oching.",
+			"continue": "Baribir davom etish"
+		}
 	},
 	"footer": {
 		"relay": {

@@ -593,7 +593,12 @@
 		"lastChecked": "Last checked {{time}}"
 	},
 	"android": {
-		"preparingFile": "Preparing file..."
+		"preparingFile": "Preparing file...",
+		"webviewOutdated": {
+			"title": "Update Android System WebView",
+			"body": "DashBeam needs Android System WebView {{required}} or newer, and this device has version {{version}}. Update it from Google Play or your device's app store, then reopen DashBeam.",
+			"continue": "Continue anyway"
+		}
 	},
 	"notifications": {
 		"pairRequestTitle": "{{sender}} wants to pair",

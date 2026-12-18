@@ -591,7 +591,12 @@
 		"lastChecked": "Utolsó ellenőrzés: {{time}}"
 	},
 	"android": {
-		"preparingFile": "Fájl előkészítése..."
+		"preparingFile": "Fájl előkészítése...",
+		"webviewOutdated": {
+			"title": "Frissítsd az Android System WebView-t",
+			"body": "A DashBeamhez Android System WebView {{required}} vagy újabb verzió kell, ezen az eszközön pedig a(z) {{version}}. verzió van. Frissítsd a Google Playből vagy az eszközöd alkalmazásboltjából, majd nyisd meg újra a DashBeamet.",
+			"continue": "Folytatás így is"
+		}
 	},
 	"notifications": {
 		"pairRequestTitle": "{{sender}} párosítani szeretne",

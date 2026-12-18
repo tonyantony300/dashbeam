@@ -475,7 +475,12 @@
 		"installFailedDesc": "Não foi possível instalar a atualização"
 	},
 	"android": {
-		"preparingFile": "Preparando arquivo..."
+		"preparingFile": "Preparando arquivo...",
+		"webviewOutdated": {
+			"title": "Atualize o Android System WebView",
+			"body": "O DashBeam precisa do Android System WebView {{required}} ou mais recente, e este dispositivo tem a versão {{version}}. Atualize-o pelo Google Play ou pela loja de apps do seu dispositivo e abra o DashBeam novamente.",
+			"continue": "Continuar mesmo assim"
+		}
 	},
 	"footer": {
 		"relay": {

@@ -475,7 +475,12 @@
 		"installFailedDesc": "無法安裝更新"
 	},
 	"android": {
-		"preparingFile": "正在準備檔案..."
+		"preparingFile": "正在準備檔案...",
+		"webviewOutdated": {
+			"title": "請更新 Android System WebView",
+			"body": "DashBeam 需要 Android System WebView {{required}} 或更新版本，但這部裝置的版本是 {{version}}。請透過 Google Play 或裝置的應用程式商店更新，然後重新開啟 DashBeam。",
+			"continue": "仍要繼續"
+		}
 	},
 	"footer": {
 		"relay": {
