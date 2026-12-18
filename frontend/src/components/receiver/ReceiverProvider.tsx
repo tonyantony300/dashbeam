@@ -8,8 +8,11 @@ const ReceiverContext = createContext<UseReceiverReturn | null>(null)
 export function ReceiverProvider({ children }: { children: React.ReactNode }) {
 	const receiver = useReceiver()
 	// Held here, not in the receive card: the download carries on if the user
-	// opens settings, and a locked phone would stall it.
-	useKeepScreenOn(receiver.isReceiving && !receiver.isCompleted)
+	// opens settings, and a locked phone would stall it. On Android the files
+	// are still being copied out after `isCompleted`, until the export ends.
+	useKeepScreenOn(
+		receiver.isReceiving && (!receiver.isCompleted || receiver.isExportPending)
+	)
 	return (
 		<ReceiverContext.Provider value={receiver}>
 			{children}

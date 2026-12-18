@@ -18,6 +18,9 @@ import {
 import { Button } from '../ui/button'
 import { VerificationCode } from './VerificationCode'
 
+/** Long enough to read and accept the code; a silent peer isn't coming back. */
+const VERIFICATION_HOLD_MS = 2 * 60_000
+
 /**
  * The sender's half of first-contact verification: this device's own code —
  * the same string the receiver's dialog shows, derived independently from the
@@ -84,8 +87,9 @@ export function NearbyVerificationDialog() {
 		}
 	}, [target, clear])
 
-	// The other side can't answer a phone that locked and suspended.
-	useKeepScreenOn(IS_NEARBY_CAPABLE && target != null)
+	// The other side can't answer a phone that locked and suspended. Capped,
+	// since a peer that went offline never answers and the prompt stays up.
+	useKeepScreenOn(IS_NEARBY_CAPABLE && target != null, VERIFICATION_HOLD_MS)
 
 	if (!IS_NEARBY_CAPABLE) return null
 

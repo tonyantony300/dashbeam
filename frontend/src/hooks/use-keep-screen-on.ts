@@ -39,9 +39,10 @@ function onVisibilityChange() {
 	}
 	const awayMs = hiddenAt === null ? 0 : Date.now() - hiddenAt
 	hiddenAt = null
-	if (holders === 0) return
-	setScreenOn(true)
-	if (awayMs > BACKGROUND_WARN_MS) {
+	// Re-applied on every return, so a failed release can't leave the screen
+	// held after the work ends.
+	setScreenOn(holders > 0)
+	if (holders > 0 && awayMs > BACKGROUND_WARN_MS) {
 		toastManager.add({
 			title: i18n.t('common:mobileKeepOpen.backgroundTitle'),
 			description: i18n.t('common:mobileKeepOpen.backgroundDescription'),
@@ -75,10 +76,18 @@ export function holdScreenOn(): () => void {
 	}
 }
 
-/** Holds the screen on while `active` and the caller stays mounted. */
-export function useKeepScreenOn(active: boolean): void {
+/**
+ * Holds the screen on while `active` and the caller stays mounted, for at
+ * most `maxMs` when given (for waits that may never get an answer).
+ */
+export function useKeepScreenOn(active: boolean, maxMs?: number): void {
 	useEffect(() => {
 		if (!active) return
-		return holdScreenOn()
-	}, [active])
+		const release = holdScreenOn()
+		const timer = maxMs ? window.setTimeout(release, maxMs) : undefined
+		return () => {
+			window.clearTimeout(timer)
+			release()
+		}
+	}, [active, maxMs])
 }
