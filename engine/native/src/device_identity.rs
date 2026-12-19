@@ -478,8 +478,12 @@ pub fn needs_identity_heal(device: &PairedDevice) -> bool {
     has_fallback_name(device) || device.os.is_empty()
 }
 
-/// The name a failed pair-time identity probe leaves: the id's first 8 chars.
+/// The name a failed pair-time identity probe leaves: the id's first 8 chars
+/// (when not explicitly chosen by the user).
 fn has_fallback_name(device: &PairedDevice) -> bool {
+    if device.name_is_custom {
+        return false;
+    }
     let prefix: String = device.endpoint_id.chars().take(8).collect();
     device.display_name.eq_ignore_ascii_case(&prefix)
 }
@@ -875,6 +879,27 @@ mod heal_identity_tests {
             .expect("os still filled");
         assert_eq!(d.display_name, "My renamed box");
         assert_eq!(d.os, "macos");
+    }
+
+    #[test]
+    fn never_overwrites_custom_name_matching_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(fallback()).unwrap();
+        store.rename(ID, "cd409d03").unwrap();
+
+        let d = store
+            .heal_identity(ID, "A agent", "agent", "macos")
+            .unwrap()
+            .expect("os still filled");
+        assert_eq!(d.display_name, "cd409d03");
+        assert!(d.name_is_custom);
+        assert_eq!(d.os, "macos");
+        assert!(!needs_identity_heal(&d));
+        assert!(store
+            .heal_identity(ID, "Another name", "agent", "macos")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
