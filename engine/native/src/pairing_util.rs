@@ -100,17 +100,30 @@ pub fn spawn_relay_hint_announcer(endpoint: &Endpoint, conn: &Connection) {
 }
 
 /// Tells the paired peer on `conn` our current device identity (name, type,
-/// OS), now and whenever it changes, until the connection goes away. Holds
-/// only a weak handle, so a retired session still closes when its owner drops
-/// it.
-pub fn spawn_identity_announcer(identity: &DeviceIdentity, conn: &Connection) {
+/// OS), now and whenever it changes, until the connection goes away or the
+/// peer is no longer actively paired. Holds only a weak handle, so a retired
+/// session still closes when its owner drops it.
+pub fn spawn_identity_announcer(
+    identity: &DeviceIdentity,
+    paired_store: Arc<PairedDeviceStore>,
+    remote_endpoint_id: &str,
+    conn: &Connection,
+) {
     let mut rx = identity.watch_info();
+    let remote_endpoint_id = remote_endpoint_id.to_string();
     let conn = conn.weak_handle();
     tokio::spawn(async move {
         let mut sent: Option<DeviceInfo> = None;
         loop {
             let current = rx.borrow_and_update().clone();
             if sent.as_ref() != Some(&current) {
+                let still_paired = matches!(
+                    paired_store.get(&remote_endpoint_id),
+                    Ok(Some(device)) if device.pairing_status.is_active()
+                );
+                if !still_paired {
+                    return;
+                }
                 let Some(conn) = conn.upgrade() else {
                     return;
                 };

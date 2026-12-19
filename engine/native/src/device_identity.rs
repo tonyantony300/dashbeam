@@ -174,6 +174,9 @@ impl PairedDeviceStore {
         else {
             return Ok(None);
         };
+        if !existing.pairing_status.is_active() {
+            return Ok(None);
+        }
         let mut changed = false;
         if !existing.name_is_custom {
             if let Ok(name) = normalize_display_name(display_name) {
@@ -227,6 +230,9 @@ impl PairedDeviceStore {
         else {
             return Ok(None);
         };
+        if !existing.pairing_status.is_active() {
+            return Ok(None);
+        }
         let mut changed = false;
         if has_fallback_name(existing) {
             if let Ok(name) = normalize_display_name(display_name) {
@@ -1008,6 +1014,23 @@ mod remote_identity_update_tests {
             .update_remote_identity("missing", "Other", "laptop", "macos")
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn ignores_inactive_pairings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(paired_device("Original")).unwrap();
+        store.mark_unpaired_remotely(ID).unwrap();
+
+        assert!(store
+            .update_remote_identity(ID, "New Name", "desktop", "linux")
+            .unwrap()
+            .is_none());
+        let stored = store.get(ID).unwrap().unwrap();
+        assert_eq!(stored.display_name, "Original");
+        assert_eq!(stored.device_type, "laptop");
+        assert_eq!(stored.os, "macos");
     }
 
     #[test]

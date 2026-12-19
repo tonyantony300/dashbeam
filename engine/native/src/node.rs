@@ -633,7 +633,12 @@ impl ControlProtocol {
                     .register_inbound(&endpoint_id, conn.clone())
                     .await;
                 self.ctx.paired_connections.announce_home_relay(conn.clone());
-                crate::pairing_util::spawn_identity_announcer(&self.ctx.identity, &conn);
+                crate::pairing_util::spawn_identity_announcer(
+                    &self.ctx.identity,
+                    self.ctx.paired_store.clone(),
+                    &endpoint_id,
+                    &conn,
+                );
                 registered = true;
             }
 

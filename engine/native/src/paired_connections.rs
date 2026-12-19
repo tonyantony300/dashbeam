@@ -510,7 +510,7 @@ impl PairedConnectionManager {
             .context("write recognition")?;
 
         spawn_relay_hint_announcer(&endpoint, &conn);
-        spawn_identity_announcer(&self.identity, &conn);
+        spawn_identity_announcer(&self.identity, self.paired_store.clone(), endpoint_id, &conn);
 
         Ok(conn)
     }
