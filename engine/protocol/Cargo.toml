@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "sendme-protocol"
 version = "0.1.0"
 edition = "2021"
@@ -11,28 +11,70 @@ rust-version = "1.91"
 [lib]
 name = "protocol"
 
+[features]
+default = []
+# Nostr-backed discovery. Off by default: it pulls secp256k1 (k256) and a
+# websocket client, which a build that never uses the mode should not pay for.
+# The `DiscoveryModeOption::Nostr` variant stays unconditional so the shared
+# config parser keeps one shape on every target; without this feature
+# `build_discovery_mode("nostr")` returns an error instead of a dead mode.
+nostr-discovery = ["dep:k256", "dep:sha2", "dep:tokio-websockets"]
+
 [dependencies]
 anyhow = "1.0.75"
 data-encoding = "2.8.0"
 # Floor, not a pin: bytes < 1.11.1 has RUSTSEC-2026-0007.
 bytes = "1.11.1"
 derive_more = { version = "2.0.1", features = ["display", "from_str"] }
+# One `poll_fn`: the Nostr publisher polls a pinned change future alongside its
+# republish sleep so no change is lost while it is busy.
+futures-lite = "2"
 n0-future = "0.3"
 serde = { version = "1", features = ["derive"] }
 # Floor, not a pin: serde_json < 1.0.157 has RUSTSEC-2026-0649, -0650 and -0659.
 serde_json = "1.0.157"
+# Nostr discovery: record tags (SHA-256) and NIP-01 event ids.
+sha2 = { version = "0.11", optional = true }
 tracing = "0.1.40"
 url = "2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 iroh-blobs = { version = "0.105.0" }
 iroh = { version = "1.7.0", features = ["platform-verifier"] }
+# Nostr events are BIP-340 Schnorr over secp256k1. Native-only: the web build
+# has no Nostr discovery, so the wasm target does not pay for it.
+k256 = { version = "0.14", default-features = false, features = [
+    "schnorr",
+    "alloc",
+], optional = true }
+# Nostr relay transport. Already resolved via iroh.
+#
+# Deliberately webpki roots, not the platform verifier iroh uses for relays:
+# `rustls-platform-verifier` requires JNI initialisation on Android (a Kotlin
+# component plus `init_with_env`) before any verification, and this crate has no
+# Android entry point yet. Bundled Mozilla roots behave identically on every
+# target with no init. The cost is that a self-hosted relay needs a
+# publicly-trusted certificate; a private CA belongs on the `custom` pkarr path,
+# which trusts OS roots explicitly.
+tokio-websockets = { version = "0.13", default-features = false, features = [
+    "client",
+    "rustls-webpki-roots",
+], optional = true }
 # Direct dep only for the dyn ServerCertVerifier types iroh's TLS config takes; one
 # rustls 0.23.x resolves for both, so no exact pin is needed.
 # Floor, not a pin: rustls < 0.23.46 has RUSTSEC-2026-0346 to -0349.
-# default-features = false avoids an extra aws-lc-sys build; ring comes via iroh.
-rustls = { version = "0.23.46", default-features = false, features = ["std"] }
+# `ring` is enabled deliberately: both ring and aws-lc-rs reach the graph, and
+# with more than one crypto provider compiled rustls refuses to choose, so
+# `ClientConfig::builder()` panics unless a provider is installed. Enabling ring
+# here lets `nostr::wire` install it explicitly at first use.
+rustls = { version = "0.23.46", default-features = false, features = [
+    "std",
+    "ring",
+] }
 tokio = { version = "1.34.0", features = ["full"] }
+
+[dev-dependencies]
+tokio-websockets = { version = "0.13", default-features = false, features = ["server"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.3", features = ["wasm_js"] }

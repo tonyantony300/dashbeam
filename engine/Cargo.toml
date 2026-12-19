@@ -21,7 +21,9 @@ name = "engine"
 crate-type = ["lib", "staticlib"]
 
 [dependencies]
-protocol = { path = "protocol", package = "sendme-protocol" }
+protocol = { path = "protocol", package = "sendme-protocol", features = [
+    "nostr-discovery",
+] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 native = { path = "native", package = "sendme-native" }

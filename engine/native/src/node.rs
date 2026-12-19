@@ -2531,6 +2531,13 @@ async fn build_runtime(
     let custom_infra = matches!(discovery_mode, DiscoveryModeOption::Custom { .. })
         || matches!(relay_mode, RelayMode::Custom(_));
     let builder = match &discovery_mode {
+        DiscoveryModeOption::Nostr { relays } => {
+            protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
+                .address_lookup(protocol::nostr::NostrLookupBuilder::new(
+                    relays.clone(),
+                    identity.secret_key.clone(),
+                ))
+        }
         DiscoveryModeOption::Custom {
             pkarr_relay_url,
             dns_origin,
@@ -2547,6 +2554,9 @@ async fn build_runtime(
         DiscoveryModeOption::Default => {
             protocol::with_system_ca_if_custom(Endpoint::builder(presets::N0), custom_infra)
                 .address_lookup(PkarrPublisher::n0_dns())
+        }
+        DiscoveryModeOption::Disabled => {
+            protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
         }
     };
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AcceptPairedInviteResult } from '@/lib/invite-acceptance'
 import { isTextInvite, type PairedInvitePayload } from '@/lib/pairing-api'
 import { IS_ANDROID, IS_IOS, IS_WEB } from '@/lib/platform'
 import {
@@ -12,6 +13,9 @@ import {
 	supportsWebSaveLocationPicker,
 	type UnlistenFn,
 } from '@/lib/platform-api'
+import { loadIosDocumentsPath } from '@/lib/receive-save-path'
+import { isReceiveSessionBusy } from '@/lib/receive-session'
+import { KIND_TEXT } from '@/lib/text-item'
 import {
 	getWebPreviewErrorMessage,
 	isWebPreviewError,
@@ -22,33 +26,30 @@ import {
 	openDownloadTarget,
 	selectDownloadFolder,
 } from '@/plugins/nativeUtils'
-import { KIND_TEXT } from '@/lib/text-item'
-import { loadIosDocumentsPath } from '@/lib/receive-save-path'
 import { useAppSettingStore } from '@/store/app-setting'
 import { useReceivedMessageStore } from '@/store/received-message-store'
-import { useSupportPromptStore } from '@/store/support-prompt-store'
-import { isReceiveSessionBusy } from '@/lib/receive-session'
 import {
-	useReceiverActionsStore,
 	type AcceptPairedInviteOptions,
+	useReceiverActionsStore,
 } from '@/store/receiver-actions-store'
+import { useSupportPromptStore } from '@/store/support-prompt-store'
 import { useTransferTabStore } from '@/store/transfer-tab-store'
 import { useTranslation } from '../i18n/react-i18next-compat'
-import { getRelayConfigArg } from '../lib/relay'
 import { getDiscoveryConfigArg } from '../lib/discovery'
 import { ticketFromReceiveLink } from '../lib/receive-link'
+import { getRelayConfigArg } from '../lib/relay'
 import { sendSystemNotification } from '../lib/systemNotification'
+import {
+	parseCompletionPayload,
+	parseMessageCompletion,
+	parseProgressPayload,
+} from '../lib/transfer-events'
 import type {
 	TicketPreviewMetadata,
 	TransferMetadata,
 	TransferProgress,
 } from '../types/transfer'
 import type { AlertDialogState, AlertType } from '../types/ui'
-import {
-	parseCompletionPayload,
-	parseMessageCompletion,
-	parseProgressPayload,
-} from '../lib/transfer-events'
 
 /** Who an in-flight message receive is from, when an invite named them. */
 type MessageSender = { senderName: string; endpointId: string }
@@ -708,9 +709,11 @@ export function useReceiver(): UseReceiverReturn {
 			ticketValue: string,
 			subFolder?: string | null,
 			/** Set by a text invite; a pasted ticket relies on its preview. */
-			message?: { sender: MessageSender }
-		) => {
-			if (!ticketValue.trim()) return
+			message?: { sender: MessageSender },
+			/** Fires once the transfer IPC has been launched. */
+			onStarted?: () => void
+		): Promise<boolean> => {
+			if (!ticketValue.trim()) return false
 
 			// Read before the preview is reset below.
 			const asMessage =
@@ -750,7 +753,7 @@ export function useReceiver(): UseReceiverReturn {
 					savePathRef.current = outputPath
 				}
 
-				await invoke<string>('receive_file', {
+				const transfer = invoke<string>('receive_file', {
 					ticket: ticketValue.trim(),
 					outputPath,
 					treeUri: IS_ANDROID ? downloadsUriRef.current.trim() || null : null,
@@ -765,6 +768,9 @@ export function useReceiver(): UseReceiverReturn {
 					discovery: getDiscoveryConfigArg(),
 					asMessage,
 				})
+				onStarted?.()
+				await transfer
+				return true
 			} catch (error) {
 				// A receive that never finished never exports, so nothing is
 				// coming to clear the pending flag.
@@ -774,7 +780,7 @@ export function useReceiver(): UseReceiverReturn {
 					String(error) === 'cancelled' ||
 					String(error).endsWith(': cancelled')
 				)
-					return
+					return false
 
 				console.error('Failed to receive file:', error)
 				showAlert(
@@ -790,6 +796,7 @@ export function useReceiver(): UseReceiverReturn {
 				setIsReceiving(false)
 				setIsTransporting(false)
 				setIsCompleted(false)
+				return false
 			}
 		},
 		[previewMetadata, showAlert, t]
@@ -813,14 +820,14 @@ export function useReceiver(): UseReceiverReturn {
 		async (
 			invite: PairedInvitePayload,
 			options?: AcceptPairedInviteOptions
-		) => {
+		): Promise<AcceptPairedInviteResult> => {
 			if (isSessionBusy) {
 				showAlert(
 					t('common:receiver.receiveBusyTitle'),
 					t('common:receiver.receiveBusyDescription'),
 					'info'
 				)
-				return
+				return 'busy'
 			}
 
 			const isText = isTextInvite(invite)
@@ -848,6 +855,7 @@ export function useReceiver(): UseReceiverReturn {
 			previewRequestSeqRef.current += 1
 			setIsPreviewLoading(false)
 
+			let started = false
 			await receiveWithTicket(
 				invite.blob_ticket,
 				options?.subFolder ?? null,
@@ -858,8 +866,17 @@ export function useReceiver(): UseReceiverReturn {
 								endpointId: invite.remote_endpoint_id,
 							},
 						}
-					: undefined
+					: undefined,
+				() => {
+					started = true
+					try {
+						options?.onAccepted?.()
+					} catch (error) {
+						console.error('Failed to handle accepted invite:', error)
+					}
+				}
 			)
+			return started ? 'accepted' : 'failed'
 		},
 		[isSessionBusy, receiveWithTicket, showAlert, t]
 	)

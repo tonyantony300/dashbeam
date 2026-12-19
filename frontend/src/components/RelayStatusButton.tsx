@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { invoke } from '@/lib/platform-api'
+import { buildRelayStatusConfig } from '@/lib/relay-status'
+import { cn } from '@/lib/utils'
+import { useAppSettingStore } from '@/store/app-setting'
+import { LazyIcon } from './icons'
 import { buttonVariants } from './ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-import { LazyIcon } from './icons'
-import { useTranslation } from '@/i18n'
-import { buildRelayStatusConfig } from '@/lib/relay-status'
-import { useAppSettingStore } from '@/store/app-setting'
-import { cn } from '@/lib/utils'
 
 type RelayStatusKind = 'public' | 'custom' | 'disabled' | 'unavailable'
 
@@ -19,10 +19,18 @@ type RelayStatusResponse = {
 
 export function RelayStatusButton() {
 	const { t } = useTranslation()
-	const relayMode = useAppSettingStore((s) => s.relayMode)
-	const relayUrls = useAppSettingStore((s) => s.relayUrls)
-	const relayAuthToken = useAppSettingStore((s) => s.relayAuthToken)
-	const relayFallback = useAppSettingStore((s) => s.relayFallback)
+	const relayMode = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayMode
+	)
+	const relayUrls = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayUrls
+	)
+	const relayAuthToken = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayAuthToken
+	)
+	const relayFallback = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayFallback
+	)
 
 	const [status, setStatus] = useState<RelayStatusResponse | null>(null)
 	const [isLoading, setIsLoading] = useState(true)

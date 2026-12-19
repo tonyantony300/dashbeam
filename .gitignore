@@ -141,6 +141,8 @@ docs/*
 !docs/readme/**
 # User-facing; linked from README and the bug report template
 !docs/troubleshooting.md
+# Developer-facing design notes that ship with the code they describe
+!docs/nostr-discovery.md
 
 .github-reference/
 .github-reference-readest/

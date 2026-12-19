@@ -12,6 +12,12 @@ pub struct DiscoveryConfigArg {
     /// Empty / omitted keeps HTTPS pkarr resolve only.
     #[serde(default)]
     pub dns_origin: Option<String>,
+    /// Relays for `mode == "nostr"`. `None` means the field was omitted by
+    /// settings written before it existed and uses [`crate::nostr::DEFAULT_RELAYS`].
+    /// An explicit empty or all-blank list is rejected instead of silently
+    /// selecting the public default relays.
+    #[serde(default)]
+    pub nostr_relays: Option<Vec<String>>,
 }
 
 const MAX_DISCOVERY_URL_LENGTH: usize = 2048;
@@ -65,9 +71,7 @@ pub fn parse_pkarr_relay_url(url: &str) -> Result<url::Url, String> {
     match parsed.scheme() {
         "https" => Ok(parsed),
         "http" if is_loopback_discovery_host(host) => Ok(parsed),
-        "http" => {
-            Err("Plain HTTP discovery URLs are only allowed for loopback hosts".to_string())
-        }
+        "http" => Err("Plain HTTP discovery URLs are only allowed for loopback hosts".to_string()),
         _ => Err("Discovery (pkarr) URL scheme must be https or loopback http".to_string()),
     }
 }
@@ -101,9 +105,7 @@ pub fn parse_dns_origin(origin: Option<&str>) -> Result<Option<String>, String> 
         return Err("DNS origin must not contain whitespace or control characters".to_string());
     }
     if raw.contains("://") || raw.contains('/') || raw.contains('@') || raw.contains(':') {
-        return Err(
-            "DNS origin must be a hostname (e.g. example.com), not a URL".to_string(),
-        );
+        return Err("DNS origin must be a hostname (e.g. example.com), not a URL".to_string());
     }
 
     let without_dot = raw.trim_end_matches('.');
@@ -116,26 +118,24 @@ pub fn parse_dns_origin(origin: Option<&str>) -> Result<Option<String>, String> 
         return Err("DNS origin must be a hostname (e.g. example.com)".to_string());
     }
 
-    if !without_dot
-        .split('.')
-        .all(is_valid_dns_origin_label)
-    {
+    if !without_dot.split('.').all(is_valid_dns_origin_label) {
         return Err("DNS origin contains an invalid hostname label".to_string());
     }
 
     Ok(Some(without_dot.to_ascii_lowercase()))
 }
 
-pub fn build_discovery_mode(arg: Option<DiscoveryConfigArg>) -> Result<DiscoveryModeOption, String> {
+pub fn build_discovery_mode(
+    arg: Option<DiscoveryConfigArg>,
+) -> Result<DiscoveryModeOption, String> {
     match arg {
         None => Ok(DiscoveryModeOption::Default),
         Some(arg) => match arg.mode.as_str() {
             "default" => Ok(DiscoveryModeOption::Default),
             "custom" => {
-                let url = arg
-                    .pkarr_relay_url
-                    .as_deref()
-                    .ok_or_else(|| "A pkarr relay URL is required for custom discovery".to_string())?;
+                let url = arg.pkarr_relay_url.as_deref().ok_or_else(|| {
+                    "A pkarr relay URL is required for custom discovery".to_string()
+                })?;
                 let pkarr_relay_url = parse_pkarr_relay_url(url)?;
                 let dns_origin = parse_dns_origin(arg.dns_origin.as_deref())?;
                 Ok(DiscoveryModeOption::Custom {
@@ -143,39 +143,121 @@ pub fn build_discovery_mode(arg: Option<DiscoveryConfigArg>) -> Result<Discovery
                     dns_origin,
                 })
             }
+            "nostr" => {
+                if cfg!(target_arch = "wasm32") {
+                    return Err("Nostr discovery is not available in the browser build".to_string());
+                }
+                if !crate::nostr::ENABLED {
+                    return Err("Nostr discovery is not compiled into this build".to_string());
+                }
+                let relays = match arg.nostr_relays.as_deref() {
+                    Some(relays) => relays.to_vec(),
+                    None => crate::nostr::default_relays(),
+                };
+                let relays = crate::nostr::parse_relays(&relays)
+                    .map_err(|err| format!("Invalid Nostr discovery relay: {err}"))?;
+                if relays.is_empty() {
+                    return Err("Nostr discovery needs at least one relay".to_string());
+                }
+                Ok(DiscoveryModeOption::Nostr { relays })
+            }
             other => Err(format!("Invalid discovery mode: {other}")),
         },
     }
 }
 
+/// Fixed failure codes for one relay in a discover probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RelayProbeFailure {
+    TimedOut,
+    ConnectFailed,
+    PublishRejected,
+    PublishFailed,
+    QueryClosed,
+    QueryFailed,
+    NotFound,
+    InvalidRecord,
+    InternalError,
+}
+
+impl RelayProbeFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::TimedOut => "timed_out",
+            Self::ConnectFailed => "connect_failed",
+            Self::PublishRejected => "publish_rejected",
+            Self::PublishFailed => "publish_failed",
+            Self::QueryClosed => "query_closed",
+            Self::QueryFailed => "query_failed",
+            Self::NotFound => "not_found",
+            Self::InvalidRecord => "invalid_record",
+            Self::InternalError => "internal_error",
+        }
+    }
+}
+
+impl std::fmt::Display for RelayProbeFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+/// One relay's result in a Nostr discovery probe.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayProbeResult {
+    /// The relay accepted the probe publish *and* returned it on lookup.
+    pub ok: bool,
+    pub latency_ms: u64,
+    /// `None` when `ok`; a fixed failure code otherwise. Never carries the
+    /// relay URL or relay-supplied text.
+    pub error: Option<RelayProbeFailure>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyDiscoveryResponse {
-    pub url: Option<String>,
     pub latency_ms: u64,
+    /// Per-relay results for `mode == "nostr"`, in input order; empty for
+    /// pkarr modes. Never includes relay URLs or free-form errors.
+    #[serde(default)]
+    pub relays: Vec<RelayProbeResult>,
 }
 
-/// Checks a custom discovery server end to end: publishes a throwaway record
-/// (PUT) and reads it back (GET) over HTTPS. Talks only to that server — no
-/// relay, no n0 infra.
+/// Checks a discovery configuration end to end.
 ///
-/// Does not validate NS delegation / port 53 (`dns_origin`).
+/// - `custom`: publishes a throwaway record (PUT) and reads it back (GET) over
+///   HTTPS, against that server only â€” no relay, no n0 infra. Does not validate
+///   NS delegation / port 53 (`dns_origin`).
+/// - `nostr`: for every configured relay, publishes a throwaway record and reads
+///   it back, reporting each relay separately. One dead relay does not fail the
+///   probe as long as another answers.
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn verify_discovery(
-    arg: DiscoveryConfigArg,
-) -> Result<VerifyDiscoveryResponse, String> {
-    verify_discovery_within(arg, DISCOVERY_PROBE_TIMEOUT).await
+pub async fn verify_discovery(arg: DiscoveryConfigArg) -> Result<VerifyDiscoveryResponse, String> {
+    let mode = build_discovery_mode(Some(arg))?;
+    if let DiscoveryModeOption::Nostr { relays } = &mode {
+        #[cfg(feature = "nostr-discovery")]
+        {
+            return crate::nostr::probe_relays(relays, DISCOVERY_PROBE_TIMEOUT).await;
+        }
+        #[cfg(not(feature = "nostr-discovery"))]
+        {
+            let _ = relays;
+            return Err("Nostr discovery is not compiled into this build".to_string());
+        }
+    }
+    verify_discovery_within(mode, DISCOVERY_PROBE_TIMEOUT).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn verify_discovery_within(
-    arg: DiscoveryConfigArg,
+    mode: DiscoveryModeOption,
     deadline: Duration,
 ) -> Result<VerifyDiscoveryResponse, String> {
     use iroh::address_lookup::pkarr::{PkarrRelayClient, DEFAULT_PKARR_TTL};
     use iroh::address_lookup::{EndpointInfo, UserData};
 
-    let mode = build_discovery_mode(Some(arg))?;
     let DiscoveryModeOption::Custom {
         pkarr_relay_url, ..
     } = mode
@@ -184,28 +266,28 @@ async fn verify_discovery_within(
     };
 
     let tls = crate::tls_config::custom_infra_client_config()
-        .map_err(|e| format!("Failed to set up TLS: {e}"))?;
-    let client = PkarrRelayClient::new(pkarr_relay_url.clone(), tls, iroh::dns::DnsResolver::new());
+        .map_err(|_| "Failed to set up TLS for discovery verification".to_string())?;
+    let client = PkarrRelayClient::new(pkarr_relay_url, tls, iroh::dns::DnsResolver::new());
 
     // Fresh key per probe: the record is never looked up by anyone else. The
     // user-data tag tells a server operator what these records are.
     let secret_key = crate::types::probe_secret_key();
     let probe_tag: UserData = "dashbeam-discovery-check"
         .parse()
-        .map_err(|e| format!("Failed to build probe record: {e}"))?;
+        .map_err(|_| "Failed to build the discovery probe record".to_string())?;
     let packet = EndpointInfo::new(secret_key.public())
         .with_user_data(Some(probe_tag))
         .to_pkarr_signed_packet(&secret_key, DEFAULT_PKARR_TTL)
-        .map_err(|e| format!("Failed to build probe record: {e}"))?;
+        .map_err(|_| "Failed to build the discovery probe record".to_string())?;
 
     let started = Instant::now();
     let round_trip = async {
-        client
-            .publish(&packet)
-            .await
-            .map_err(|e| format!("Discovery server rejected the publish (PUT): {e}"))?;
-        client.resolve(secret_key.public()).await.map_err(|e| {
-            format!("Discovery server accepted the publish but lookup (GET) failed: {e}")
+        client.publish(&packet).await.map_err(|_| {
+            // Underlying errors embed the server URL and response text.
+            "Discovery server rejected the publish (PUT)".to_string()
+        })?;
+        client.resolve(secret_key.public()).await.map_err(|_| {
+            "Discovery server accepted the publish but lookup (GET) failed".to_string()
         })
     };
     let resolved = timeout(deadline, round_trip).await.map_err(|_| {
@@ -219,8 +301,8 @@ async fn verify_discovery_within(
     }
 
     Ok(VerifyDiscoveryResponse {
-        url: Some(pkarr_relay_url.to_string()),
         latency_ms: started.elapsed().as_millis() as u64,
+        relays: Vec::new(),
     })
 }
 
@@ -237,6 +319,7 @@ mod tests {
             mode: "default".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect("default mode should parse");
         assert!(matches!(mode, DiscoveryModeOption::Default));
@@ -248,6 +331,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://dns.example.com/pkarr".to_string()),
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect("custom https should parse");
         match mode {
@@ -268,6 +352,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://example.com/pkarr".to_string()),
             dns_origin: Some("Example.COM.".to_string()),
+            nostr_relays: None,
         }))
         .expect("custom with origin should parse");
         match mode {
@@ -284,6 +369,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect_err("custom without url should fail");
         assert!(err.contains("pkarr relay URL is required"));
@@ -295,6 +381,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("http://dns.example.com/pkarr".to_string()),
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect_err("plain http non-loopback should fail");
         assert!(err.contains("loopback"));
@@ -306,6 +393,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("http://127.0.0.1:8080/pkarr".to_string()),
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect("loopback http should parse");
         assert!(matches!(mode, DiscoveryModeOption::Custom { .. }));
@@ -317,6 +405,7 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some("https://user:pass@dns.example.com/pkarr".to_string()),
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect_err("embedded credentials should fail");
         assert!(err.contains("username or password"));
@@ -329,6 +418,7 @@ mod tests {
             mode: "nope".to_string(),
             pkarr_relay_url: None,
             dns_origin: None,
+            nostr_relays: None,
         }))
         .expect_err("invalid mode should fail");
         assert!(err.contains("Invalid discovery mode"));
@@ -355,6 +445,8 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::{TcpListener, TcpStream};
 
+        pub const SERVER_SENTINEL: &str = "https://pkarr-sentinel.invalid/SECRET_SERVER_TEXT";
+
         pub type Requests = Arc<Mutex<Vec<(String, String)>>>;
 
         pub async fn spawn(put_status: u16) -> (String, Requests) {
@@ -372,7 +464,13 @@ mod tests {
             let seen = requests.clone();
             tokio::spawn(async move {
                 while let Ok((socket, _)) = listener.accept().await {
-                    tokio::spawn(handle(socket, put_status, delay, seen.clone(), store.clone()));
+                    tokio::spawn(handle(
+                        socket,
+                        put_status,
+                        delay,
+                        seen.clone(),
+                        store.clone(),
+                    ));
                 }
             });
             (url, requests)
@@ -423,7 +521,7 @@ mod tests {
                     store.lock().unwrap().insert(path, body);
                     (200, Vec::new())
                 }
-                "PUT" => (put_status, Vec::new()),
+                "PUT" => (put_status, SERVER_SENTINEL.as_bytes().to_vec()),
                 "GET" => match store.lock().unwrap().get(&path) {
                     Some(stored) => (200, stored.clone()),
                     None => (404, Vec::new()),
@@ -445,22 +543,30 @@ mod tests {
             mode: "custom".to_string(),
             pkarr_relay_url: Some(url.to_string()),
             dns_origin: None,
+            nostr_relays: None,
         }
     }
 
-    /// The test must exercise the self-hosted server itself — publish and
-    /// lookup — not merely whether some relay is reachable.
+    /// The test must exercise the self-hosted server itself â€” publish and
+    /// lookup â€” not merely whether some relay is reachable.
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn verify_discovery_publishes_then_resolves_on_the_custom_server() {
         let (url, requests) = pkarr_server::spawn(200).await;
 
-        verify_discovery(custom_discovery_arg(&url))
+        let response = verify_discovery(custom_discovery_arg(&url))
             .await
             .expect("a working pkarr server should verify");
+        let rendered = serde_json::to_string(&response).expect("serialize response");
+        assert!(!rendered.contains("127.0.0.1"), "{rendered}");
+        assert!(!rendered.contains(&url), "{rendered}");
 
         let requests = requests.lock().unwrap().clone();
-        assert_eq!(requests.len(), 2, "expected one PUT and one GET: {requests:?}");
+        assert_eq!(
+            requests.len(),
+            2,
+            "expected one PUT and one GET: {requests:?}"
+        );
         assert_eq!(requests[0].0, "PUT");
         assert_eq!(requests[1].0, "GET");
         assert!(requests[0].1.starts_with("/pkarr/"));
@@ -478,6 +584,29 @@ mod tests {
         assert!(err.contains("publish"), "unexpected error: {err}");
     }
 
+    /// A rejecting pkarr server's response body and the discovery URL must
+    /// never be echoed into the command error shown to the user or logged.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn custom_verification_errors_never_echo_server_url_or_body() {
+        let (url, _requests) = pkarr_server::spawn(500).await;
+        let err = verify_discovery(custom_discovery_arg(&url))
+            .await
+            .expect_err("a rejected publish must not verify");
+        for needle in [
+            url.as_str(),
+            "127.0.0.1",
+            pkarr_server::SERVER_SENTINEL,
+            "SECRET_SERVER_TEXT",
+            "pkarr-sentinel.invalid",
+        ] {
+            assert!(
+                !err.contains(needle),
+                "custom verification leaked {needle:?}: {err}"
+            );
+        }
+    }
+
     /// One deadline covers PUT + GET, so a slow server can't double the wait.
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
@@ -485,7 +614,8 @@ mod tests {
         let step = Duration::from_millis(300);
         let (url, _requests) = pkarr_server::spawn_with_delay(200, step).await;
 
-        let err = verify_discovery_within(custom_discovery_arg(&url), Duration::from_millis(500))
+        let mode = build_discovery_mode(Some(custom_discovery_arg(&url))).expect("custom mode");
+        let err = verify_discovery_within(mode, Duration::from_millis(500))
             .await
             .expect_err("two 300ms steps must not fit a 500ms deadline");
         assert!(err.contains("Timed out"), "unexpected error: {err}");
@@ -496,5 +626,124 @@ mod tests {
         assert_eq!(parse_dns_origin(None).unwrap(), None);
         assert_eq!(parse_dns_origin(Some("")).unwrap(), None);
         assert_eq!(parse_dns_origin(Some("   ")).unwrap(), None);
+    }
+
+    fn nostr_arg(relays: &[&str]) -> DiscoveryConfigArg {
+        DiscoveryConfigArg {
+            mode: "nostr".to_string(),
+            pkarr_relay_url: None,
+            dns_origin: None,
+            nostr_relays: Some(relays.iter().map(|r| r.to_string()).collect()),
+        }
+    }
+
+    fn nostr_arg_without_relays() -> DiscoveryConfigArg {
+        DiscoveryConfigArg {
+            mode: "nostr".to_string(),
+            pkarr_relay_url: None,
+            dns_origin: None,
+            nostr_relays: None,
+        }
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[test]
+    fn nostr_mode_parses_a_relay_list() {
+        let mode =
+            build_discovery_mode(Some(nostr_arg(&["wss://nos.lol", "wss://relay.ditto.pub"])))
+                .expect("nostr mode should parse");
+        match mode {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), 2);
+                assert!(relays.iter().all(|r| r.scheme() == "wss"));
+            }
+            other => panic!("expected nostr mode, got {other:?}"),
+        }
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[test]
+    fn nostr_mode_defaults_to_the_prefilled_relays_when_the_field_is_omitted() {
+        let mode = build_discovery_mode(Some(nostr_arg_without_relays()))
+            .expect("omitted relay list should use the defaults");
+        match mode {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), crate::nostr::DEFAULT_RELAYS.len());
+            }
+            other => panic!("expected nostr mode, got {other:?}"),
+        }
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[test]
+    fn nostr_mode_rejects_an_explicit_empty_or_all_blank_relay_list() {
+        let raw = r#"{"mode":"nostr","pkarr_relay_url":null,"dns_origin":null,"nostr_relays":[]}"#;
+        let explicit_empty: DiscoveryConfigArg =
+            serde_json::from_str(raw).expect("must deserialize");
+        let err = build_discovery_mode(Some(explicit_empty))
+            .expect_err("an explicit empty list must not select the public defaults");
+        assert!(
+            err.contains("at least one relay"),
+            "unexpected error: {err}"
+        );
+
+        let err = build_discovery_mode(Some(nostr_arg(&["", "   "])))
+            .expect_err("an all-blank list must not select the public defaults");
+        assert!(err.contains("relay 1"), "unexpected error: {err}");
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[test]
+    fn nostr_mode_rejects_plain_ws_and_garbage() {
+        let err = build_discovery_mode(Some(nostr_arg(&["ws://relay.example.com"])))
+            .expect_err("plain ws to a remote host must fail");
+        assert!(err.contains("wss"), "{err}");
+        assert!(build_discovery_mode(Some(nostr_arg(&["not a url"]))).is_err());
+    }
+
+    #[test]
+    fn old_settings_without_nostr_relays_still_parse() {
+        // The load-bearing case: a settings file written before the field
+        // existed must not fail to deserialize.
+        let raw = r#"{"mode":"nostr","pkarr_relay_url":null,"dns_origin":null}"#;
+        let arg: DiscoveryConfigArg = serde_json::from_str(raw).expect("must deserialize");
+        assert!(arg.nostr_relays.is_none());
+        if crate::nostr::ENABLED {
+            assert!(matches!(
+                build_discovery_mode(Some(arg)),
+                Ok(DiscoveryModeOption::Nostr { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn custom_and_default_still_build() {
+        let custom = build_discovery_mode(Some(DiscoveryConfigArg {
+            mode: "custom".to_string(),
+            pkarr_relay_url: Some("https://dns.example.com/pkarr".to_string()),
+            dns_origin: None,
+            nostr_relays: None,
+        }));
+        assert!(matches!(custom, Ok(DiscoveryModeOption::Custom { .. })));
+        let default = build_discovery_mode(Some(DiscoveryConfigArg {
+            mode: "default".to_string(),
+            pkarr_relay_url: None,
+            dns_origin: None,
+            nostr_relays: None,
+        }));
+        assert!(matches!(default, Ok(DiscoveryModeOption::Default)));
+    }
+
+    #[cfg(feature = "nostr-discovery")]
+    #[tokio::test]
+    async fn verify_discovery_probes_every_nostr_relay() {
+        use crate::nostr::testing::FakeRelay;
+        let good = FakeRelay::spawn().await;
+        let response = verify_discovery(nostr_arg(&["ws://127.0.0.1:1", &good.url]))
+            .await
+            .expect("one healthy relay must verify");
+        assert_eq!(response.relays.len(), 2);
+        assert!(response.relays.iter().any(|r| r.ok));
+        assert!(response.relays.iter().any(|r| !r.ok));
     }
 }

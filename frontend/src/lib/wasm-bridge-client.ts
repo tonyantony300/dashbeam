@@ -1,10 +1,9 @@
-import { dispatchWebEvent } from './web-event-bus'
 import type { RelayConfigArg } from './relay-config'
+import { dispatchWebEvent } from './web-event-bus'
 
 type WasmBridgeModule = typeof import('wasm-bridge-engine')
 
 export type VerifyRelaysResponse = {
-	url: string | null
 	latencyMs: number
 }
 

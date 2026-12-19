@@ -1,21 +1,37 @@
-import { useState, type ChangeEvent } from 'react'
+import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
+import {
+	type ChangeEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from 'react'
 import { invoke } from '@/lib/platform-api'
-import { AlertCircle, Check, Loader2 } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
-import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
-import { IS_WEB } from '../../../lib/platform'
-import { useAppSettingStore } from '../../../store/app-setting'
-import { DISCOVERY_DOCS_LINK } from '../../../lib/version'
+import {
+	DEFAULT_NOSTR_RELAYS,
+	type DiscoveryMode,
+	relayProbeFailureMessageKey,
+	type VerifyDiscoveryResponse,
+} from '../../../lib/discovery'
 import {
 	DISCOVERY_URL_INVALID_MESSAGE_KEY,
 	DNS_ORIGIN_INVALID_MESSAGE_KEY,
-	MAX_DISCOVERY_URL_LENGTH,
-	MAX_DNS_ORIGIN_LENGTH,
 	isValidDiscoveryUrl,
 	isValidDnsOrigin,
+	isValidNostrRelayUrl,
+	MAX_DISCOVERY_URL_LENGTH,
+	MAX_DNS_ORIGIN_LENGTH,
+	MAX_NOSTR_RELAY_URL_LENGTH,
+	MAX_NOSTR_RELAYS,
+	NOSTR_RELAY_INVALID_MESSAGE_KEY,
 } from '../../../lib/discovery-url-validation'
-import type { VerifyDiscoveryResponse } from '../../../lib/discovery'
+import { relayDraftToCommit } from '../../../lib/nostr-relay-settings'
+import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
+import { IS_WEB } from '../../../lib/platform'
 import { cn } from '../../../lib/utils'
+import { DISCOVERY_DOCS_LINK } from '../../../lib/version'
+import { useAppSettingStore } from '../../../store/app-setting'
 import { Button } from '../../ui/button'
 import {
 	Frame,
@@ -57,22 +73,73 @@ function sanitizeDnsOriginInput(value: string): string {
 	return sanitized.join('')
 }
 
-// Self-hosted discovery (a custom pkarr relay) is only wired up on native
-// platforms for v1; browsers always use the default n0 discovery.
+function sanitizeRelayUrlInput(value: string): string {
+	const sanitized: string[] = []
+	for (const char of value) {
+		if (isDisallowedUrlChar(char)) continue
+		sanitized.push(char)
+		if (sanitized.length >= MAX_NOSTR_RELAY_URL_LENGTH) break
+	}
+	return sanitized.join('')
+}
+
+type RelayProbeState = 'idle' | 'ok' | 'failed'
+
+// Self-hosted and Nostr discovery are only wired up on native platforms for
+// v1; browsers always use the default discovery.
 export function DiscoverySettings() {
 	const { t } = useTranslation()
-	const discoveryMode = useAppSettingStore((s) => s.discoveryMode)
-	const pkarrRelayUrl = useAppSettingStore((s) => s.pkarrRelayUrl)
-	const dnsOrigin = useAppSettingStore((s) => s.dnsOrigin)
+	const discoveryMode = useAppSettingStore((s) => s.networkDraft.discoveryMode)
+	const pkarrRelayUrl = useAppSettingStore((s) => s.networkDraft.pkarrRelayUrl)
+	const dnsOrigin = useAppSettingStore((s) => s.networkDraft.dnsOrigin)
+	const nostrRelays = useAppSettingStore((s) => s.networkDraft.nostrRelays)
 	const setDiscoveryMode = useAppSettingStore((s) => s.setDiscoveryMode)
 	const setPkarrRelayUrl = useAppSettingStore((s) => s.setPkarrRelayUrl)
 	const setDnsOrigin = useAppSettingStore((s) => s.setDnsOrigin)
+	const setNostrRelays = useAppSettingStore((s) => s.setNostrRelays)
 
-	const [isTesting, setIsTesting] = useState(false)
+	// Raw editor rows, including blank placeholders and incomplete values. Only a
+	// complete, valid list is committed to the store, so clearing the last relay
+	// stays local instead of persisting `['']` and falling back to public relays.
+	const [relayDraft, setRelayDraft] = useState<string[]>(() =>
+		nostrRelays.length > 0 ? [...nostrRelays] : ['']
+	)
+
 	const [verifyStatus, setVerifyStatus] = useState<'idle' | 'ok' | 'failed'>(
 		'idle'
 	)
+	const [verifyResult, setVerifyResult] =
+		useState<VerifyDiscoveryResponse | null>(null)
 
+	// The probe that currently owns the busy state, or `null`. Generation alone
+	// cannot release it: a probe invalidated mid-flight would leave "Test
+	// connection" disabled, and a late release could clear a newer probe's
+	// spinner.
+	const [activeProbe, setActiveProbe] = useState(0)
+	// Bumped whenever the form changes underneath a probe. A probe that finishes
+	// after that must not paint its result onto a different configuration: switching
+	// mode mid-test used to leave a "verified" tick on a URL nobody tested.
+	const probeGeneration = useRef(0)
+	const nextProbeId = useRef(0)
+	// Last store value this editor wrote or observed, so hydration/external
+	// changes refresh the draft without discarding blank rows on our own commit.
+	const lastCommittedRelaysRef = useRef(nostrRelays)
+	const invalidateProbe = useCallback(() => {
+		probeGeneration.current += 1
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+		setActiveProbe(0)
+	}, [])
+	useEffect(() => {
+		if (lastCommittedRelaysRef.current === nostrRelays) return
+		lastCommittedRelaysRef.current = nostrRelays
+		setRelayDraft(nostrRelays.length > 0 ? [...nostrRelays] : [''])
+		invalidateProbe()
+	}, [nostrRelays, invalidateProbe])
+	const releaseProbe = (probe: number) => {
+		setActiveProbe((owner) => (owner === probe ? 0 : owner))
+	}
+	const isTesting = activeProbe !== 0
 	if (IS_WEB) return null
 
 	const trimmed = pkarrRelayUrl.trim()
@@ -82,22 +149,85 @@ export function DiscoverySettings() {
 	const isOriginInvalid =
 		trimmedOrigin.length > 0 && !isValidDnsOrigin(trimmedOrigin)
 
+	const meaningfulRelays = relayDraft.filter((url) => url.trim().length > 0)
+	const isRelayListEmpty = meaningfulRelays.length === 0
+	const hasInvalidRelay = meaningfulRelays.some(
+		(url) => !isValidNostrRelayUrl(url)
+	)
+	const relayResults = verifyResult?.relays ?? []
+	// Results come back in the same order as the submitted (non-empty) relay
+	// rows. Match by ordinal instead of echoing relay URLs into the response.
+	const relayResultAt = (rowIndex: number, trimmedUrl: string) => {
+		if (trimmedUrl.length === 0) return undefined
+		const ordinal = relayDraft
+			.slice(0, rowIndex)
+			.filter((url) => url.trim().length > 0).length
+		return relayResults[ordinal]
+	}
+
+	const commitRelayDraft = (next: string[]) => {
+		const committed = relayDraftToCommit(next)
+		if (committed === null) return
+		lastCommittedRelaysRef.current = committed
+		setNostrRelays(committed)
+	}
+
+	const updateRelayDraft = (next: string[]) => {
+		setRelayDraft(next)
+		commitRelayDraft(next)
+		invalidateProbe()
+	}
+
 	const handleModeChange = (value: string) => {
-		setDiscoveryMode(value as 'default' | 'custom')
-		setVerifyStatus('idle')
+		const next = value as DiscoveryMode
+		if (next === 'nostr') {
+			if (nostrRelays.some((url) => url.trim().length > 0)) {
+				// Re-entering the mode shows the applied list again, dropping an
+				// abandoned incomplete draft.
+				setRelayDraft([...nostrRelays])
+			} else if (relayDraft.every((url) => url.trim().length === 0)) {
+				// Seed the editable defaults on first pick; an empty list would make
+				// the mode look broken.
+				const seeded = [...DEFAULT_NOSTR_RELAYS]
+				setRelayDraft(seeded)
+				commitRelayDraft(seeded)
+			}
+		}
+		setDiscoveryMode(next)
+		invalidateProbe()
+	}
+
+	const updateRelayAt = (index: number, value: string) => {
+		const next = [...relayDraft]
+		next[index] = sanitizeRelayUrlInput(value)
+		updateRelayDraft(next)
+	}
+
+	const removeRelayAt = (index: number) => {
+		const next = relayDraft.filter((_, i) => i !== index)
+		updateRelayDraft(next.length > 0 ? next : [''])
+	}
+
+	const addRelayRow = () => {
+		if (relayDraft.length >= MAX_NOSTR_RELAYS) return
+		setRelayDraft([...relayDraft, ''])
 	}
 
 	const updateUrl = (value: string) => {
 		setPkarrRelayUrl(sanitizeUrlInput(value))
-		setVerifyStatus('idle')
+		invalidateProbe()
 	}
 
 	const updateDnsOrigin = (value: string) => {
 		setDnsOrigin(sanitizeDnsOriginInput(value))
-		setVerifyStatus('idle')
+		invalidateProbe()
 	}
 
 	const handleTestConnection = async () => {
+		if (discoveryMode === 'nostr') {
+			await testNostrDiscovery()
+			return
+		}
 		if (!isValidFormat || isOriginInvalid) {
 			toastManager.add({
 				title: t('settings.network.discovery.verifyFailed'),
@@ -109,8 +239,12 @@ export function DiscoverySettings() {
 			return
 		}
 
-		setIsTesting(true)
+		nextProbeId.current += 1
+		const probe = nextProbeId.current
+		setActiveProbe(probe)
+		const generation = probeGeneration.current
 		setVerifyStatus('idle')
+		setVerifyResult(null)
 		try {
 			const result = await invoke<VerifyDiscoveryResponse>('verify_discovery', {
 				discovery: {
@@ -119,18 +253,18 @@ export function DiscoverySettings() {
 					dns_origin: trimmedOrigin.length > 0 ? trimmedOrigin : null,
 				},
 			})
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('ok')
+			setVerifyResult(result)
 			toastManager.add({
 				title: t('settings.network.discovery.verifySuccess'),
-				description: result.url
-					? t('settings.network.discovery.verifySuccessDesc', {
-							url: result.url,
-							latency: result.latencyMs,
-						})
-					: t('settings.network.discovery.verifySuccessDescGeneric'),
+				description: t('settings.network.discovery.verifySuccessDescGeneric'),
 				type: 'success',
 			})
 		} catch (error) {
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
 			setVerifyStatus('failed')
 			toastManager.add({
 				title: t('settings.network.discovery.verifyFailed'),
@@ -138,9 +272,74 @@ export function DiscoverySettings() {
 				type: 'error',
 			})
 		} finally {
-			setIsTesting(false)
+			// Release the busy state only if this probe still owns it: a form
+			// change already released it, and a newer probe must keep its spinner.
+			releaseProbe(probe)
 		}
 	}
+
+	async function testNostrDiscovery() {
+		if (isRelayListEmpty || hasInvalidRelay) {
+			toastManager.add({
+				title: t('settings.network.discovery.verifyFailed'),
+				description: isRelayListEmpty
+					? t('settings.network.discovery.nostrNoRelaysHint')
+					: t(NOSTR_RELAY_INVALID_MESSAGE_KEY),
+				type: 'error',
+			})
+			return
+		}
+
+		nextProbeId.current += 1
+		const probe = nextProbeId.current
+		setActiveProbe(probe)
+		const generation = probeGeneration.current
+		setVerifyStatus('idle')
+		setVerifyResult(null)
+		try {
+			const result = await invoke<VerifyDiscoveryResponse>('verify_discovery', {
+				discovery: {
+					mode: 'nostr',
+					pkarr_relay_url: null,
+					dns_origin: null,
+					nostr_relays: meaningfulRelays.map((url) => url.trim()),
+				},
+			})
+			const healthy = result.relays?.filter((r) => r.ok).length ?? 0
+			const total = result.relays?.length ?? meaningfulRelays.length
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
+			setVerifyStatus('ok')
+			setVerifyResult(result)
+			toastManager.add({
+				title: t('settings.network.discovery.verifySuccess'),
+				description: t('settings.network.discovery.nostrVerifySuccessDesc', {
+					healthy,
+					total,
+					latency: result.latencyMs,
+				}),
+				type: healthy === total ? 'success' : 'error',
+			})
+		} catch (error) {
+			// Only apply this result if the form has not changed since the probe began.
+			if (generation !== probeGeneration.current) return
+			setVerifyStatus('failed')
+			toastManager.add({
+				title: t('settings.network.discovery.verifyFailed'),
+				description: String(error),
+				type: 'error',
+			})
+		} finally {
+			// Same ownership rule as the custom probe: a form change released
+			// the spinner already, and a newer probe keeps its own.
+			releaseProbe(probe)
+		}
+	}
+
+	const canTest =
+		discoveryMode === 'nostr'
+			? !isTesting && !isRelayListEmpty && !hasInvalidRelay
+			: !isTesting && discoveryMode === 'custom' && !isOriginInvalid
 
 	return (
 		<Frame>
@@ -192,6 +391,22 @@ export function DiscoverySettings() {
 								>
 									{t('settings.network.discovery.docsLink')}
 								</a>
+							</div>
+						</div>
+					</button>
+
+					<button
+						type="button"
+						onClick={() => handleModeChange('nostr')}
+						className="flex cursor-pointer items-start gap-3 text-left"
+					>
+						<RadioGroupItem value="nostr" className="mt-0.5" />
+						<div>
+							<div className="text-sm font-medium">
+								{t('settings.network.discovery.modeNostr')}
+							</div>
+							<div className="text-sm text-muted-foreground">
+								{t('settings.network.discovery.modeNostrDesc')}
 							</div>
 						</div>
 					</button>
@@ -269,14 +484,113 @@ export function DiscoverySettings() {
 						</FrameDescription>
 					</div>
 				)}
+
+				{discoveryMode === 'nostr' && (
+					<div className="space-y-4 rounded-lg border border-border p-4">
+						<div className="space-y-2">
+							<Label>{t('settings.network.discovery.nostrRelaysLabel')}</Label>
+							<FrameDescription>
+								{t('settings.network.discovery.nostrRelaysDescription')}
+							</FrameDescription>
+						</div>
+
+						<div className="space-y-2">
+							{relayDraft.map((relayUrl, index) => {
+								const relayTrimmed = relayUrl.trim()
+								const relayInvalid =
+									relayTrimmed.length > 0 && !isValidNostrRelayUrl(relayTrimmed)
+								const probe = relayResultAt(index, relayTrimmed)
+								const probeState: RelayProbeState = !probe
+									? 'idle'
+									: probe.ok
+										? 'ok'
+										: 'failed'
+								const rowId = `nostr-relay-${index}`
+								return (
+									<div key={rowId} className="space-y-1">
+										<div className="flex items-center gap-2">
+											<div className="relative flex-1">
+												<Input
+													value={relayUrl}
+													onChange={(e: ChangeEvent<HTMLInputElement>) =>
+														updateRelayAt(index, e.target.value)
+													}
+													placeholder="wss://relay.example.com"
+													aria-label={t(
+														'settings.network.discovery.nostrRelayLabel',
+														{ index: index + 1 }
+													)}
+													aria-invalid={relayInvalid || probeState === 'failed'}
+													inputMode="url"
+													maxLength={MAX_NOSTR_RELAY_URL_LENGTH}
+													className="pr-8"
+												/>
+												{probeState === 'ok' && (
+													<Check
+														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-emerald-500"
+														aria-label={t(
+															'settings.network.discovery.urlVerified'
+														)}
+													/>
+												)}
+												{(probeState === 'failed' ||
+													(relayInvalid && probeState !== 'ok')) && (
+													<AlertCircle
+														className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-destructive"
+														aria-hidden="true"
+													/>
+												)}
+											</div>
+											<Button
+												variant="ghost"
+												size="icon"
+												onClick={() => removeRelayAt(index)}
+												disabled={isTesting || relayDraft.length <= 1}
+												aria-label={t(
+													'settings.network.discovery.nostrRemoveRelay'
+												)}
+											>
+												<Minus className="h-4 w-4" />
+											</Button>
+										</div>
+										{relayInvalid && (
+											<p className="pl-1 text-xs text-destructive">
+												{t(NOSTR_RELAY_INVALID_MESSAGE_KEY)}
+											</p>
+										)}
+										{!relayInvalid && probe && !probe.ok && (
+											<p className="pl-1 text-xs text-destructive">
+												{t(relayProbeFailureMessageKey(probe.error))}
+											</p>
+										)}
+									</div>
+								)
+							})}
+						</div>
+
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={addRelayRow}
+							disabled={isTesting || relayDraft.length >= MAX_NOSTR_RELAYS}
+						>
+							<Plus className="mr-2 h-4 w-4" />
+							{t('settings.network.discovery.nostrAddRelay')}
+						</Button>
+
+						<FrameDescription>
+							{t('settings.network.discovery.nostrPrivacyNote')}
+						</FrameDescription>
+					</div>
+				)}
 			</FramePanel>
 
 			<FrameFooter className="flex-row justify-end">
 				<Button
 					variant="secondary"
 					onClick={handleTestConnection}
-					disabled={isTesting || discoveryMode !== 'custom' || isOriginInvalid}
-					className={cn(discoveryMode !== 'custom' && 'opacity-50')}
+					disabled={!canTest}
+					className={cn(!canTest && 'opacity-50')}
 				>
 					{isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
 					{t('settings.network.discovery.testConnection')}

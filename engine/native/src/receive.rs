@@ -52,7 +52,7 @@ pub async fn download(
     let mut builder =
         protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
             .alpns(vec![])
-            .secret_key(secret_key)
+            .secret_key(secret_key.clone())
             .relay_mode(options.relay_mode.clone().into())
             .transport_config(receive_transport_config());
 
@@ -70,6 +70,15 @@ pub async fn download(
                 builder
             }
             DiscoveryModeOption::Default => builder.address_lookup(DnsAddressLookup::n0_dns()),
+            // Resolve only: receiving must not announce this device under its
+            // ephemeral endpoint id.
+            DiscoveryModeOption::Nostr { relays } => {
+                builder.address_lookup(protocol::nostr::NostrLookupBuilder::resolve_only(
+                    relays.clone(),
+                    secret_key.clone(),
+                ))
+            }
+            DiscoveryModeOption::Disabled => builder,
         };
     }
     if let Some(addr) = options.magic_ipv4_addr {

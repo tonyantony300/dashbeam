@@ -11,6 +11,7 @@ import type { PairedInvitePayload } from '@/lib/pairing-api'
 type AutoAcceptQueueState = {
 	queue: PairedInvitePayload[]
 	enqueue: (invite: PairedInvitePayload) => void
+	peek: () => PairedInvitePayload | null
 	shift: () => PairedInvitePayload | null
 }
 
@@ -30,6 +31,10 @@ export const useAutoAcceptQueueStore = create<AutoAcceptQueueState>(
 				return
 			}
 			set({ queue: next })
+		},
+		peek: () => {
+			const { queue } = get()
+			return queue.length > 0 ? queue[0] : null
 		},
 		shift: () => {
 			const { queue } = get()

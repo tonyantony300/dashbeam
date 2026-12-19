@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-use protocol::{
-    run_share_session, AppHandle, DiscoveryModeOption, FileMetadata, SendOptions, METADATA_ALPN,
-};
 use iroh::endpoint::{presets, AckFrequencyConfig, QuicTransportConfig, VarInt};
 use iroh::{address_lookup::pkarr::PkarrPublisher, endpoint::RelayMode, Endpoint};
 use iroh_blobs::{
     provider::events::{ConnectMode, EventMask, EventSender, RequestMode},
     BlobsProtocol,
+};
+use protocol::{
+    run_share_session, AppHandle, DiscoveryModeOption, FileMetadata, SendOptions, METADATA_ALPN,
 };
 use tokio::sync::mpsc;
 
@@ -47,8 +47,8 @@ pub async fn start_share_items(
     app_handle: &AppHandle,
     metadata: Option<FileMetadata>,
 ) -> anyhow::Result<SendResult> {
-    use protocol::{get_or_create_secret, AddrInfoOptions};
     use anyhow::ensure;
+    use protocol::{get_or_create_secret, AddrInfoOptions};
 
     ensure!(!paths.is_empty(), "no paths provided for sharing");
 
@@ -57,28 +57,41 @@ pub async fn start_share_items(
     let secret_key = get_or_create_secret()?;
     let relay_mode: RelayMode = options.relay_mode.clone().into();
     let builder = match &options.discovery_mode {
-        DiscoveryModeOption::Custom { .. } => Endpoint::builder(presets::Minimal),
+        DiscoveryModeOption::Custom { .. }
+        | DiscoveryModeOption::Nostr { .. }
+        | DiscoveryModeOption::Disabled => Endpoint::builder(presets::Minimal),
         DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
     };
-    let custom_infra =
-        protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
+    let custom_infra = protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let mut builder = protocol::with_system_ca_if_custom(builder, custom_infra)
         .alpns(vec![iroh_blobs::ALPN.to_vec(), METADATA_ALPN.to_vec()])
-        .secret_key(secret_key)
+        .secret_key(secret_key.clone())
         .relay_mode(relay_mode.clone())
         .transport_config(share_transport_config());
 
     match &options.discovery_mode {
         // Self-hosted discovery: publish our home relay to the custom pkarr relay so
         // peers can resolve us by endpoint id without touching n0's servers.
-        DiscoveryModeOption::Custom { pkarr_relay_url, .. } => {
+        DiscoveryModeOption::Custom {
+            pkarr_relay_url, ..
+        } => {
             builder = builder.address_lookup(PkarrPublisher::builder(pkarr_relay_url.clone()));
+        }
+        // Nostr discovery: publish the ephemeral sender's record unconditionally.
+        // The receiver may only have the endpoint id, so "publish only when the
+        // ticket omits addressing" would leave id-only tickets unresolvable.
+        DiscoveryModeOption::Nostr { relays } => {
+            builder = builder.address_lookup(protocol::nostr::NostrLookupBuilder::new(
+                relays.clone(),
+                secret_key.clone(),
+            ));
         }
         DiscoveryModeOption::Default => {
             if options.ticket_type == AddrInfoOptions::Id {
                 builder = builder.address_lookup(PkarrPublisher::n0_dns());
             }
         }
+        DiscoveryModeOption::Disabled => {}
     }
     if let Some(addr) = options.magic_ipv4_addr {
         builder = builder.bind_addr(addr)?;

@@ -1,26 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
-import { IS_NEARBY_CAPABLE } from '@/lib/platform'
-import { listen } from '@/lib/platform-api'
-import { formatFileSize } from '@/lib/utils'
 import { shortFingerprint } from '@/lib/fingerprint'
+import { acceptInviteAndAcknowledge } from '@/lib/invite-acceptance'
 import {
 	isKnownPairedEndpoint,
 	isTextInvite,
-	respondNearbyInvite,
 	type PairedInvitePayload,
+	respondNearbyInvite,
 } from '@/lib/pairing-api'
+import { IS_NEARBY_CAPABLE } from '@/lib/platform'
+import { listen } from '@/lib/platform-api'
+import { formatFileSize } from '@/lib/utils'
 import { pairedDevicesForInvite } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
+	AlertDialogClose,
 	AlertDialogContent,
 	AlertDialogDescription,
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-	AlertDialogClose,
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
 import { toastManager } from '../ui/toast'
@@ -38,6 +39,8 @@ export function NearbyInviteDialog() {
 	const navigate = useNavigate()
 	const location = useLocation()
 	const [invite, setInvite] = useState<PairedInvitePayload | null>(null)
+	const inviteRef = useRef<PairedInvitePayload | null>(null)
+	const acceptingTicketRef = useRef<string | null>(null)
 	const acceptPairedInvite = useReceiverActionsStore(
 		(s) => s.acceptPairedInvite
 	)
@@ -69,6 +72,7 @@ export function NearbyInviteDialog() {
 						if (isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
 							return
 						}
+						inviteRef.current = payload
 						setInvite(payload)
 					})()
 				}
@@ -97,22 +101,21 @@ export function NearbyInviteDialog() {
 	}
 
 	const decline = () => {
-		// One close click fires both `AlertDialogClose`'s `onClick` and
-		// `onOpenChange`, so read-and-clear atomically via the state updater and
-		// the second call becomes a no-op instead of a second decline.
-		setInvite((current) => {
-			if (!current) return current
-			notifyInviteResponse(current.remote_endpoint_id, false)
-			return null
-		})
+		if (acceptingTicketRef.current !== null) return
+		const current = inviteRef.current
+		if (!current) return
+		inviteRef.current = null
+		setInvite(null)
+		notifyInviteResponse(current.remote_endpoint_id, false)
 	}
 
 	const accept = async () => {
-		const current = invite
+		const current = inviteRef.current
 		if (!current) return
 		// Never accept without a verification code (malformed endpoint id). The
 		// button below is disabled for the same reason.
 		if (!shortFingerprint(current.remote_endpoint_id)) return
+		if (acceptingTicketRef.current !== null) return
 		if (!acceptPairedInvite) {
 			toastManager.add({
 				title: t('common:errors.receiveFailed'),
@@ -122,16 +125,35 @@ export function NearbyInviteDialog() {
 			return
 		}
 
-		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, true)
-		// A message opens over whatever screen is showing.
-		if (!isTextInvite(current) && location.pathname !== '/') {
-			navigate('/')
-		}
+		const ticket = current.blob_ticket
+		const endpointId = current.remote_endpoint_id
+		acceptingTicketRef.current = ticket
 		try {
-			await acceptPairedInvite(current)
-		} catch {
-			// receiveWithTicket / accept path surfaces its own errors
+			await acceptInviteAndAcknowledge({
+				accept: (onAccepted) =>
+					acceptPairedInvite(current, {
+						onAccepted: () => {
+							acceptingTicketRef.current = null
+							onAccepted()
+						},
+					}),
+				onAccepted: () => {
+					// Only close the prompt and pair once local acceptance has
+					// begun; a busy receiver leaves it open for retry.
+					if (inviteRef.current?.blob_ticket !== ticket) return
+					inviteRef.current = null
+					setInvite(null)
+					// A message opens over whatever screen is showing.
+					if (!isTextInvite(current) && location.pathname !== '/') {
+						navigate('/')
+					}
+				},
+				acknowledge: () => respondNearbyInvite(endpointId, true),
+			})
+		} finally {
+			if (acceptingTicketRef.current === ticket) {
+				acceptingTicketRef.current = null
+			}
 		}
 	}
 

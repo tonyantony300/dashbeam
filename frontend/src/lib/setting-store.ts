@@ -1,8 +1,14 @@
 import type { StateStorage } from 'zustand/middleware'
 import type { AppSettingsState } from '../store/app-setting'
+import {
+	committedNetworkPatch,
+	DEFAULT_NETWORK_SETTINGS,
+} from './network-settings'
 import { IS_WEB } from './platform'
 
 export const SETTING_FILE = 'settings.json'
+
+const defaultNetworkPatch = committedNetworkPatch(DEFAULT_NETWORK_SETTINGS)
 
 export const defaultAppSettings: AppSettingsState = {
 	minimizeToTray: true,
@@ -14,13 +20,12 @@ export const defaultAppSettings: AppSettingsState = {
 	downloadsPath: '',
 	downloadsUri: '',
 	windowsContextMenu: true,
-	relayMode: 'default',
-	relayUrls: [''],
-	relayAuthToken: '',
-	relayFallback: 'strict',
-	discoveryMode: 'default',
-	pkarrRelayUrl: '',
-	dnsOrigin: '',
+	...defaultNetworkPatch,
+	networkDraft: {
+		...DEFAULT_NETWORK_SETTINGS,
+		relayUrls: [...DEFAULT_NETWORK_SETTINGS.relayUrls],
+		nostrRelays: [...DEFAULT_NETWORK_SETTINGS.nostrRelays],
+	},
 	showBroadcastToggle: false,
 	showRelayStatus: false,
 	discoverability: 'everyone',

@@ -35,3 +35,7 @@ pub use protocol::{
     RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse, ShareSessionOutcome,
     VerifyRelaysResponse, KIND_TEXT, MAX_MESSAGE_BYTES, MAX_TEXT_PREVIEW_CHARS, METADATA_ALPN,
 };
+
+/// Nostr discovery, reachable from the shell without depending on `protocol`.
+#[cfg(not(target_arch = "wasm32"))]
+pub use protocol::nostr;
