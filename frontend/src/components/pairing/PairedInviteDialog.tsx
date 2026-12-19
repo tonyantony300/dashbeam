@@ -43,8 +43,15 @@ export function PairedInviteDialog() {
 	// decline racing that hand-off.
 	const acceptingTicketRef = useRef<string | null>(null)
 
-	const notifyInviteResponse = (endpointId: string, accepted: boolean) => {
-		void respondPairedInvite(endpointId, accepted).catch(() => {
+	const notifyInviteResponse = (
+		invite: { remote_endpoint_id: string; blob_ticket: string },
+		accepted: boolean
+	) => {
+		void respondPairedInvite(
+			invite.remote_endpoint_id,
+			accepted,
+			invite.blob_ticket
+		).catch(() => {
 			// Best-effort notify; accept/decline UI already proceeded.
 		})
 	}
@@ -54,7 +61,7 @@ export function PairedInviteDialog() {
 		const current = usePairedInviteStore.getState().invite
 		if (!current) return
 		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, false)
+		notifyInviteResponse(current, false)
 	}
 
 	const accept = async (options?: { trustDevice?: boolean }) => {
@@ -115,7 +122,7 @@ export function PairedInviteDialog() {
 						navigate('/')
 					}
 				},
-				acknowledge: () => respondPairedInvite(endpointId, true),
+				acknowledge: () => respondPairedInvite(endpointId, true, ticket),
 			})
 		} finally {
 			if (acceptingTicketRef.current === ticket) {

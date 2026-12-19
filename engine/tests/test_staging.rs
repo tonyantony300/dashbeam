@@ -197,10 +197,11 @@ async fn e2e_falls_back_to_temp_when_the_destination_cannot_host_the_store() {
     drop(share);
 }
 
-/// Placement moves staged files into the destination, so a staging dir left
-/// behind by a failed export is dropped rather than kept for resume.
+/// Placement takes the staged files one by one, and a staged file is the
+/// verified payload whatever happened to the files already placed: a failed
+/// placement keeps what it did not place, so a retry does not fetch it again.
 #[tokio::test]
-async fn e2e_failed_export_does_not_keep_the_store() {
+async fn e2e_failed_placement_keeps_the_unplaced_files_staged() {
     let fixture = TestFixture::new();
     let payload: Vec<u8> = (0..BIG).map(|i| (i % 233) as u8).collect();
     let source = fixture.create_dir_with_files(
@@ -222,10 +223,14 @@ async fn e2e_failed_export_does_not_keep_the_store() {
 
     let result = receive(&share.ticket, &recv_dir).await;
 
-    assert!(result.is_err(), "the blocked export must fail the receive");
     assert!(
-        wait_until_gone(&staged).await,
-        "a partly exported store must not be kept for resume"
+        result.is_err(),
+        "the blocked placement must fail the receive"
+    );
+    assert_eq!(
+        std::fs::read(staged.join(iroh_blobs::Hash::new(&payload).to_hex())).unwrap(),
+        payload,
+        "the file not yet placed stays staged"
     );
 
     drop(share);
@@ -327,4 +332,57 @@ async fn e2e_corrupt_staged_prefix_is_refetched_on_retry() {
     );
 
     drop(share);
+}
+
+/// A placement that fails after placing some files keeps the rest staged and
+/// records what it placed. The retry places only the rest, from staging,
+/// without reaching the sender.
+#[tokio::test]
+async fn e2e_failed_placement_is_finished_without_the_sender() {
+    let fixture = TestFixture::new();
+    let (first, second) = (payload(5), payload(4));
+    let source = fixture.create_dir_with_files(
+        "folder",
+        &[
+            ("a.bin", first.as_slice()),
+            ("inner/b.bin", second.as_slice()),
+        ],
+    );
+    let recv_dir = fixture.output_dir();
+    // A file where the receive needs `inner/` fails the second placement.
+    std::fs::create_dir_all(recv_dir.join("folder")).unwrap();
+    let blocker = recv_dir.join("folder/inner");
+    std::fs::write(&blocker, b"in the way").unwrap();
+
+    let share = start_share(source, send_options(), None, None)
+        .await
+        .unwrap();
+    let ticket = share.ticket.clone();
+    assert!(receive(&ticket, &recv_dir).await.is_err());
+    let staging = native::storage::recv_store_dir(&hash_hex(&ticket), &recv_dir);
+    assert_eq!(std::fs::read(recv_dir.join("folder/a.bin")).unwrap(), first);
+    assert!(
+        staging
+            .join(iroh_blobs::Hash::new(&second).to_hex())
+            .exists(),
+        "the file not yet placed is kept"
+    );
+
+    share.router.shutdown().await.unwrap();
+    drop(share);
+    std::fs::remove_file(&blocker).unwrap();
+
+    receive(&ticket, &recv_dir)
+        .await
+        .expect("placed from staging");
+    assert_eq!(
+        std::fs::read(recv_dir.join("folder/inner/b.bin")).unwrap(),
+        second
+    );
+    assert_eq!(
+        entries(&recv_dir.join("folder")),
+        ["a.bin", "inner"],
+        "the file placed before is not placed again"
+    );
+    assert!(wait_until_gone(&staging).await);
 }

@@ -42,6 +42,7 @@
 		"shareThisTicket": "일회용 공유 티켓",
 		"sendThisTicket": "파일을 받고 싶은 사람에게 이 티켓을 보내주세요",
 		"keepAppOpen": "다른 사람이 파일을 다운로드하는 동안 이 앱을 열어두세요",
+		"keepAppOpenMobile": "상대방이 다운로드를 마칠 때까지 DashBeam을 열어 두고 화면을 켜 두세요.",
 		"fileLabel": "파일:",
 		"listeningForConnection": "연결 대기 중",
 		"sharingInProgress": "공유 진행 중",
@@ -175,6 +176,7 @@
 		"instruction4": "다운로드를 클릭하여 받기 시작",
 		"instruction5": "파일은 선택한 폴더에 저장됩니다",
 		"keepAppOpen": "파일을 다운로드하는 동안 이 앱을 열어두세요",
+		"keepAppOpenMobile": "다운로드가 끝날 때까지 DashBeam을 열어 두고 화면을 켜 두세요.",
 		"connectingToSender": "보낸 사람에게 연결 중",
 		"previewMultipleItems": "{{name}} ... 외 {{count}}개",
 		"multipleFilesFound": "여러 파일 발견",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "{{seconds}}초 후 만료됩니다.",
 			"hostHint": "페어링할 기기에서 이 코드를 스캔하거나 복사하세요. 이 대화상자를 닫아도 만료될 때까지 페어링은 유지됩니다.",
 			"hostStillOpen": "기기 참가를 기다리는 중 - 페어링이 {{seconds}}초 동안 열려 있습니다.",
+			"hostKeepOpenMobile": "다른 기기가 참가할 때까지 여기서 DashBeam을 열어 두세요.",
 			"joinHint": "다른 기기의 페어링 코드를 붙여넣으세요.",
 			"nameSaveFailed": "기기 이름을 저장할 수 없습니다",
 			"nameSaved": "기기 이름이 저장되었습니다",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "업데이트를 설치할 수 없습니다"
 	},
 	"android": {
-		"preparingFile": "파일 준비 중..."
+		"preparingFile": "파일 준비 중...",
+		"webviewOutdated": {
+			"title": "Android System WebView 업데이트",
+			"body": "DashBeam을 사용하려면 Android System WebView {{required}} 이상이 필요하지만 이 기기의 버전은 {{version}}입니다. Google Play 또는 기기의 앱 스토어에서 업데이트한 다음 DashBeam을 다시 여세요.",
+			"continue": "그래도 계속"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "곧 제공",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam이 백그라운드에 있었습니다",
+		"backgroundDescription": "휴대폰이 DashBeam을 일시 중지했을 수 있습니다. 진행되지 않으면 다시 시작하세요."
+	},
 	"supportPrompt": {
 		"title": "DashBeam이 마음에 드시나요?",
 		"transferStats": "이번 전송으로 {{size}}를 {{speed}} 속도로 보냈습니다.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "메시지"
+			"message": "메시지",
+			"messageNotKept": "메시지 내용은 기록에 저장되지 않습니다."
 		}
 	}
 }

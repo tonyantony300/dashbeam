@@ -120,7 +120,9 @@ export function ShareLinkPanel({
 				/>
 
 				<p className="text-xs text-center text-muted-foreground">
-					{t('common:sender.keepAppOpen')}
+					{IS_MOBILE
+						? t('common:sender.keepAppOpenMobile')
+						: t('common:sender.keepAppOpen')}
 				</p>
 
 				{!isTransporting && ticket && (

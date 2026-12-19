@@ -2,6 +2,7 @@
 description = "Default permissions for the plugin"
 permissions = [
     "allow-select-download-folder",
+    "allow-get-download-folder",
     "allow-select-send-document",
     "allow-select-send-folder",
     "allow-consume-share-intent",
@@ -14,5 +15,8 @@ permissions = [
     "allow-start-presence-service",
     "allow-stop-presence-service",
     "allow-write-text-to-uri",
-    "allow-fetch-update-manifest"
+    "allow-fetch-update-manifest",
+    "allow-set-keep-screen-on",
+    "allow-register-listener",
+    "allow-remove-listener"
 ]

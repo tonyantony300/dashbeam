@@ -181,6 +181,67 @@ fn android_getprop(key: &str) -> Option<String> {
     }
 }
 
+/// Marketing name for an Apple `hw.machine` id such as `iPhone16,1`. Any iPad
+/// is just "iPad"; unknown iPhones return `None`.
+pub fn apple_device_model_name(machine: &str) -> Option<&'static str> {
+    let machine = machine.trim();
+    if machine.starts_with("iPad") {
+        return Some("iPad");
+    }
+    Some(match machine {
+        "iPhone10,1" | "iPhone10,4" => "iPhone 8",
+        "iPhone10,2" | "iPhone10,5" => "iPhone 8 Plus",
+        "iPhone10,3" | "iPhone10,6" => "iPhone X",
+        "iPhone11,2" => "iPhone XS",
+        "iPhone11,4" | "iPhone11,6" => "iPhone XS Max",
+        "iPhone11,8" => "iPhone XR",
+        "iPhone12,1" => "iPhone 11",
+        "iPhone12,3" => "iPhone 11 Pro",
+        "iPhone12,5" => "iPhone 11 Pro Max",
+        "iPhone12,8" => "iPhone SE",
+        "iPhone13,1" => "iPhone 12 mini",
+        "iPhone13,2" => "iPhone 12",
+        "iPhone13,3" => "iPhone 12 Pro",
+        "iPhone13,4" => "iPhone 12 Pro Max",
+        "iPhone14,2" => "iPhone 13 Pro",
+        "iPhone14,3" => "iPhone 13 Pro Max",
+        "iPhone14,4" => "iPhone 13 mini",
+        "iPhone14,5" => "iPhone 13",
+        "iPhone14,6" => "iPhone SE",
+        "iPhone14,7" => "iPhone 14",
+        "iPhone14,8" => "iPhone 14 Plus",
+        "iPhone15,2" => "iPhone 14 Pro",
+        "iPhone15,3" => "iPhone 14 Pro Max",
+        "iPhone15,4" => "iPhone 15",
+        "iPhone15,5" => "iPhone 15 Plus",
+        "iPhone16,1" => "iPhone 15 Pro",
+        "iPhone16,2" => "iPhone 15 Pro Max",
+        "iPhone17,1" => "iPhone 16 Pro",
+        "iPhone17,2" => "iPhone 16 Pro Max",
+        "iPhone17,3" => "iPhone 16",
+        "iPhone17,4" => "iPhone 16 Plus",
+        "iPhone17,5" => "iPhone 16e",
+        "iPhone18,1" => "iPhone 17 Pro",
+        "iPhone18,2" => "iPhone 17 Pro Max",
+        "iPhone18,3" => "iPhone 17",
+        "iPhone18,4" => "iPhone Air",
+        _ => return None,
+    })
+}
+
+/// Default name on iOS, which hides the user-assigned device name: the model
+/// plus the first group of the verification code, so two iPhones of the same
+/// model still look different. `machine` is `hw.machine`.
+pub fn ios_default_display_name(machine: &str, endpoint_id_hex: &str) -> String {
+    let model = apple_device_model_name(machine).unwrap_or("iPhone");
+    let code =
+        short_fingerprint(endpoint_id_hex).and_then(|fp| fp.split('-').next().map(str::to_string));
+    match code {
+        Some(code) => format!("{model} ({code})"),
+        None => model.to_string(),
+    }
+}
+
 pub fn default_device_type() -> String {
     if cfg!(any(target_os = "ios", target_os = "android")) {
         "phone".to_string()
@@ -401,6 +462,46 @@ mod tests {
 }
 
 #[cfg(test)]
+mod ios_name_tests {
+    use super::{apple_device_model_name, ios_default_display_name};
+
+    #[test]
+    fn maps_known_iphones_and_any_ipad() {
+        assert_eq!(apple_device_model_name("iPhone16,1"), Some("iPhone 15 Pro"));
+        assert_eq!(apple_device_model_name("iPhone14,6"), Some("iPhone SE"));
+        assert_eq!(apple_device_model_name("iPad13,4"), Some("iPad"));
+        assert_eq!(apple_device_model_name("iPhone99,9"), None);
+        assert_eq!(apple_device_model_name("arm64"), None);
+    }
+
+    #[test]
+    fn appends_first_verification_code_group() {
+        let id = "00".repeat(32);
+        assert_eq!(
+            ios_default_display_name("iPhone16,1", &id),
+            "iPhone 15 Pro (AAAA)"
+        );
+        assert_eq!(ios_default_display_name("iPhone99,9", &id), "iPhone (AAAA)");
+        assert_eq!(ios_default_display_name("iPad7,5", &id), "iPad (AAAA)");
+    }
+
+    #[test]
+    fn same_model_different_keys_differ() {
+        let a = ios_default_display_name("iPhone16,1", &"00".repeat(32));
+        let b = ios_default_display_name("iPhone16,1", &format!("ff{}", "00".repeat(31)));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn bad_endpoint_id_drops_the_suffix() {
+        assert_eq!(
+            ios_default_display_name("iPhone16,1", "nope"),
+            "iPhone 15 Pro"
+        );
+    }
+}
+
+#[cfg(test)]
 mod fingerprint_tests {
     use super::short_fingerprint;
 
@@ -480,6 +581,15 @@ pub fn short_fingerprint(endpoint_id_hex: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join("-");
     Some(grouped)
+}
+
+/// The lowercase hex form of an endpoint id given as hex or base32, which is
+/// what stores and tickets use. `None` if it isn't a valid id.
+pub fn canonical_endpoint_id(id: &str) -> Option<String> {
+    id.trim()
+        .parse::<iroh::EndpointId>()
+        .ok()
+        .map(|k| k.to_string())
 }
 
 pub fn normalize_display_name(name: &str) -> Result<String, String> {

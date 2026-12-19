@@ -1,5 +1,5 @@
-use crate::download::{download_to_staging, staged_path, StagingWriter};
-use crate::export::move_into_place;
+use crate::download::{download_to_staging, load_staged, staged_path, StagingWriter};
+use crate::export::{load_placed, move_into_place, verify_placed};
 use crate::storage;
 use crate::types::ReceiveResult;
 use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
@@ -93,18 +93,46 @@ pub async fn download(
         dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap())
     });
     let hash = ticket.hash();
-    // Kept while fetching so a cancelled or failed download can resume; dropped
-    // once placement starts (matching `main`'s behaviour on a failed export).
+    // Kept unless the receive completes: whatever it holds is staged file by
+    // file, so a retry fetches only what is missing, and a failed placement
+    // leaves the files it did not get to.
     let staging = storage::create_recv_store(&hash.to_hex(), &output_dir).await?;
-    let writer = StagingWriter::spawn();
+    emit_event_with_payload(
+        &app_handle,
+        "receive-staging-path",
+        &staging.to_string_lossy(),
+    );
+    if let Some(handle) = &app_handle {
+        let _ = handle.emit_event("receive-started");
+    }
     let mut cancel_rx = cancel_rx;
+    let placed_stop = Arc::new(AtomicBool::new(false));
+    let placed = {
+        let loading = load_placed(&staging, &output_dir, placed_stop.clone());
+        tokio::pin!(loading);
+        select! {
+            placed = &mut loading => Some(placed),
+            _ = &mut cancel_rx => {
+                placed_stop.store(true, Ordering::Relaxed);
+                let _ = loading.await;
+                None
+            }
+        }
+    };
+    let Some(placed) = placed else {
+        endpoint.close().await;
+        tracing::info!("Download cancelled by user - preserving partial store for resume");
+        anyhow::bail!("cancelled");
+    };
+    let writer = StagingWriter::spawn();
 
     let fetch = async {
-        if let Some(handle) = &app_handle {
-            let _ = handle.emit_event("receive-started");
+        if let Some(staged) = load_staged(&staging, hash, &placed, &writer, &app_handle).await {
+            tracing::info!("payload already staged by an earlier attempt; placing it");
+            return Ok(staged);
         }
         let probed = probe_collection(hash, addr, &endpoint).await?;
-        download_to_staging(probed, hash, &staging, &writer, &app_handle).await
+        download_to_staging(probed, hash, &staging, &placed, &writer, &app_handle).await
     };
     let fetched = select! {
         result = fetch => Some(result),
@@ -125,8 +153,8 @@ pub async fn download(
             downloaded
         }
         Some(Err(e)) => {
-            tracing::error!("Download operation failed: {e}");
-            anyhow::bail!("error: {e}");
+            tracing::error!("Download operation failed: {e:#}");
+            anyhow::bail!("error: {e:#}");
         }
         None => {
             tracing::info!("Download cancelled by user - preserving partial store for resume");
@@ -160,35 +188,70 @@ pub async fn download(
             0
         }
         None => {
+            if options.guard_existing_folder {
+                if let Some(refusal) = unsafe_in_existing_folder(&downloaded.collection, &output_dir) {
+                    anyhow::bail!("refusing to save {refusal}; save it into an empty folder");
+                }
+            }
             let export_start = std::time::Instant::now();
             let stop = Arc::new(AtomicBool::new(false));
+            let keep_staged = !storage::stages_in_destination()
+                || staging.parent() != Some(output_dir.as_path());
+            let mut cancelled = false;
             let outcome = {
-                let placing =
-                    move_into_place(&staging, &downloaded.collection, &output_dir, stop.clone());
+                let placing = move_into_place(
+                    &staging,
+                    &downloaded.collection,
+                    &output_dir,
+                    &placed,
+                    keep_staged,
+                    stop.clone(),
+                );
                 tokio::pin!(placing);
                 // A cancel stops placement between files and waits for it, so no
                 // file is placed after this returns.
                 select! {
                     result = &mut placing => result,
                     _ = &mut cancel_rx => {
+                        cancelled = true;
                         stop.store(true, Ordering::Relaxed);
                         placing.await
                     }
                 }
             };
             let conflicts = match outcome {
-                Ok(conflicts) => conflicts,
-                Err(_) if stop.load(Ordering::Relaxed) => {
-                    tracing::info!("Receive cancelled while placing - removing partial staging");
-                    remove_store_dir(staging).await;
+                _ if cancelled => {
+                    tracing::info!("Receive cancelled while placing - keeping the rest staged");
                     anyhow::bail!("cancelled");
                 }
+                Ok(conflicts) => conflicts,
                 Err(e) => {
                     tracing::error!("Placing the received files failed: {e}");
-                    remove_store_dir(staging).await;
                     anyhow::bail!("error: {e}");
                 }
             };
+            // Re-verify earlier outputs before declaring victory and removing
+            // staging: if one was deleted or modified while the retry ran, keep
+            // staging so the next attempt drops it from `placed` and refetches it.
+            let verified = {
+                let verifying = verify_placed(&output_dir, &placed, stop.clone());
+                tokio::pin!(verifying);
+                select! {
+                    result = &mut verifying => result,
+                    _ = &mut cancel_rx => {
+                        stop.store(true, Ordering::Relaxed);
+                        let _ = verifying.await;
+                        tracing::info!(
+                            "Receive cancelled while verifying prior outputs - keeping staging"
+                        );
+                        anyhow::bail!("cancelled");
+                    }
+                }
+            };
+            if let Err(e) = verified {
+                tracing::error!("Previously placed file missing on completion: {e}");
+                anyhow::bail!("error: {e}");
+            }
             let export_duration_ms = protocol::duration_ms(export_start.elapsed().as_secs_f64());
 
             if !conflicts.is_empty() {
@@ -276,6 +339,26 @@ async fn remove_store_dir(path: std::path::PathBuf) {
     }
 }
 
+/// Why `collection` can't be placed into the populated `output_dir`, if it
+/// can't: a hidden top-level item, or a top-level folder that already exists
+/// there (placing would merge into it). New folders and plain files are fine.
+fn unsafe_in_existing_folder(collection: &Collection, output_dir: &Path) -> Option<String> {
+    collection.iter().find_map(|(name, _)| {
+        let (top, rest) = match name.split_once('/') {
+            Some((top, rest)) => (top, Some(rest)),
+            None => (name.as_str(), None),
+        };
+        if top.starts_with('.') {
+            return Some(format!("the hidden item {top:?} into a folder that already has files"));
+        }
+        // `symlink_metadata`, so a link named like the folder counts as existing.
+        if rest.is_some() && std::fs::symlink_metadata(output_dir.join(top)).is_ok() {
+            return Some(format!("into the existing folder {top:?}"));
+        }
+        None
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +366,24 @@ mod tests {
     use protocol::{AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions};
     use std::io::Write;
     use tempfile::NamedTempFile;
+
+    #[test]
+    fn existing_folder_guard_refuses_hidden_items_and_merges() {
+        let h = iroh_blobs::Hash::new(b"x");
+        let out = tempfile::tempdir().unwrap();
+        std::fs::create_dir(out.path().join("project")).unwrap();
+        let check = |names: &[&str]| {
+            let c: Collection = names.iter().map(|n| (n.to_string(), h)).collect();
+            unsafe_in_existing_folder(&c, out.path())
+        };
+        // A new folder (hidden files inside it included) and plain files are fine.
+        assert_eq!(check(&["docs/.gitignore", "report.pdf"]), None);
+        assert_eq!(check(&["project"]), None, "a file named like the folder conflicts, not merges");
+        assert!(check(&["a.txt", ".git/hooks/pre-commit"]).unwrap().contains(".git"));
+        assert!(check(&[".bashrc"]).unwrap().contains(".bashrc"));
+        let merge = check(&["project/.git/hooks/pre-commit"]).unwrap();
+        assert!(merge.contains("existing folder") && merge.contains("project"), "{merge}");
+    }
 
     #[tokio::test]
     async fn test_fetch_metadata_e2e() {

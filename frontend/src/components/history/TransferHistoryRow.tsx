@@ -153,6 +153,15 @@ export function TransferHistoryRow({
 			valueClass: 'break-all',
 		})
 	}
+	// History never stores a message's text, so say why there's nothing to open.
+	if (summary.kind === 'message') {
+		details.push({
+			key: 'messageNotKept',
+			value: t('common:history.row.messageNotKept'),
+			wide: true,
+			valueClass: 'text-muted-foreground',
+		})
+	}
 	if (record.conflictCount > 0) {
 		details.push({
 			key: 'conflicts',

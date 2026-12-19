@@ -14,8 +14,14 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct NativeUtils<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> NativeUtils<R> {
-    pub fn select_download_folder(&self) -> crate::Result<SelectDonwloadFolderResponse> {
+    pub fn select_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
         Err(crate::Error::UnsupportedPlafrormError)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
+    pub fn get_download_folder(&self) -> crate::Result<Option<SelectDonwloadFolderResponse>> {
+        Ok(None)
     }
 }
 
@@ -99,5 +105,13 @@ impl<R: Runtime> NativeUtils<R> {
 impl<R: Runtime> NativeUtils<R> {
     pub fn fetch_update_manifest(&self) -> crate::Result<String> {
         Err(crate::Error::UnsupportedPlafrormError)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
+    /// Desktops don't dim the display under a running app in a way that
+    /// suspends it, so there is nothing to hold.
+    pub fn set_keep_screen_on(&self, _: KeepScreenOnArgs) -> crate::Result<()> {
+        Ok(())
     }
 }

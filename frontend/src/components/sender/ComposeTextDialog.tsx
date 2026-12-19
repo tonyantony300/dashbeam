@@ -27,8 +27,8 @@ export function ComposeTextDialog({
 	onSubmit,
 }: ComposeTextDialogProps) {
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
-	// Only phones resize for the keyboard; the modal is laid out by CSS.
-	const viewportHeight = useVisualViewportHeight(open)
+	// Only phones follow the keyboard; the modal is laid out by CSS.
+	const visible = useVisualViewportHeight(open)
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -36,13 +36,17 @@ export function ComposeTextDialog({
 				showCloseButton={false}
 				bottomStickOnMobile={false}
 				initialFocus={textareaRef}
-				viewportClassName="max-sm:grid-rows-[auto_1fr] max-sm:p-0"
+				viewportClassName="max-sm:bottom-auto max-sm:top-(--compose-top) max-sm:h-(--compose-height) max-sm:grid-rows-[auto_1fr] max-sm:overflow-hidden max-sm:p-0"
+				viewportStyle={
+					{
+						'--compose-top': `${visible?.offsetTop ?? 0}px`,
+						'--compose-height': visible ? `${visible.height}px` : '100dvh',
+					} as React.CSSProperties
+				}
 				className="max-sm:row-start-1 max-sm:h-(--compose-height) max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:before:hidden"
 				style={
 					{
-						'--compose-height': viewportHeight
-							? `${viewportHeight}px`
-							: '100dvh',
+						'--compose-height': visible ? `${visible.height}px` : '100dvh',
 					} as React.CSSProperties
 				}
 			>
@@ -114,7 +118,7 @@ function ComposeBody({
 
 	return (
 		<form
-			className="flex min-h-0 flex-1 flex-col"
+			className="flex min-h-0 min-w-0 flex-1 flex-col"
 			onSubmit={(event) => {
 				event.preventDefault()
 				void submit()

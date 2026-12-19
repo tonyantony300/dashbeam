@@ -1,7 +1,8 @@
 import { CheckCircle, ExternalLinkIcon, XCircle } from 'lucide-react'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { handleExternalLinkClick } from '../../lib/openExternalUrl'
-import { IS_STORE_BUILD, IS_WEB } from '../../lib/platform'
+import { IS_IOS, IS_STORE_BUILD, IS_WEB } from '../../lib/platform'
+import { formatReceiveSavePath } from '../../lib/receive-save-path'
 import { calculateAverageSpeed } from '../../lib/support-prompt'
 import { DONATE_LINK } from '../../lib/version'
 import { formatFileSize } from '../../lib/utils'
@@ -120,7 +121,9 @@ export function TransferSuccessScreen({
 								className="text-sm truncate max-w-full"
 								title={metadata.downloadPath}
 							>
-								{metadata.downloadPath}
+								{IS_IOS
+									? formatReceiveSavePath(metadata.downloadPath)
+									: metadata.downloadPath}
 							</span>
 						</div>
 					)}

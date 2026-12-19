@@ -68,11 +68,46 @@ pub fn recv_store_dir(hash_hex: &str, output_dir: &Path) -> PathBuf {
 
 /// Prepares the directory a receive stages its files in and returns it.
 /// Prefers the destination folder and falls back to the temp dir when the
-/// destination cannot be written to.
+/// destination cannot be written to, or when an earlier attempt that fell
+/// back left its files in the temp dir: they are resumed from there rather
+/// than fetched again.
 pub async fn create_recv_store(hash_hex: &str, output_dir: &Path) -> anyhow::Result<PathBuf> {
     let fallback = temp_recv_store_dir(hash_hex);
     let staged = recv_store_dir(hash_hex, output_dir);
     if staged != fallback {
+        if resumable_in_temp(&staged, &fallback).await {
+            match prepare_staging(&fallback).await {
+                Ok(()) => {
+                    // Remove any empty destination staging dir left by an
+                    // earlier attempt that fell back to destination without
+                    // staging anything.
+                    let _ = tokio::fs::remove_dir(&staged).await;
+                    return Ok(fallback);
+                }
+                Err(temp_err) => {
+                    tracing::warn!(
+                        "cannot resume staged receive in {}, trying destination: {temp_err:#}",
+                        fallback.display()
+                    );
+                    match prepare_staging(&staged).await {
+                        Ok(()) => {
+                            hide_dir(&staged);
+                            return Ok(staged);
+                        }
+                        Err(dest_err) => {
+                            let _ = tokio::fs::remove_dir_all(&staged).await;
+                            return Err(dest_err).with_context(|| {
+                                format!(
+                                    "failed to prepare recv store at {} (and temp store at {} failed: {temp_err:#})",
+                                    staged.display(),
+                                    fallback.display()
+                                )
+                            });
+                        }
+                    }
+                }
+            }
+        }
         match prepare_staging(&staged).await {
             Ok(()) => {
                 hide_dir(&staged);
@@ -93,6 +128,27 @@ pub async fn create_recv_store(hash_hex: &str, output_dir: &Path) -> anyhow::Res
         .await
         .with_context(|| format!("failed to prepare recv store at {}", fallback.display()))?;
     Ok(fallback)
+}
+
+/// Whether only the temp dir holds an earlier attempt's staging for this
+/// receive. A legacy store there is not one: nothing resumes from it. An empty
+/// destination staging dir holds nothing to resume from and does not block
+/// reusing the temp store.
+async fn resumable_in_temp(staged: &Path, fallback: &Path) -> bool {
+    let exists = |path: &Path| tokio::fs::try_exists(path.to_path_buf());
+    !has_staged_entries(staged).await
+        && exists(fallback).await.unwrap_or(false)
+        && !exists(&fallback.join(LEGACY_STORE_DB))
+            .await
+            .unwrap_or(true)
+}
+
+async fn has_staged_entries(dir: &Path) -> bool {
+    match tokio::fs::read_dir(dir).await {
+        Ok(mut entries) => entries.next_entry().await.map_or(true, |e| e.is_some()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
 }
 
 /// Builds before staged files kept a partial receive in an iroh-blobs store
@@ -206,6 +262,79 @@ mod tests {
 
         assert_eq!(staging, legacy);
         assert!(std::fs::read_dir(&staging).expect("read").next().is_none());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn staging_an_earlier_attempt_left_in_temp_is_resumed_there() {
+        let output = tempfile::TempDir::new().expect("tempdir");
+        let hash = random_hash();
+        let in_temp = temp_recv_store_dir(&hash);
+        std::fs::create_dir_all(&in_temp).expect("mkdir");
+
+        let staging = create_recv_store(&hash, output.path()).await;
+        let _ = std::fs::remove_dir_all(&in_temp);
+
+        assert_eq!(staging.expect("staging"), in_temp);
+        assert!(!recv_store_dir(&hash, output.path()).exists());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn unwritable_temp_store_falls_back_to_destination() {
+        let output = tempfile::TempDir::new().expect("tempdir");
+        let hash = random_hash();
+        let in_temp = temp_recv_store_dir(&hash);
+        // Block the write probe in temp so preparing it fails while destination is writable.
+        std::fs::create_dir_all(in_temp.join(".probe")).expect("mkdir");
+
+        let staging = create_recv_store(&hash, output.path()).await;
+        let _ = std::fs::remove_dir_all(&in_temp);
+
+        assert_eq!(
+            staging.expect("destination fallback"),
+            recv_store_dir(&hash, output.path())
+        );
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn empty_destination_store_does_not_hide_resumable_temp_store() {
+        let output = tempfile::TempDir::new().expect("tempdir");
+        let hash = random_hash();
+        let in_temp = temp_recv_store_dir(&hash);
+        let in_dest = recv_store_dir(&hash, output.path());
+        std::fs::create_dir_all(&in_temp).expect("mkdir temp");
+        std::fs::write(in_temp.join("staged"), b"data").expect("write temp");
+        std::fs::create_dir_all(&in_dest).expect("mkdir empty dest");
+
+        let staging = create_recv_store(&hash, output.path()).await;
+        let _ = std::fs::remove_dir_all(&in_temp);
+
+        assert_eq!(staging.expect("staging"), in_temp);
+        assert!(
+            !in_dest.exists(),
+            "empty destination dir should be removed when temp store is reused"
+        );
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn nonempty_destination_store_takes_precedence_over_temp_store() {
+        let output = tempfile::TempDir::new().expect("tempdir");
+        let hash = random_hash();
+        let in_temp = temp_recv_store_dir(&hash);
+        let in_dest = recv_store_dir(&hash, output.path());
+        std::fs::create_dir_all(&in_temp).expect("mkdir temp");
+        std::fs::write(in_temp.join("staged"), b"temp").expect("write temp");
+        std::fs::create_dir_all(&in_dest).expect("mkdir dest");
+        std::fs::write(in_dest.join("staged"), b"dest").expect("write dest");
+
+        let staging = create_recv_store(&hash, output.path()).await;
+        let _ = std::fs::remove_dir_all(&in_temp);
+
+        assert_eq!(staging.expect("staging"), in_dest);
+        assert!(in_dest.join("staged").exists());
     }
 
     fn random_hash() -> String {

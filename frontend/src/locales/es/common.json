@@ -42,6 +42,7 @@
 		"shareThisTicket": "Ticket de uso único",
 		"sendThisTicket": "Envía este ticket a la persona que quiera recibir tu archivo",
 		"keepAppOpen": "Mantén esta aplicación abierta mientras otros descargan tus archivos",
+		"keepAppOpenMobile": "Mantén DashBeam abierto y la pantalla encendida hasta que terminen de descargar.",
 		"fileLabel": "Archivo:",
 		"listeningForConnection": "Esperando conexión",
 		"sharingInProgress": "Compartición en curso",
@@ -175,6 +176,7 @@
 		"instruction4": "Haz clic en descargar para comenzar a recibir",
 		"instruction5": "Los archivos se guardarán en la carpeta seleccionada",
 		"keepAppOpen": "Mantén esta aplicación abierta mientras descargas archivos",
+		"keepAppOpenMobile": "Mantén DashBeam abierto y la pantalla encendida hasta que termine la descarga.",
 		"connectingToSender": "Conectando con el remitente",
 		"previewMultipleItems": "{{name}} ... y {{count}} más",
 		"multipleFilesFound": "Se encontraron varios archivos",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Caduca en {{seconds}} s.",
 			"hostHint": "Escanea o copia este código en el dispositivo que quieres emparejar. Puedes cerrar este diálogo - el emparejamiento permanece abierto hasta que caduque.",
 			"hostStillOpen": "Esperando a que se una un dispositivo - emparejamiento abierto durante {{seconds}} s.",
+			"hostKeepOpenMobile": "Mantén DashBeam abierto aquí hasta que se una el otro dispositivo.",
 			"joinHint": "Pega el código de emparejamiento de tu otro dispositivo.",
 			"nameSaveFailed": "No se pudo guardar el nombre del dispositivo",
 			"nameSaved": "Nombre del dispositivo guardado",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "No se pudo instalar la actualización"
 	},
 	"android": {
-		"preparingFile": "Preparando archivo..."
+		"preparingFile": "Preparando archivo...",
+		"webviewOutdated": {
+			"title": "Actualiza Android System WebView",
+			"body": "DashBeam necesita Android System WebView {{required}} o posterior, y este dispositivo tiene la versión {{version}}. Actualízalo desde Google Play o la tienda de aplicaciones de tu dispositivo y vuelve a abrir DashBeam.",
+			"continue": "Continuar de todos modos"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Próximamente",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam estaba en segundo plano",
+		"backgroundDescription": "Puede que tu teléfono lo haya pausado. Si no pasa nada, vuelve a empezar."
+	},
 	"supportPrompt": {
 		"title": "¿Te gusta DashBeam?",
 		"transferStats": "Esta transferencia movió {{size}} a {{speed}}.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Mensaje"
+			"message": "Mensaje",
+			"messageNotKept": "El texto del mensaje no se guarda en el historial."
 		}
 	}
 }

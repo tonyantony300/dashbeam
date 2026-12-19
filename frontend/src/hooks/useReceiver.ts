@@ -13,6 +13,7 @@ import {
 	supportsWebSaveLocationPicker,
 	type UnlistenFn,
 } from '@/lib/platform-api'
+import { loadIosDocumentsPath } from '@/lib/receive-save-path'
 import { isReceiveSessionBusy } from '@/lib/receive-session'
 import { KIND_TEXT } from '@/lib/text-item'
 import {
@@ -20,6 +21,7 @@ import {
 	isWebPreviewError,
 } from '@/lib/web-preview-error'
 import {
+	getDownloadFolder,
 	openDownloadFolder,
 	openDownloadTarget,
 	selectDownloadFolder,
@@ -348,20 +350,40 @@ export function useReceiver(): UseReceiverReturn {
 	}, [])
 
 	useEffect(() => {
+		let cancelled = false
 		const initializeSavePath = async () => {
 			try {
 				if (IS_ANDROID) {
 					setSavePath(downloadsPath)
-				} else {
-					const downloadsPath = await downloadDir()
-					setSavePath(downloadsPath)
+					return
 				}
+				// On iOS the plugin remembers the picked folder; it is the
+				// one Rust can write to, so it is the one to show.
+				const [picked] = await Promise.all([
+					// A failed lookup falls back to the default folder.
+					IS_IOS
+						? getDownloadFolder().catch((error) => {
+								console.error(
+									'Failed to get the picked download folder:',
+									error
+								)
+								return null
+							})
+						: null,
+					// So our own folder is named properly from the first render.
+					loadIosDocumentsPath(),
+				])
+				const path = picked?.path || (await downloadDir())
+				if (!cancelled) setSavePath(path)
 			} catch (error) {
 				console.error('Failed to get downloads directory:', error)
-				setSavePath('')
+				if (!cancelled) setSavePath('')
 			}
 		}
 		initializeSavePath()
+		return () => {
+			cancelled = true
+		}
 	}, [downloadsPath])
 
 	useEffect(() => {

@@ -42,6 +42,7 @@
 		"shareThisTicket": "Jednorazowy bilet udostępniania",
 		"sendThisTicket": "Wyślij ten bilet osobie, która chce otrzymać Twój plik",
 		"keepAppOpen": "Pozostaw aplikację otwartą, dopóki inni pobierają Twoje pliki",
+		"keepAppOpenMobile": "Pozostaw DashBeam otwarty i ekran włączony, dopóki nie skończą pobierania.",
 		"fileLabel": "Plik:",
 		"listeningForConnection": "Oczekiwanie na połączenie",
 		"sharingInProgress": "Udostępnianie w toku",
@@ -175,6 +176,7 @@
 		"instruction4": "Kliknij pobierz, aby rozpocząć odbieranie",
 		"instruction5": "Pliki zostaną zapisane w wybranym folderze",
 		"keepAppOpen": "Pozostaw aplikację otwartą, dopóki pliki są pobierane",
+		"keepAppOpenMobile": "Pozostaw DashBeam otwarty i ekran włączony do końca pobierania.",
 		"connectingToSender": "Łączenie z nadawcą",
 		"previewMultipleItems": "{{name}} ... i jeszcze {{count}}",
 		"multipleFilesFound": "Znaleziono wiele plików",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Wygasa za {{seconds}} s.",
 			"hostHint": "Zeskanuj lub skopiuj ten kod na urządzeniu, które chcesz sparować. Możesz zamknąć to okno - parowanie pozostanie aktywne do momentu wygaśnięcia.",
 			"hostStillOpen": "Oczekiwanie na dołączenie urządzenia - parowanie otwarte przez {{seconds}} s.",
+			"hostKeepOpenMobile": "Pozostaw DashBeam otwarty tutaj, dopóki drugie urządzenie nie dołączy.",
 			"joinHint": "Wklej kod parowania z drugiego urządzenia.",
 			"nameSaveFailed": "Nie udało się zapisać nazwy urządzenia",
 			"nameSaved": "Nazwa urządzenia zapisana",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "Nie udało się zainstalować aktualizacji"
 	},
 	"android": {
-		"preparingFile": "Przygotowywanie pliku..."
+		"preparingFile": "Przygotowywanie pliku...",
+		"webviewOutdated": {
+			"title": "Zaktualizuj Android System WebView",
+			"body": "DashBeam wymaga Android System WebView w wersji {{required}} lub nowszej, a to urządzenie ma wersję {{version}}. Zaktualizuj go w Google Play lub w sklepie z aplikacjami na urządzeniu, a potem ponownie otwórz DashBeam.",
+			"continue": "Kontynuuj mimo to"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Wkrótce",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam działał w tle",
+		"backgroundDescription": "Telefon mógł go wstrzymać. Jeśli nic się nie dzieje, zacznij od nowa."
+	},
 	"supportPrompt": {
 		"title": "Podoba Ci się DashBeam?",
 		"transferStats": "Ten transfer przesłał {{size}} z prędkością {{speed}}.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Wiadomość"
+			"message": "Wiadomość",
+			"messageNotKept": "Treść wiadomości nie jest zapisywana w historii."
 		}
 	}
 }

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.annotation.Keep
@@ -61,6 +62,11 @@ class OpenDownloadFolderArgs {
 @InvokeArg
 class ExportToMediaStoreArgs {
     var sourceDir: String = ""
+}
+
+@InvokeArg
+class KeepScreenOnArgs {
+    var enabled: Boolean = false
 }
 
 @InvokeArg
@@ -200,6 +206,20 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
     fun stop_presence_service(invoke: Invoke) {
         PresenceService.stop(activity.applicationContext)
         invoke.resolve()
+    }
+
+    /** Keeps the display on while the app is in front; no permission needed. */
+    @Command
+    fun set_keep_screen_on(invoke: Invoke) {
+        val args = invoke.parseArgs(KeepScreenOnArgs::class.java)
+        activity.runOnUiThread {
+            if (args.enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            invoke.resolve()
+        }
     }
 
     @Command

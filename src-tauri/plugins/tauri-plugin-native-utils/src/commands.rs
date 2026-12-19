@@ -8,8 +8,15 @@ use crate::Result;
 #[command]
 pub(crate) async fn select_download_folder<R: Runtime>(
     app: AppHandle<R>,
-) -> Result<SelectDonwloadFolderResponse> {
+) -> Result<Option<SelectDonwloadFolderResponse>> {
     app.native_utils().select_download_folder()
+}
+
+#[command]
+pub(crate) async fn get_download_folder<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<SelectDonwloadFolderResponse>> {
+    app.native_utils().get_download_folder()
 }
 
 #[command]
@@ -102,4 +109,10 @@ pub(crate) async fn write_text_to_uri<R: Runtime>(
 #[command]
 pub(crate) async fn fetch_update_manifest<R: Runtime>(app: AppHandle<R>) -> Result<String> {
     app.native_utils().fetch_update_manifest()
+}
+
+#[command]
+pub(crate) async fn set_keep_screen_on<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result<()> {
+    app.native_utils()
+        .set_keep_screen_on(KeepScreenOnArgs { enabled })
 }

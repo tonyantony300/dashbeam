@@ -39,8 +39,22 @@ export async function selectDownloadFolder(): Promise<DownloadFolderSelectionRes
 		return { uri: path, path }
 	}
 
-	return await invoke<DownloadFolderSelectionResponse>(
+	return await invoke<DownloadFolderSelectionResponse | null>(
 		'plugin:native-utils|select_download_folder'
+	)
+}
+
+/**
+ * iOS only: the folder last picked with `selectDownloadFolder`, if the app
+ * still has access to it. The plugin keeps it across launches.
+ */
+export async function getDownloadFolder(): Promise<DownloadFolderSelectionResponse | null> {
+	if (!IS_TAURI) return null
+
+	return (
+		(await invoke<DownloadFolderSelectionResponse | null>(
+			'plugin:native-utils|get_download_folder'
+		)) ?? null
 	)
 }
 

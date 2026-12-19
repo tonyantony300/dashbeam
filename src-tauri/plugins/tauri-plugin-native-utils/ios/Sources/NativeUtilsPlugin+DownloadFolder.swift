@@ -29,6 +29,18 @@ extension NativeUtilsPlugin {
     }
   }
 
+  /// The folder picked with `select_download_folder` that this process holds
+  /// access to, or nothing when there is none and receives use the default.
+  /// The frontend reads this on launch instead of keeping its own copy, as
+  /// the path can change between launches (e.g. the app's container moves
+  /// on update) while the bookmark still resolves.
+  @objc func get_download_folder(_ invoke: Invoke) {
+    Task { @MainActor in
+      guard let url = self.accessedDownloadFolder else { return invoke.resolve() }
+      invoke.resolve(DownloadFolderSelectionResponse(uri: url.absoluteString, path: url.path))
+    }
+  }
+
   @MainActor
   func setDownloadFolder(_ url: URL) throws {
     guard url.startAccessingSecurityScopedResource() else {
@@ -60,3 +72,7 @@ extension NativeUtilsPlugin {
     accessedDownloadFolder = url
   }
 }
+
+// Keeps this file in the app: see keep_swift_extensions in ../../src/mobile.rs.
+@_cdecl("native_utils_link_download_folder")
+public func nativeUtilsLinkDownloadFolder() {}

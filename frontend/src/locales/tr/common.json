@@ -42,6 +42,7 @@
 		"shareThisTicket": "Tek seferlik paylaşım anahtarı",
 		"sendThisTicket": "Bu anahtarı dosyanızı alacak kişiye gönderin",
 		"keepAppOpen": "Başkaları dosyalarınızı indirirken bu uygulamayı açık tutun",
+		"keepAppOpenMobile": "İndirmeyi bitirene kadar DashBeam'i açık, ekranı da açık tutun.",
 		"fileLabel": "Dosya:",
 		"listeningForConnection": "Bağlantı bekleniyor",
 		"sharingInProgress": "Paylaşım sürüyor",
@@ -175,6 +176,7 @@
 		"instruction4": "Almaya başlamak için İndir butonuna tıklayın",
 		"instruction5": "Dosyalar seçtiğiniz klasöre kaydedilecek",
 		"keepAppOpen": "Dosya indirilirken uygulamayı açık tutun",
+		"keepAppOpenMobile": "İndirme bitene kadar DashBeam'i açık, ekranı da açık tutun.",
 		"connectingToSender": "Göndericiye bağlanılıyor",
 		"previewMultipleItems": "{{name}} ... ve {{count}} tane daha",
 		"multipleFilesFound": "Birden fazla dosya bulundu",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "{{seconds}} sn içinde sona eriyor.",
 			"hostHint": "Eşleştirmek istediğiniz cihazda bu kodu tarayın veya kopyalayın. Bu iletişim kutusunu kapatabilirsiniz - eşleştirme süresi dolana kadar açık kalır.",
 			"hostStillOpen": "Bir cihazın katılması bekleniyor - eşleştirme {{seconds}} sn açık.",
+			"hostKeepOpenMobile": "Diğer cihaz katılana kadar DashBeam'i burada açık tutun.",
 			"joinHint": "Diğer cihazınızdaki eşleştirme kodunu yapıştırın.",
 			"nameSaveFailed": "Cihaz adı kaydedilemedi",
 			"nameSaved": "Cihaz adı kaydedildi",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "Güncelleme kurulamadı"
 	},
 	"android": {
-		"preparingFile": "Dosya hazırlanıyor..."
+		"preparingFile": "Dosya hazırlanıyor...",
+		"webviewOutdated": {
+			"title": "Android System WebView'i güncelleyin",
+			"body": "DashBeam, Android System WebView {{required}} veya daha yeni bir sürüm gerektirir; bu cihazda {{version}} sürümü var. Google Play'den veya cihazınızın uygulama mağazasından güncelleyin, ardından DashBeam'i yeniden açın.",
+			"continue": "Yine de devam et"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Çok yakında",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam arka plandaydı",
+		"backgroundDescription": "Telefonunuz DashBeam'i duraklatmış olabilir. Hiçbir şey olmuyorsa yeniden başlatın."
+	},
 	"supportPrompt": {
 		"title": "DashBeam'i beğendiniz mi?",
 		"transferStats": "Bu aktarım {{size}} veriyi {{speed}} hızla taşıdı.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Mesaj"
+			"message": "Mesaj",
+			"messageNotKept": "Mesaj metni geçmişte tutulmaz."
 		}
 	}
 }

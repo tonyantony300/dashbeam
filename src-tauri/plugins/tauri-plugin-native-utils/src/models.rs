@@ -92,3 +92,9 @@ pub struct ExportToMediaStoreResult {
     /// Human-readable destination, e.g. `Download/DashBeam`.
     pub display_path: String,
 }
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepScreenOnArgs {
+    pub enabled: bool,
+}

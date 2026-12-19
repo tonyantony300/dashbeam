@@ -37,6 +37,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("native-utils")
         .invoke_handler(tauri::generate_handler![
             commands::select_download_folder,
+            commands::get_download_folder,
             commands::select_send_document,
             commands::select_send_folder,
             commands::consume_share_intent,
@@ -50,6 +51,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::stop_presence_service,
             commands::write_text_to_uri,
             commands::fetch_update_manifest,
+            commands::set_keep_screen_on,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

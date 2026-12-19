@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@/lib/platform-api'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	forgetPairedDevice,
 	joinPairing,
@@ -19,8 +19,63 @@ import {
 	usePairedDeviceEvents,
 } from './usePairedDeviceEvents'
 import { usePairingDataStore } from '@/store/pairing-data-store'
+import { holdScreenOn } from './use-keep-screen-on'
 
 const PAIRING_HOST_TTL_SECS = 180
+
+/**
+ * A peer joined through this device's pairing host, which the backend then
+ * closes. A join or Nearby pairing emits the same event but leaves it open.
+ */
+function isHostPairing(payload: unknown): boolean {
+	try {
+		const value: unknown =
+			typeof payload === 'string' ? JSON.parse(payload) : payload
+		return (value as { via?: unknown } | null)?.via === 'host'
+	} catch {
+		return false
+	}
+}
+
+interface HostHold {
+	release: () => void
+	timer: number
+	stops: (() => void)[]
+}
+
+// The host stays open in the backend after the settings page unmounts, so its
+// screen-on hold and the listeners that end it live here, not in the page.
+let hostHold: HostHold | null = null
+
+function endHostHold() {
+	const hold = hostHold
+	if (!hold) return
+	hostHold = null
+	window.clearTimeout(hold.timer)
+	for (const stop of hold.stops) stop()
+	hold.release()
+}
+
+function startHostHold() {
+	endHostHold()
+	if (!IS_MOBILE) return
+	const hold: HostHold = {
+		release: holdScreenOn(),
+		// Backstop in case the expiry event never arrives.
+		timer: window.setTimeout(endHostHold, PAIRING_HOST_TTL_SECS * 1000),
+		stops: [],
+	}
+	hostHold = hold
+	const endOn = async (event: string, ends: (payload: unknown) => boolean) => {
+		const stop = await listen(event, (e: { payload: unknown }) => {
+			if (ends(e.payload)) endHostHold()
+		})
+		if (hostHold === hold) hold.stops.push(stop)
+		else stop()
+	}
+	void endOn('device-paired', isHostPairing)
+	void endOn('pairing-host-expired', () => true)
+}
 
 export function usePairing() {
 	const { t } = useTranslation()
@@ -68,16 +123,19 @@ export function usePairing() {
 		let unlistenExpired: (() => void) | undefined
 
 		const setup = async () => {
-			const pairedUnlisten = await listen('device-paired', () => {
-				// The backend closes the pairing host once a peer completes the
-				// handshake, so the ticket is no longer valid.
-				if (pairingTicketRef.current != null) {
-					setPairingTicket(null)
-					setHostExpiresIn(null)
-					setHostPairedCount((count) => count + 1)
+			const pairedUnlisten = await listen(
+				'device-paired',
+				(e: { payload: unknown }) => {
+					// The backend closes the pairing host once a peer completes the
+					// handshake, so the ticket is no longer valid.
+					if (pairingTicketRef.current != null && isHostPairing(e.payload)) {
+						setPairingTicket(null)
+						setHostExpiresIn(null)
+						setHostPairedCount((count) => count + 1)
+					}
+					void hydrate()
 				}
-				void hydrate()
-			})
+			)
 			if (disposed) {
 				pairedUnlisten()
 			} else {
@@ -156,6 +214,7 @@ export function usePairing() {
 			const ticket = await startPairingHost({ ttlSecs: PAIRING_HOST_TTL_SECS })
 			setPairingTicket(ticket)
 			setHostExpiresIn(PAIRING_HOST_TTL_SECS)
+			startHostHold()
 			toastManager.add({
 				title: t('common:settings.devices.hostOpenedToast', {
 					seconds: PAIRING_HOST_TTL_SECS,
@@ -171,6 +230,7 @@ export function usePairing() {
 	const closeHostPairing = useCallback(async () => {
 		setPairingTicket(null)
 		setHostExpiresIn(null)
+		endHostHold()
 		await stopPairingHost()
 	}, [])
 
@@ -182,10 +242,12 @@ export function usePairing() {
 				throw new Error('Pairing node is not ready')
 			}
 			setIsJoining(true)
+			const release = holdScreenOn()
 			try {
 				await joinPairing(ticket.trim())
 				await hydrate()
 			} finally {
+				release()
 				setIsJoining(false)
 			}
 		},

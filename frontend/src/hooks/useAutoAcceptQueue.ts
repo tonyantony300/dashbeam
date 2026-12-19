@@ -72,7 +72,11 @@ export function useAutoAcceptQueue(): void {
 					const result = await acceptInviteAndAcknowledge({
 						accept: (onAccepted) => accept(invite, { subFolder, onAccepted }),
 						acknowledge: () =>
-							respondPairedInvite(invite.remote_endpoint_id, true),
+							respondPairedInvite(
+								invite.remote_endpoint_id,
+								true,
+								invite.blob_ticket
+							),
 					})
 
 					if (result === 'busy') {

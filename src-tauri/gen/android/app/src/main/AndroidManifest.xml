@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- iroh's DNS resolver reads the system DNS servers through
+         ConnectivityManager; without this it falls back to public resolvers. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Required from Android 13 (API 33); the notification plugin's
          requestPermission() drives the runtime prompt. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

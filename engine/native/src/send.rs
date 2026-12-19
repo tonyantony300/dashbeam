@@ -131,7 +131,7 @@ pub async fn start_share_items(
             )),
         );
 
-        let (temp_tag, size, _collection) =
+        let (temp_tag, size, payload_size, _collection) =
             crate::import::import_paths(canonical_paths, blobs.store()).await?;
 
         run_share_session(
@@ -140,6 +140,7 @@ pub async fn start_share_items(
             blobs,
             temp_tag,
             size,
+            payload_size,
             metadata,
             ticket_type,
             &app_handle_clone,

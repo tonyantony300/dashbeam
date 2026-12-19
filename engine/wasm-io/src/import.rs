@@ -51,10 +51,11 @@ fn dedup_name(name: &str, seen: &mut BTreeMap<String, usize>) -> String {
 }
 
 /// Import one or more named byte blobs into a single iroh-blobs collection.
+/// Returns the total size and the payload size (repeated content counted once).
 pub async fn import_named_bytes_collection(
     items: Vec<(String, Vec<u8>)>,
     db: &Store,
-) -> anyhow::Result<(TempTag, u64)> {
+) -> anyhow::Result<(TempTag, u64, u64)> {
     let mut name_seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut entries: Vec<(String, TempTag, u64)> = Vec::with_capacity(items.len());
 
@@ -84,6 +85,8 @@ pub async fn import_named_bytes_collection(
     ensure!(!entries.is_empty(), "no files to import");
 
     let total_size = entries.iter().map(|(_, _, size)| *size).sum::<u64>();
+    let payload_size =
+        protocol::unique_payload_size(entries.iter().map(|(_, tag, size)| (tag.hash(), *size)));
     let (collection, tags): (Collection, Vec<_>) = entries
         .into_iter()
         .map(|(name, tag, _)| ((name, tag.hash()), tag))
@@ -91,5 +94,5 @@ pub async fn import_named_bytes_collection(
 
     let temp_tag = collection.clone().store(db).await?;
     drop(tags);
-    Ok((temp_tag, total_size))
+    Ok((temp_tag, total_size, payload_size))
 }

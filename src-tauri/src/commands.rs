@@ -562,6 +562,25 @@ pub async fn stop_sharing(state: State<'_, AppStateMutex>) -> Result<(), String>
     Ok(())
 }
 
+/// Compares two staging store paths by canonical parent directory and store
+/// directory name so a symlinked destination path is not mistaken for a
+/// different store and deleted before retry.
+fn same_store_location(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.file_name() != b.file_name() {
+        return false;
+    }
+    match (a.parent(), b.parent()) {
+        (Some(ap), Some(bp)) => match (std::fs::canonicalize(ap), std::fs::canonicalize(bp)) {
+            (Ok(ac), Ok(bc)) => ac == bc,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Receive a file using a ticket
 #[tauri::command]
 pub async fn receive_file(
@@ -640,7 +659,7 @@ pub async fn receive_file(
                 stale_dirs.push(engine::storage::temp_recv_store_dir(&stale_hash));
             }
             for stale_dir in stale_dirs {
-                if stale_dir == new_store || !stale_dir.exists() {
+                if same_store_location(&stale_dir, new_store) || !stale_dir.exists() {
                     continue;
                 }
                 if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
@@ -1564,19 +1583,6 @@ fn parse_persisted_discoverability(raw: &str) -> Option<Discoverability> {
     serde_json::from_value(envelope.get("state")?.get("discoverability")?.clone()).ok()
 }
 
-/// iOS drops the raw multicast socket mDNS uses unless the app holds the
-/// Apple-approved com.apple.developer.networking.multicast entitlement, so
-/// Nearby stays off there whatever was persisted or requested. The frontend
-/// hides it to match (`IS_NEARBY_CAPABLE`).
-#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
-fn effective_discoverability(setting: Discoverability) -> Discoverability {
-    if cfg!(target_os = "ios") {
-        Discoverability::Off
-    } else {
-        setting
-    }
-}
-
 /// Reads the persisted discoverability choice before `NodeService::start`, so
 /// an `Off` install never registers mDNS even briefly (`DeviceNodeSync`
 /// re-applies it once the webview loads).
@@ -1840,7 +1846,7 @@ pub async fn init_node_service(app_handle: tauri::AppHandle) -> Result<(), Strin
 
     let raw_settings = std::fs::read_to_string(data_dir.join("settings.json")).ok();
     let (relay_mode, discovery_mode) = startup_network_modes(raw_settings.as_deref());
-    let discoverability = effective_discoverability(load_persisted_discoverability(&app_handle));
+    let discoverability = load_persisted_discoverability(&app_handle);
 
     let emitter = Arc::new(TauriEventEmitter {
         app_handle: app_handle.clone(),
@@ -2191,13 +2197,14 @@ pub async fn invite_paired_device(
 pub async fn respond_paired_invite(
     endpoint_id: String,
     accepted: bool,
+    blob_ticket: Option<String>,
     state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
     let node = {
         let guard = state.lock().await;
         require_node_arc(&guard)?
     };
-    node.respond_paired_invite(&endpoint_id, accepted)
+    node.respond_paired_invite(&endpoint_id, accepted, blob_ticket.as_deref())
         .await
         .map_err(|e| e.to_string())?;
 
@@ -2240,7 +2247,6 @@ pub async fn set_discoverability(
         let guard = state.lock().await;
         require_node_arc(&guard)?
     };
-    let setting = effective_discoverability(setting);
     node.set_discoverability(setting).await.map_err(|error| {
         tracing::error!(
             target: "dashbeam::_events::nearby::set_discoverability_failed",
@@ -2527,6 +2533,34 @@ mod tests {
             nostr_relays: None,
         };
         assert_eq!(discovery_verify_log_fields(&other), ("other", None));
+    }
+
+    #[test]
+    fn same_store_location_matches_across_symlinked_parent_and_rejects_different_stores() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+
+        let store_name = ".dashbeam-recv-abc";
+        let real_store = real.join(store_name);
+        let other_store = real.join(".dashbeam-recv-def");
+        let missing_store = dir.path().join("does-not-exist").join(store_name);
+
+        assert!(same_store_location(&real_store, &real_store));
+        assert!(!same_store_location(&real_store, &other_store));
+        assert!(!same_store_location(&real_store, &missing_store));
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let linked_store = link.join(store_name);
+            assert!(same_store_location(&real_store, &linked_store));
+            assert!(!same_store_location(
+                &real_store,
+                &link.join(".dashbeam-recv-def")
+            ));
+        }
     }
 
     fn unique_temp_file(name_prefix: &str) -> PathBuf {

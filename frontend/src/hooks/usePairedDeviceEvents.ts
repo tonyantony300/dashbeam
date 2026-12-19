@@ -21,7 +21,7 @@ export function usePairedDeviceEvents(options: {
 		let disposed = false
 		let unlistenPresence: (() => void) | undefined
 		let unlistenUnpaired: (() => void) | undefined
-		let unlistenIdentityRotated: (() => void) | undefined
+		const unlistenRefresh: Array<() => void> = []
 
 		const setup = async () => {
 			const presenceUnlisten = await listen(
@@ -66,13 +66,16 @@ export function usePairedDeviceEvents(options: {
 				unlistenUnpaired = unpairedUnlisten
 			}
 
-			const identityRotatedUnlisten = await listen('identity-rotated', () => {
-				onRefresh()
-			})
-			if (disposed) {
-				identityRotatedUnlisten()
-			} else {
-				unlistenIdentityRotated = identityRotatedUnlisten
+			// paired-device-updated: a stored name or OS was filled in.
+			for (const name of ['identity-rotated', 'paired-device-updated']) {
+				const unlisten = await listen(name, () => {
+					onRefresh()
+				})
+				if (disposed) {
+					unlisten()
+				} else {
+					unlistenRefresh.push(unlisten)
+				}
 			}
 		}
 
@@ -82,7 +85,7 @@ export function usePairedDeviceEvents(options: {
 			disposed = true
 			unlistenPresence?.()
 			unlistenUnpaired?.()
-			unlistenIdentityRotated?.()
+			for (const unlisten of unlistenRefresh) unlisten()
 		}
 	}, [onPresence, onUnpaired, onRefresh])
 }

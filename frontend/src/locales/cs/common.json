@@ -42,6 +42,7 @@
 		"shareThisTicket": "Jednorázový share ticket",
 		"sendThisTicket": "Pošlete tento ticket osobě, která chce přijmout váš soubor",
 		"keepAppOpen": "Nechte tuto aplikaci otevřenou, dokud ostatní stahují vaše soubory",
+		"keepAppOpenMobile": "Nechte DashBeam otevřený a obrazovku zapnutou, dokud stahování nedokončí.",
 		"fileLabel": "Soubor:",
 		"listeningForConnection": "Čekání na připojení",
 		"sharingInProgress": "Probíhá sdílení",
@@ -175,6 +176,7 @@
 		"instruction4": "Klikněte na 'Stáhnout' pro zahájení příjmu",
 		"instruction5": "Soubory se uloží do vámi vybrané složky",
 		"keepAppOpen": "Nechte tuto aplikaci otevřenou během stahování souborů",
+		"keepAppOpenMobile": "Nechte DashBeam otevřený a obrazovku zapnutou, dokud se stahování nedokončí.",
 		"connectingToSender": "Připojování k odesílateli",
 		"previewMultipleItems": "{{name}} ... a dalších {{count}}",
 		"multipleFilesFound": "Nalezeno více souborů",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "Vyprší za {{seconds}} s.",
 			"hostHint": "Naskenujte nebo zkopírujte tento kód na zařízení, které chcete spárovat. Toto okno můžete zavřít - párování zůstane otevřené do vypršení.",
 			"hostStillOpen": "Čekání na připojení zařízení - párování otevřené {{seconds}} s.",
+			"hostKeepOpenMobile": "Nechte DashBeam otevřený, dokud se druhé zařízení nepřipojí.",
 			"joinHint": "Vložte párovací kód z druhého zařízení.",
 			"nameSaveFailed": "Nepodařilo se uložit název zařízení",
 			"nameSaved": "Název zařízení uložen",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "Nepodařilo se nainstalovat aktualizaci"
 	},
 	"android": {
-		"preparingFile": "Příprava souboru..."
+		"preparingFile": "Příprava souboru...",
+		"webviewOutdated": {
+			"title": "Aktualizujte Android System WebView",
+			"body": "DashBeam potřebuje Android System WebView verze {{required}} nebo novější, ale toto zařízení má verzi {{version}}. Aktualizujte ji z Google Play nebo z obchodu s aplikacemi ve vašem zařízení a poté DashBeam znovu otevřete.",
+			"continue": "Přesto pokračovat"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "Již brzy",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam běžel na pozadí",
+		"backgroundDescription": "Telefon ho mohl pozastavit. Pokud se nic neděje, začněte znovu."
+	},
 	"supportPrompt": {
 		"title": "Líbí se vám DashBeam?",
 		"transferStats": "Tento přenos přesunul {{size}} rychlostí {{speed}}.",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "Zpráva"
+			"message": "Zpráva",
+			"messageNotKept": "Text zprávy se v historii neukládá."
 		}
 	}
 }

@@ -31,7 +31,8 @@ derive_more = { version = "2.0.1", features = ["display", "from_str"] }
 futures-lite = "2"
 n0-future = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.108"
+# Floor, not a pin: serde_json < 1.0.157 has RUSTSEC-2026-0649, -0650 and -0659.
+serde_json = "1.0.157"
 # Nostr discovery: record tags (SHA-256) and NIP-01 event ids.
 sha2 = { version = "0.11", optional = true }
 tracing = "0.1.40"

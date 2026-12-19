@@ -42,6 +42,7 @@
 		"shareThisTicket": "សំបុត្រចែករំលែកមួយដង",
 		"sendThisTicket": "ផ្ញើសំបុត្រនេះទៅមនុស្សដែលចង់ទទួលឯកសាររបស់អ្នក",
 		"keepAppOpen": "រក្សាឲ្យកម្មវិធីនេះបើកនៅពេលដែលអ្នកដទៃកំពុងទាញយកឯកសារ",
+		"keepAppOpenMobile": "រក្សា DashBeam ឲ្យបើក និងអេក្រង់ឲ្យភ្លឺ រហូតដល់ពួកគេទាញយករួច។",
 		"fileLabel": "ឯកសារ៖",
 		"listeningForConnection": "កំពុងរង់ចាំការតភ្ជាប់",
 		"sharingInProgress": "កំពុងចែករំលែក",
@@ -175,6 +176,7 @@
 		"instruction4": "ចុច ‘ទាញយក’ ដើម្បីចាប់ផ្តើមទទួលឯកសារ",
 		"instruction5": "ឯកសារនឹងត្រូវបានរក្សាទុកក្នុងថតដែលអ្នកបានជ្រើស",
 		"keepAppOpen": "រក្សាឲ្យកម្មវិធីបើកនៅពេលកំពុងទាញយកឯកសារ",
+		"keepAppOpenMobile": "រក្សា DashBeam ឲ្យបើក និងអេក្រង់ឲ្យភ្លឺ រហូតដល់ការទាញយកបញ្ចប់។",
 		"connectingToSender": "កំពុងភ្ជាប់ទៅអ្នកផ្ញើ",
 		"previewMultipleItems": "{{name}} ... និង {{count}} ទៀត",
 		"multipleFilesFound": "រកឃើញឯកសារច្រើន",
@@ -417,6 +419,7 @@
 			"hostExpiresIn": "ផុតកំណត់ក្នុង {{seconds}} វិនាទី។",
 			"hostHint": "ស្កេន ឬចម្លងកូដនេះនៅលើឧបករណ៍ដែលអ្នកចង់ផ្គុំគូ។ អ្នកអាចបិទប្រអប់សន្ទនានេះ - ការផ្គុំគូនឹងបើករហូតដល់ផុតកំណត់។",
 			"hostStillOpen": "កំពុងរង់ចាំឱ្យឧបករណ៍ចូលរួម - ការផ្គុំគូបើក {{seconds}} វិនាទី។",
+			"hostKeepOpenMobile": "រក្សា DashBeam ឲ្យបើកនៅទីនេះ រហូតដល់ឧបករណ៍ម្ខាងទៀតចូលរួម។",
 			"joinHint": "បិទភ្ជាប់កូដផ្គុំគូពីឧបករណ៍ផ្សេងទៀតរបស់អ្នក។",
 			"nameSaveFailed": "មិនអាចរក្សាទុកឈ្មោះឧបករណ៍បានទេ",
 			"nameSaved": "បានរក្សាទុកឈ្មោះឧបករណ៍",
@@ -472,7 +475,12 @@
 		"installFailedDesc": "មិនអាចដំឡើងការអាប់ដេតបានទេ"
 	},
 	"android": {
-		"preparingFile": "កំពុងរៀបចំឯកសារ..."
+		"preparingFile": "កំពុងរៀបចំឯកសារ...",
+		"webviewOutdated": {
+			"title": "ធ្វើបច្ចុប្បន្នភាព Android System WebView",
+			"body": "DashBeam ត្រូវការ Android System WebView កំណែ {{required}} ឬថ្មីជាងនេះ ប៉ុន្តែឧបករណ៍នេះមានកំណែ {{version}}។ សូមធ្វើបច្ចុប្បន្នភាពវាពី Google Play ឬហាងកម្មវិធីនៃឧបករណ៍របស់អ្នក រួចបើក DashBeam ម្ដងទៀត។",
+			"continue": "បន្តទោះយ៉ាងណាក៏ដោយ"
+		}
 	},
 	"footer": {
 		"relay": {
@@ -502,6 +510,10 @@
 		}
 	},
 	"comingSoon": "មកដល់ឆាប់ៗនេះ",
+	"mobileKeepOpen": {
+		"backgroundTitle": "DashBeam បាននៅផ្ទៃខាងក្រោយ",
+		"backgroundDescription": "ទូរសព្ទរបស់អ្នកប្រហែលជាបានផ្អាកវា។ ប្រសិនបើគ្មានអ្វីកើតឡើង សូមចាប់ផ្ដើមម្ដងទៀត។"
+	},
 	"supportPrompt": {
 		"title": "ចូលចិត្ត DashBeam ទេ?",
 		"transferStats": "ការផ្ទេរនេះបានផ្ញើ {{size}} ក្នុងល្បឿន {{speed}}។",
@@ -521,7 +533,8 @@
 	},
 	"history": {
 		"row": {
-			"message": "សារ"
+			"message": "សារ",
+			"messageNotKept": "អត្ថបទសារមិនត្រូវបានរក្សាទុកក្នុងប្រវត្តិទេ។"
 		}
 	}
 }
