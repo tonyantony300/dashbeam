@@ -55,14 +55,17 @@ impl DeviceIdentity {
 
     pub fn set_display_name(&self, name: &str) -> anyhow::Result<DeviceInfo> {
         let normalized = normalize_display_name(name).map_err(anyhow::Error::msg)?;
-        {
-            let mut meta = self.meta.write().expect("device meta lock");
-            meta.display_name = normalized;
-            meta.name_is_custom = true;
-            meta.migrate();
-            Self::write_meta(&self.meta_path, &meta)?;
-        }
-        let info = DeviceInfo::from(self);
+        let mut meta = self.meta.write().expect("device meta lock");
+        meta.display_name = normalized;
+        meta.name_is_custom = true;
+        meta.migrate();
+        Self::write_meta(&self.meta_path, &meta)?;
+        let info = DeviceInfo {
+            endpoint_id: self.endpoint_id(),
+            display_name: meta.display_name.clone(),
+            device_type: meta.device_type.clone(),
+            os: meta.os.clone(),
+        };
         self.info_tx.send_replace(info.clone());
         Ok(info)
     }
