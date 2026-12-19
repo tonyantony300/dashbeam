@@ -67,8 +67,10 @@ pub enum ControlMessage {
     /// Asks an unpaired LAN peer to identify itself — mDNS carries only node
     /// ids and addresses, so this is the only source of a readable name.
     WhoAreYou,
-    /// Reply to `WhoAreYou`. Unsigned and self-reported — the trust anchor is
-    /// the connection's public-key binding, shown as `short_fingerprint`.
+    /// Reply to `WhoAreYou`, or pushed on a paired control link on connect and
+    /// when the device's display name changes. Unsigned and self-reported — the
+    /// trust anchor is the connection's public-key binding, shown as
+    /// `short_fingerprint`.
     Identity {
         endpoint_id: String,
         display_name: String,

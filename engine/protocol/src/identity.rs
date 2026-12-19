@@ -86,6 +86,10 @@ pub struct PairedDevice {
     pub pairing_status: PairingStatus,
     #[serde(default)]
     pub trusted: bool,
+    /// True once the local user explicitly renamed this paired device.
+    /// Remote identity updates will not overwrite a locally customized name.
+    #[serde(default)]
+    pub name_is_custom: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

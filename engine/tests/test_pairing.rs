@@ -75,6 +75,7 @@ fn assert_pairing_status_roundtrip(
         relay_url: None,
         pairing_status: status,
         trusted: false,
+        name_is_custom: false,
     };
     assert_eq!(device.pairing_status.is_active(), active);
     assert_eq!(device.pairing_status.is_connectable(), connectable);

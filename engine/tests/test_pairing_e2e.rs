@@ -310,3 +310,99 @@ async fn paired_devices_learn_each_others_home_relay() {
 
     let _ = tokio::join!(a.shutdown(), b.shutdown());
 }
+
+fn paired_name(node: &NodeService, endpoint_id: &str) -> Option<String> {
+    node.list_paired()
+        .expect("list_paired")
+        .into_iter()
+        .find(|d| d.endpoint_id.eq_ignore_ascii_case(endpoint_id))
+        .map(|d| d.display_name)
+}
+
+/// When a paired device changes its own display name, the peer receives the
+/// update immediately if online, or upon reconnecting if offline — while
+/// preserving any local custom nickname the user explicitly set.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn paired_devices_sync_display_name_changes() {
+    assert!(
+        std::env::var_os("IROH_SECRET").is_none(),
+        "IROH_SECRET overrides the seeded per-node identities; unset it first"
+    );
+    let a_dir = tempfile::tempdir().expect("a dir");
+    let b_dir = tempfile::tempdir().expect("b dir");
+    let a_id = seed_identity(a_dir.path());
+    let b_id = seed_identity(b_dir.path());
+
+    let a_events = MockEventEmitter::new();
+    let b_events = MockEventEmitter::new();
+    let (a, b) = tokio::join!(
+        start_node(a_dir.path(), a_events.clone()),
+        start_node(b_dir.path(), b_events.clone())
+    );
+    a.set_device_display_name("Alice Initial")
+        .expect("set a name");
+    b.set_device_display_name("Bob Initial")
+        .expect("set b name");
+
+    a.remember_paired_device_for_tests(&b_id)
+        .await
+        .expect("a remembers b");
+    b.remember_paired_device_for_tests(&a_id)
+        .await
+        .expect("b remembers a");
+
+    // Initial names sync on connect.
+    wait_until("a to learn b's initial name", JOIN_DEADLINE, || {
+        paired_name(&a, &b_id).as_deref() == Some("Bob Initial")
+    })
+    .await;
+    wait_until("b to learn a's initial name", JOIN_DEADLINE, || {
+        paired_name(&b, &a_id).as_deref() == Some("Alice Initial")
+    })
+    .await;
+
+    // Live rename on both sides propagates immediately.
+    a.set_device_display_name("Alice Renamed")
+        .expect("rename a");
+    wait_until("b to reflect a's new name", SETTLE_DEADLINE, || {
+        paired_name(&b, &a_id).as_deref() == Some("Alice Renamed")
+    })
+    .await;
+    assert!(b_events.has_event("paired-device-updated"));
+
+    b.set_device_display_name("Bob Renamed").expect("rename b");
+    wait_until("a to reflect b's new name", SETTLE_DEADLINE, || {
+        paired_name(&a, &b_id).as_deref() == Some("Bob Renamed")
+    })
+    .await;
+    assert!(a_events.has_event("paired-device-updated"));
+
+    // Local custom nickname on A must not be overwritten when B renames itself.
+    a.rename_paired(&b_id, "My Custom Bob")
+        .expect("locally rename b on a");
+    b.set_device_display_name("Bob Self Renamed")
+        .expect("rename b again");
+    // Give the announcement plenty of time to arrive on A.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        paired_name(&a, &b_id).as_deref(),
+        Some("My Custom Bob"),
+        "local custom nickname should not be overwritten by remote rename"
+    );
+
+    // Offline rename: shut down B, rename A, then restart B and verify it picks
+    // up A's updated name on reconnect.
+    b.shutdown().await.expect("shutdown b");
+    a.set_device_display_name("Alice While Offline")
+        .expect("rename a while b offline");
+
+    let b2 = start_node(b_dir.path(), MockEventEmitter::new()).await;
+    wait_until(
+        "restarted b to learn a's offline rename",
+        JOIN_DEADLINE,
+        || paired_name(&b2, &a_id).as_deref() == Some("Alice While Offline"),
+    )
+    .await;
+
+    let _ = tokio::join!(a.shutdown(), b2.shutdown());
+}
