@@ -17,6 +17,8 @@ pub struct DeviceIdentity {
     pub secret_key: SecretKey,
     meta: RwLock<DeviceMetaFile>,
     meta_path: PathBuf,
+    /// Broadcasts the current [`DeviceInfo`] whenever it changes (e.g. local rename).
+    info_tx: tokio::sync::watch::Sender<DeviceInfo>,
     /// Set when keychain identity differed from device.json on load.
     pub identity_rotated: bool,
     pub previous_endpoint_id: Option<String>,
@@ -47,6 +49,10 @@ impl DeviceIdentity {
         self.meta.read().expect("device meta lock").os.clone()
     }
 
+    pub fn watch_info(&self) -> tokio::sync::watch::Receiver<DeviceInfo> {
+        self.info_tx.subscribe()
+    }
+
     pub fn set_display_name(&self, name: &str) -> anyhow::Result<DeviceInfo> {
         let normalized = normalize_display_name(name).map_err(anyhow::Error::msg)?;
         {
@@ -56,7 +62,9 @@ impl DeviceIdentity {
             meta.migrate();
             Self::write_meta(&self.meta_path, &meta)?;
         }
-        Ok(DeviceInfo::from(self))
+        let info = DeviceInfo::from(self);
+        self.info_tx.send_replace(info.clone());
+        Ok(info)
     }
 }
 
@@ -113,6 +121,7 @@ impl PairedDeviceStore {
                 existing.relay_url = device.relay_url;
             }
             existing.pairing_status = PairingStatus::Active;
+            existing.name_is_custom = device.name_is_custom;
             let saved = existing.clone();
             self.write_file(&file)?;
 
@@ -135,9 +144,64 @@ impl PairedDeviceStore {
             .find(|d| d.endpoint_id.to_lowercase() == id)
             .context("paired device not found")?;
         existing.display_name = normalized;
+        existing.name_is_custom = true;
         let saved = existing.clone();
         self.write_file(&file)?;
         Ok(saved)
+    }
+
+    /// Updates a paired device's self-reported identity (display name, device
+    /// type, OS) received over a paired control link. Respects a local custom
+    /// nickname set via [`Self::rename`] so the peer cannot overwrite it.
+    /// Returns `Some` only when at least one field changed.
+    pub fn update_remote_identity(
+        &self,
+        endpoint_id: &str,
+        display_name: &str,
+        device_type: &str,
+        os: &str,
+    ) -> anyhow::Result<Option<PairedDevice>> {
+        let _guard = self.lock_file();
+        let mut file = self.read_file()?;
+        let id = endpoint_id.to_lowercase();
+        let Some(existing) = file
+            .devices
+            .iter_mut()
+            .find(|d| d.endpoint_id.to_lowercase() == id)
+        else {
+            return Ok(None);
+        };
+        let mut changed = false;
+        if !existing.name_is_custom {
+            if let Ok(name) = normalize_display_name(display_name) {
+                if name != existing.display_name {
+                    existing.display_name = name;
+                    changed = true;
+                }
+            }
+        }
+        let device_type = device_type.trim();
+        if !device_type.is_empty()
+            && device_type.chars().count() <= DeviceMetaFile::MAX_DISPLAY_NAME_CHARS
+            && device_type != existing.device_type
+        {
+            existing.device_type = device_type.to_string();
+            changed = true;
+        }
+        let os = os.trim();
+        if !os.is_empty()
+            && os.chars().count() <= DeviceMetaFile::MAX_DISPLAY_NAME_CHARS
+            && os != existing.os
+        {
+            existing.os = os.to_string();
+            changed = true;
+        }
+        if !changed {
+            return Ok(None);
+        }
+        let saved = existing.clone();
+        self.write_file(&file)?;
+        Ok(Some(saved))
     }
 
     /// Fills in identity fields still holding pair-time fallbacks (the
@@ -484,10 +548,19 @@ pub fn load_or_create_identity_with(
     meta.migrate();
     DeviceIdentity::write_meta(&meta_path, &meta)?;
 
+    let initial_info = DeviceInfo {
+        endpoint_id: HEXLOWER.encode(secret.public().as_bytes()),
+        display_name: meta.display_name.clone(),
+        device_type: meta.device_type.clone(),
+        os: meta.os.clone(),
+    };
+    let (info_tx, _) = tokio::sync::watch::channel(initial_info);
+
     Ok(DeviceIdentity {
         secret_key: secret,
         meta: RwLock::new(meta),
         meta_path,
+        info_tx,
         identity_rotated,
         previous_endpoint_id,
     })
@@ -540,7 +613,7 @@ pub fn presence_summary(devices: &[PairedDeviceInfo]) -> (usize, usize) {
 }
 
 /// Serializable device info for the frontend.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub endpoint_id: String,
     pub display_name: String,
@@ -623,6 +696,7 @@ mod trust_flag_tests {
             relay_url: None,
             pairing_status: PairingStatus::Active,
             trusted: false,
+            name_is_custom: false,
         }
     }
 
@@ -760,6 +834,7 @@ mod heal_identity_tests {
             relay_url: None,
             pairing_status: PairingStatus::Active,
             trusted: true,
+            name_is_custom: false,
         }
     }
 
@@ -807,5 +882,124 @@ mod heal_identity_tests {
             .heal_identity(ID, "x", "agent", "macos")
             .unwrap()
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod remote_identity_update_tests {
+    use super::{load_or_create_identity_with, IdentityOptions, PairedDeviceStore};
+    use protocol::identity::{PairedDevice, PairingStatus};
+
+    const ID: &str = "cd409d03701cc2f99532ef05bcb8aa015ce324c3b764145e4d458b3ecc5ce89a";
+
+    fn paired_device(name: &str) -> PairedDevice {
+        PairedDevice {
+            endpoint_id: ID.to_string(),
+            display_name: name.to_string(),
+            device_type: "laptop".to_string(),
+            os: "macos".to_string(),
+            paired_at: 1,
+            last_seen_at: 1,
+            relay_url: None,
+            pairing_status: PairingStatus::Active,
+            trusted: true,
+            name_is_custom: false,
+        }
+    }
+
+    #[test]
+    fn updates_name_type_and_os_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(paired_device("Old Name")).unwrap();
+
+        let updated = store
+            .update_remote_identity(ID, "  New Name  ", "desktop", "linux")
+            .unwrap()
+            .expect("should update");
+        assert_eq!(updated.display_name, "New Name");
+        assert_eq!(updated.device_type, "desktop");
+        assert_eq!(updated.os, "linux");
+        assert!(updated.trusted, "trust flag preserved");
+        assert!(!updated.name_is_custom);
+
+        // Identical update is a no-op.
+        assert!(store
+            .update_remote_identity(ID, "New Name", "desktop", "linux")
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn respects_local_custom_nickname() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(paired_device("Original")).unwrap();
+
+        let renamed = store.rename(ID, "My Custom Nickname").unwrap();
+        assert!(renamed.name_is_custom);
+
+        // Remote name change must not overwrite the local nickname.
+        assert!(store
+            .update_remote_identity(ID, "Peer New Name", "laptop", "macos")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            store.get(ID).unwrap().unwrap().display_name,
+            "My Custom Nickname"
+        );
+
+        // Non-name metadata (e.g. OS) can still update without touching the nickname.
+        let updated = store
+            .update_remote_identity(ID, "Peer New Name", "desktop", "linux")
+            .unwrap()
+            .expect("os/device_type should still update");
+        assert_eq!(updated.display_name, "My Custom Nickname");
+        assert_eq!(updated.device_type, "desktop");
+        assert_eq!(updated.os, "linux");
+    }
+
+    #[test]
+    fn ignores_invalid_names_and_unknown_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(paired_device("Valid")).unwrap();
+
+        assert!(store
+            .update_remote_identity(ID, "   ", "laptop", "macos")
+            .unwrap()
+            .is_none());
+        let too_long = "a".repeat(100);
+        assert!(store
+            .update_remote_identity(ID, &too_long, "laptop", "macos")
+            .unwrap()
+            .is_none());
+        assert_eq!(store.get(ID).unwrap().unwrap().display_name, "Valid");
+
+        assert!(store
+            .update_remote_identity("missing", "Other", "laptop", "macos")
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn watch_info_notifies_on_set_display_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = IdentityOptions {
+            honor_env_secret: false,
+            device_type: Some("laptop".into()),
+            default_display_name: Some("Initial".into()),
+        };
+        let identity = load_or_create_identity_with(dir.path(), &opts).unwrap();
+
+        // Renaming before any subscriber exists must still update the channel.
+        identity.set_display_name("Renamed Before Watch").unwrap();
+
+        let mut rx = identity.watch_info();
+        assert_eq!(rx.borrow_and_update().display_name, "Renamed Before Watch");
+
+        identity.set_display_name("Renamed").unwrap();
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(rx.borrow_and_update().display_name, "Renamed");
     }
 }

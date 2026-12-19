@@ -460,6 +460,7 @@ impl ControlProtocol {
                         relay_url,
                         pairing_status: PairingStatus::Active,
                         trusted: false,
+                        name_is_custom: false,
                     };
                     // Don't allow, announce or vote Remember for a pairing we failed to save.
                     self.ctx
@@ -632,6 +633,7 @@ impl ControlProtocol {
                     .register_inbound(&endpoint_id, conn.clone())
                     .await;
                 self.ctx.paired_connections.announce_home_relay(conn.clone());
+                crate::pairing_util::spawn_identity_announcer(&self.ctx.identity, &conn);
                 registered = true;
             }
 
@@ -811,6 +813,24 @@ impl ControlProtocol {
                     );
                 }
             }
+            ControlMessage::Identity {
+                endpoint_id,
+                display_name,
+                device_type,
+                os,
+            } => {
+                if peer_is_paired {
+                    crate::pairing_util::apply_remote_identity(
+                        &self.ctx.paired_store,
+                        &self.ctx.app_handle,
+                        &remote.to_string(),
+                        &endpoint_id,
+                        &display_name,
+                        &device_type,
+                        &os,
+                    );
+                }
+            }
             _other => {
 
             }
@@ -858,6 +878,7 @@ impl ControlProtocol {
             relay_url: None,
             pairing_status: PairingStatus::default(),
             trusted: false,
+            name_is_custom: false,
         }) {
             tracing::debug!(
                 "failed to remember nearby peer {remote} after mutual accept: {err:#}"
@@ -1227,6 +1248,9 @@ impl NodeService {
         display_name: &str,
     ) -> anyhow::Result<PairedDevice> {
         let device = self.paired_store.rename(endpoint_id, display_name)?;
+        if let Some(handle) = &self.app_handle {
+            let _ = handle.emit_event("paired-device-updated");
+        }
 
         Ok(device)
     }
@@ -1716,6 +1740,7 @@ impl NodeService {
             relay_url: None,
             pairing_status: PairingStatus::default(),
             trusted: false,
+            name_is_custom: false,
         })?;
 
         // Now that a paired record exists, it must not also show under Nearby.
@@ -2052,6 +2077,7 @@ impl NodeService {
             relay_url: None,
             pairing_status: PairingStatus::default(),
             trusted: false,
+            name_is_custom: false,
         })?;
         self.access
             .write()

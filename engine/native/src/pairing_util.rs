@@ -5,7 +5,7 @@ use iroh::endpoint::{Connection, Endpoint};
 use iroh::{EndpointAddr, EndpointId, TransportAddr, Watcher};
 use protocol::{apply_options, write_message, AddrInfoOptions, AppHandle, ControlMessage};
 
-use crate::device_identity::PairedDeviceStore;
+use crate::device_identity::{DeviceIdentity, DeviceInfo, PairedDeviceStore};
 
 pub fn build_control_connect_addr(
     endpoint: &Endpoint,
@@ -97,6 +97,84 @@ pub fn spawn_relay_hint_announcer(endpoint: &Endpoint, conn: &Connection) {
             }
         }
     });
+}
+
+/// Tells the paired peer on `conn` our current device identity (name, type,
+/// OS), now and whenever it changes, until the connection goes away. Holds
+/// only a weak handle, so a retired session still closes when its owner drops
+/// it.
+pub fn spawn_identity_announcer(identity: &DeviceIdentity, conn: &Connection) {
+    let mut rx = identity.watch_info();
+    let conn = conn.weak_handle();
+    tokio::spawn(async move {
+        let mut sent: Option<DeviceInfo> = None;
+        loop {
+            let current = rx.borrow_and_update().clone();
+            if sent.as_ref() != Some(&current) {
+                let Some(conn) = conn.upgrade() else {
+                    return;
+                };
+                let Ok((mut send, _recv)) = conn.open_bi().await else {
+                    return;
+                };
+                let msg = ControlMessage::Identity {
+                    endpoint_id: current.endpoint_id.clone(),
+                    display_name: current.display_name.clone(),
+                    device_type: current.device_type.clone(),
+                    os: current.os.clone(),
+                };
+                if write_message(&mut send, &msg).await.is_err() {
+                    return;
+                }
+                let _ = send.finish();
+                sent = Some(current);
+            }
+            tokio::select! {
+                _ = conn.closed() => return,
+                changed = rx.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Applies an identity update pushed by a paired peer and notifies the UI when
+/// anything changed. The caller has already established that
+/// `remote_endpoint_id` is paired.
+pub fn apply_remote_identity(
+    store: &PairedDeviceStore,
+    app_handle: &AppHandle,
+    remote_endpoint_id: &str,
+    claimed_endpoint_id: &str,
+    display_name: &str,
+    device_type: &str,
+    os: &str,
+) {
+    if !claimed_endpoint_id.eq_ignore_ascii_case(remote_endpoint_id) {
+        return;
+    }
+    match store.update_remote_identity(remote_endpoint_id, display_name, device_type, os) {
+        Ok(Some(updated)) => {
+            tracing::info!(
+                remote = %crate::node::short_remote(remote_endpoint_id),
+                name = %updated.display_name,
+                "updated paired device identity"
+            );
+            if let Some(handle) = app_handle {
+                let _ = handle.emit_event("paired-device-updated");
+            }
+        }
+        Ok(None) => {}
+        Err(err) => {
+            tracing::debug!(
+                remote = %crate::node::short_remote(remote_endpoint_id),
+                "failed to update paired device identity: {err:#}"
+            );
+        }
+    }
 }
 
 /// Emit `paired-invite-received` to the frontend (shared by inbound and outbound readers).

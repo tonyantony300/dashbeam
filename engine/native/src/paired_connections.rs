@@ -19,8 +19,9 @@ use tokio::task::JoinHandle;
 use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 use crate::node::AccessState;
 use crate::pairing_util::{
-    build_control_connect_addr, emit_paired_invite_received,
-    emit_paired_invite_response, set_presence, spawn_relay_hint_announcer, store_relay_hint,
+    apply_remote_identity, build_control_connect_addr, emit_paired_invite_received,
+    emit_paired_invite_response, set_presence, spawn_identity_announcer,
+    spawn_relay_hint_announcer, store_relay_hint,
 };
 use protocol::AppHandle;
 
@@ -509,6 +510,7 @@ impl PairedConnectionManager {
             .context("write recognition")?;
 
         spawn_relay_hint_announcer(&endpoint, &conn);
+        spawn_identity_announcer(&self.identity, &conn);
 
         Ok(conn)
     }
@@ -606,6 +608,22 @@ impl PairedConnectionManager {
                 }
                 ControlMessage::RelayHint { relay_url } => {
                     store_relay_hint(&self.paired_store, &remote_id, &relay_url);
+                }
+                ControlMessage::Identity {
+                    endpoint_id,
+                    display_name,
+                    device_type,
+                    os,
+                } => {
+                    apply_remote_identity(
+                        &self.paired_store,
+                        &self.app_handle,
+                        &remote_id,
+                        &endpoint_id,
+                        &display_name,
+                        &device_type,
+                        &os,
+                    );
                 }
                 _other => {
 

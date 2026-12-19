@@ -322,7 +322,12 @@ pub fn run() {
             {
                 use tauri::Listener as _;
                 let handle = app.handle().clone();
-                for event in ["paired-device-presence", "device-paired", "device-unpaired"] {
+                for event in [
+                    "paired-device-presence",
+                    "device-paired",
+                    "device-unpaired",
+                    "paired-device-updated",
+                ] {
                     let handle = handle.clone();
                     app.listen(event, move |_| tray::refresh_presence(&handle));
                 }
