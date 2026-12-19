@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { AcceptPairedInviteResult } from '@/lib/invite-acceptance'
 import type { PairedInvitePayload } from '@/lib/pairing-api'
 
 export type AcceptPairedInviteOptions = {
@@ -7,6 +8,11 @@ export type AcceptPairedInviteOptions = {
 	 * for auto-accepted transfers; manual accepts stay flat.
 	 */
 	subFolder?: string | null
+	/**
+	 * Called once the receiver has admitted this invite and begun the transfer.
+	 * Callers acknowledge the sender only after this fires.
+	 */
+	onAccepted?: () => void
 }
 
 type ReceiverActionsState = {
@@ -14,7 +20,7 @@ type ReceiverActionsState = {
 		| ((
 				invite: PairedInvitePayload,
 				options?: AcceptPairedInviteOptions
-		  ) => Promise<void>)
+		  ) => Promise<AcceptPairedInviteResult>)
 		| null
 	browseSaveFolder: (() => Promise<void>) | null
 	savePath: string
@@ -28,7 +34,7 @@ type ReceiverActionsState = {
 			| ((
 					invite: PairedInvitePayload,
 					options?: AcceptPairedInviteOptions
-			  ) => Promise<void>)
+			  ) => Promise<AcceptPairedInviteResult>)
 			| null
 	) => void
 	registerBrowseSaveFolder: (handler: (() => Promise<void>) | null) => void

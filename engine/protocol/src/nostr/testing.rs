@@ -10,18 +10,26 @@
 
 #![allow(dead_code)]
 
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_websockets::{Message, ServerBuilder};
+use tracing::field::{Field, Visit};
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Metadata, Subscriber};
 
 /// How the fake relay should behave towards the next client.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Behaviour {
     /// Reject every `EVENT` with an `OK` of `false`.
     pub reject_writes: bool,
+    /// Free-form reason attached to a rejected `EVENT` (sentinel tests).
+    pub reject_reason: Option<&'static str>,
+    /// Free-form reason attached to a `CLOSED` reply to `REQ` (sentinel tests).
+    pub query_closed_reason: Option<&'static str>,
     /// Accept `EVENT` silently: never send the `OK`, and never answer `REQ`.
     /// The peer keeps the socket open, so only the client's deadline ends it.
     pub silent_writes: bool,
@@ -235,7 +243,8 @@ async fn serve(
                     continue;
                 }
                 if behaviour.reject_writes {
-                    let reply = json!(["OK", id, false, "blocked: test"]);
+                    let reason = behaviour.reject_reason.unwrap_or("blocked: test");
+                    let reply = json!(["OK", id, false, reason]);
                     let _ =
                         n0_future::SinkExt::send(&mut ws, Message::text(reply.to_string())).await;
                     continue;
@@ -273,6 +282,12 @@ async fn serve(
                     .and_then(Value::as_str)
                     .unwrap_or("sub")
                     .to_string();
+                if let Some(reason) = behaviour.query_closed_reason {
+                    let closed = json!(["CLOSED", sub_id, reason]);
+                    let _ =
+                        n0_future::SinkExt::send(&mut ws, Message::text(closed.to_string())).await;
+                    continue;
+                }
                 if behaviour.silent || behaviour.silent_writes {
                     continue;
                 }
@@ -355,4 +370,65 @@ async fn serve(
             _ => {}
         }
     }
+}
+
+/// Captures tracing events emitted on the test thread (including tasks polled
+/// on the current-thread Tokio runtime) so sentinel tests can inspect logs.
+#[derive(Clone, Default)]
+pub struct LogCapture {
+    events: Arc<Mutex<Vec<String>>>,
+}
+
+impl LogCapture {
+    pub fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+struct EventText(String);
+
+impl Visit for EventText {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, " {}={:?}", field.name(), value);
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        let _ = write!(self.0, " {}={}", field.name(), value);
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        let _ = write!(self.0, " {}={value}", field.name());
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        let _ = write!(self.0, " {}={value}", field.name());
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        let _ = write!(self.0, " {}={value}", field.name());
+    }
+}
+
+impl Subscriber for LogCapture {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        metadata.level() <= &tracing::Level::DEBUG
+    }
+
+    fn new_span(&self, _span: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &Id, _values: &Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        let mut text = EventText(format!("{} ", event.metadata().level()));
+        event.record(&mut text);
+        self.events.lock().unwrap().push(text.0);
+    }
+
+    fn enter(&self, _span: &Id) {}
+
+    fn exit(&self, _span: &Id) {}
 }

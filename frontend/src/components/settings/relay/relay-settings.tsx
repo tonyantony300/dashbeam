@@ -1,25 +1,25 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { invoke } from '@/lib/platform-api'
 import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
+import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { CountryFlag } from '@/components/CountryFlag'
+import { invoke } from '@/lib/platform-api'
 import { useTranslation } from '../../../i18n'
 import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
 import { IS_WEB } from '../../../lib/platform'
-import { useAppSettingStore } from '../../../store/app-setting'
-import { RELAY_DOCS_LINK } from '../../../lib/version'
+import type { VerifyRelaysResponse } from '../../../lib/relay'
+import { getRelayRegion } from '../../../lib/relay'
 import { relayAuthTokenForIpc } from '../../../lib/relay-auth-token'
 import {
 	RELAY_FALLBACK_OPTIONS,
 	relayFallbackFromRadioValue,
 } from '../../../lib/relay-fallback-options'
 import {
+	isValidRelayUrl,
 	MAX_RELAY_URL_LENGTH,
 	RELAY_URL_INVALID_MESSAGE_KEY,
-	isValidRelayUrl,
 } from '../../../lib/relay-url-validation'
-import { getRelayRegion } from '../../../lib/relay'
-import type { VerifyRelaysResponse } from '../../../lib/relay'
 import { cn, randomUUID } from '../../../lib/utils'
+import { RELAY_DOCS_LINK } from '../../../lib/version'
+import { useAppSettingStore } from '../../../store/app-setting'
 import { Button } from '../../ui/button'
 import {
 	Frame,
@@ -56,10 +56,12 @@ function sanitizeRelayUrlInput(value: string): string {
 
 export function RelaySettings() {
 	const { t } = useTranslation()
-	const relayMode = useAppSettingStore((s) => s.relayMode)
-	const relayUrls = useAppSettingStore((s) => s.relayUrls)
-	const relayAuthToken = useAppSettingStore((s) => s.relayAuthToken)
-	const relayFallback = useAppSettingStore((s) => s.relayFallback)
+	const relayMode = useAppSettingStore((s) => s.networkDraft.relayMode)
+	const relayUrls = useAppSettingStore((s) => s.networkDraft.relayUrls)
+	const relayAuthToken = useAppSettingStore(
+		(s) => s.networkDraft.relayAuthToken
+	)
+	const relayFallback = useAppSettingStore((s) => s.networkDraft.relayFallback)
 	const setRelayMode = useAppSettingStore((s) => s.setRelayMode)
 	const setRelayUrls = useAppSettingStore((s) => s.setRelayUrls)
 	const setRelayAuthToken = useAppSettingStore((s) => s.setRelayAuthToken)
@@ -229,7 +231,7 @@ export function RelaySettings() {
 
 		setIsTesting(true)
 		try {
-			const result = await invoke<VerifyRelaysResponse>('verify_relays', {
+			await invoke<VerifyRelaysResponse>('verify_relays', {
 				relay: {
 					mode: relayMode,
 					urls: [],
@@ -239,12 +241,7 @@ export function RelaySettings() {
 			})
 			toastManager.add({
 				title: t('settings.network.relay.verifySuccess'),
-				description: result.url
-					? t('settings.network.relay.verifySuccessDesc', {
-							url: result.url,
-							latency: result.latencyMs,
-						})
-					: t('settings.network.relay.verifySuccessDescGeneric'),
+				description: t('settings.network.relay.verifySuccessDescGeneric'),
 				type: 'success',
 			})
 		} catch (error) {

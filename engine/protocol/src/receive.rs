@@ -364,9 +364,9 @@ pub async fn fetch_metadata(
 
     let discovery_mode = options.discovery_mode.clone();
     let builder = match &discovery_mode {
-        DiscoveryModeOption::Custom { .. } | DiscoveryModeOption::Nostr { .. } => {
-            Endpoint::builder(presets::Minimal)
-        }
+        DiscoveryModeOption::Custom { .. }
+        | DiscoveryModeOption::Nostr { .. }
+        | DiscoveryModeOption::Disabled => Endpoint::builder(presets::Minimal),
         DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
     };
     let custom_infra = crate::tls_config::uses_custom_infra(&discovery_mode, &options.relay_mode);
@@ -409,6 +409,7 @@ pub async fn fetch_metadata(
                     };
                     builder
                 }
+                DiscoveryModeOption::Disabled => builder,
             };
         }
         if let Some(addr) = options.magic_ipv4_addr {

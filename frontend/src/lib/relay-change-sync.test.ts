@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-	type NetworkSettingsSnapshot,
 	canSyncNetworkSettings,
 	createSerialSyncQueue,
 	hasUnappliedNetworkChanges,
+	type NetworkSettingsSnapshot,
 	sameNetworkSettings,
 	seedAppliedSnapshot,
 	shouldFlushOnLeave,
@@ -109,8 +109,12 @@ describe('sameNetworkSettings', () => {
 	it('compares relay lists in order', () => {
 		assert.equal(
 			sameNetworkSettings(
-				settings({ relayUrls: ['https://a.example.com', 'https://b.example.com'] }),
-				settings({ relayUrls: ['https://b.example.com', 'https://a.example.com'] })
+				settings({
+					relayUrls: ['https://a.example.com', 'https://b.example.com'],
+				}),
+				settings({
+					relayUrls: ['https://b.example.com', 'https://a.example.com'],
+				})
 			),
 			false
 		)
@@ -377,5 +381,21 @@ describe('createSerialSyncQueue', () => {
 		gates[1].resolve()
 		await settle()
 		assert.deepEqual(accepted, [B])
+	})
+
+	it('reports a rejected config without recording it', async () => {
+		const live = { current: B }
+		const rejected: NetworkSettingsSnapshot[] = []
+		const queue = createSerialSyncQueue({
+			send: async () => false,
+			onAccepted: () => {},
+			onRejected: (snapshot) => rejected.push(snapshot),
+			isCurrent: (snapshot) => sameNetworkSettings(snapshot, live.current),
+		})
+
+		queue.request(B)
+		await settle()
+
+		assert.deepEqual(rejected, [B])
 	})
 })

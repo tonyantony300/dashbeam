@@ -1,6 +1,6 @@
 import { IS_WEB } from './platform.js'
 
-export type DiscoveryMode = 'default' | 'custom' | 'nostr'
+export type DiscoveryMode = 'default' | 'custom' | 'nostr' | 'disabled'
 
 export type DiscoveryConfigArg = {
 	mode: DiscoveryMode

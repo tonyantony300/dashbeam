@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
-import { respondPairedInvite } from '@/lib/pairing-api'
 import { shouldAutoAccept, subFolderFor } from '@/lib/auto-accept'
+import { acceptInviteAndAcknowledge } from '@/lib/invite-acceptance'
+import { respondPairedInvite } from '@/lib/pairing-api'
+import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { useAutoAcceptQueueStore } from '@/store/auto-accept-queue-store'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
@@ -16,7 +17,9 @@ import { useReceiverActionsStore } from '@/store/receiver-actions-store'
  *
  * Trust is re-checked per invite, not only at enqueue time — the user may
  * untrust or unpair a device while its invite waits, and the later state is the
- * one that counts.
+ * one that counts. The head is removed only after local acceptance starts (or
+ * the invite is dropped because trust was withdrawn), so a busy receiver never
+ * loses a queued invite.
  */
 export function useAutoAcceptQueue(): void {
 	const queued = useAutoAcceptQueueStore((s) => s.queue.length)
@@ -48,13 +51,15 @@ export function useAutoAcceptQueue(): void {
 					const accept = actions.acceptPairedInvite
 					if (!accept) break
 
-					const invite = useAutoAcceptQueueStore.getState().shift()
+					const queue = useAutoAcceptQueueStore.getState()
+					const invite = queue.peek()
 					if (!invite) break
 
 					const { devices } = usePairingDataStore.getState()
 					if (!shouldAutoAccept(devices, invite.remote_endpoint_id)) {
 						// Untrusted or unpaired since it was queued. Drop it
 						// without responding — what an unattended machine does.
+						queue.shift()
 						continue
 					}
 
@@ -64,22 +69,20 @@ export function useAutoAcceptQueue(): void {
 						invite.sender_name
 					)
 
-					void respondPairedInvite(invite.remote_endpoint_id, true).catch(
-						() => {
-							// Best-effort notify; the transfer proceeds regardless.
-						}
-					)
+					const result = await acceptInviteAndAcknowledge({
+						accept: (onAccepted) => accept(invite, { subFolder, onAccepted }),
+						acknowledge: () =>
+							respondPairedInvite(invite.remote_endpoint_id, true),
+					})
 
-					try {
-						// Resolves when the transfer finishes, so the next pass
-						// runs against a settled receiver.
-						await accept(invite, { subFolder })
-					} catch (error) {
-						// Caught per invite, not around the loop: one failure
-						// must not strand everything queued behind it.
-						// `acceptPairedInvite` surfaces its own errors.
-						console.error('Auto-accept failed:', error)
+					if (result === 'busy') {
+						// Another transfer won the race; keep the invite as the
+						// head so the next idle drain retries it.
+						break
 					}
+					// `accepted` completed (or `failed` terminally): remove the
+					// head we just handled. Only this drain removes entries.
+					queue.shift()
 				}
 			} finally {
 				draining.current = false

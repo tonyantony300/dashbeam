@@ -148,7 +148,6 @@ pub struct RelayStatusResponse {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyRelaysResponse {
-    pub url: Option<String>,
     pub latency_ms: u64,
 }
 
@@ -192,13 +191,15 @@ async fn probe_relay_mode(relay_mode: RelayModeOption) -> Result<Option<String>,
 
     let secret_key = probe_secret_key();
     let custom_infra = matches!(relay_mode, RelayModeOption::Custom { .. });
-    let endpoint =
-        crate::tls_config::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
-            .secret_key(secret_key)
-            .relay_mode(relay_mode.into())
-            .bind()
-            .await
-            .map_err(|e| format!("Failed to bind endpoint: {e}"))?;
+    let endpoint = crate::tls_config::with_system_ca_if_custom(
+        Endpoint::builder(presets::Minimal),
+        custom_infra,
+    )
+    .secret_key(secret_key)
+    .relay_mode(relay_mode.into())
+    .bind()
+    .await
+    .map_err(|e| format!("Failed to bind endpoint: {e}"))?;
 
     let online_result = timeout(RELAY_PROBE_TIMEOUT, endpoint.online()).await;
 
@@ -245,9 +246,7 @@ pub async fn resolve_relay_mode_with_fallback(
     match &preferred {
         RelayModeOption::Disabled | RelayModeOption::Default => Ok((preferred, false)),
         RelayModeOption::Custom { .. } => {
-            let probe =
-                timeout(RELAY_PROBE_TIMEOUT, probe_relay_mode(preferred.clone()))
-                    .await;
+            let probe = timeout(RELAY_PROBE_TIMEOUT, probe_relay_mode(preferred.clone())).await;
 
             let probe_result = match probe {
                 Ok(result) => result,
@@ -297,8 +296,7 @@ pub async fn get_relay_status(
     }
 
     if let RelayModeOption::Custom { .. } = &preferred {
-        let custom_probe =
-            timeout(RELAY_PROBE_TIMEOUT, probe_relay_mode(preferred.clone())).await;
+        let custom_probe = timeout(RELAY_PROBE_TIMEOUT, probe_relay_mode(preferred.clone())).await;
 
         if let Ok(Ok(url)) = custom_probe {
             return Ok(RelayStatusResponse {
@@ -376,13 +374,15 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
     let secret_key = probe_secret_key();
     let custom_infra = matches!(relay_mode, RelayModeOption::Custom { .. });
 
-    let endpoint =
-        crate::tls_config::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
-            .secret_key(secret_key)
-            .relay_mode(relay_mode.into())
-            .bind()
-            .await
-            .map_err(|e| format!("Failed to bind endpoint: {e}"))?;
+    let endpoint = crate::tls_config::with_system_ca_if_custom(
+        Endpoint::builder(presets::Minimal),
+        custom_infra,
+    )
+    .secret_key(secret_key)
+    .relay_mode(relay_mode.into())
+    .bind()
+    .await
+    .map_err(|_| "Failed to bind endpoint for relay verification".to_string())?;
 
     let started = Instant::now();
 
@@ -396,10 +396,8 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
         })?;
 
     let latency_ms = started.elapsed().as_millis() as u64;
-    let url = connected_home_relay_url(&endpoint);
-
     endpoint.close().await;
-    Ok(VerifyRelaysResponse { url, latency_ms })
+    Ok(VerifyRelaysResponse { latency_ms })
 }
 
 #[cfg(test)]
@@ -419,11 +417,26 @@ mod tests {
     fn relay_url_endpoint_path_is_stripped() {
         let cases = [
             ("https://relay.example.com", "https://relay.example.com/"),
-            ("https://relay.example.com/relay", "https://relay.example.com/"),
-            ("https://relay.example.com/relay/", "https://relay.example.com/"),
-            ("https://host.example/prefix/relay", "https://host.example/prefix/"),
-            ("https://host.example/prefix/", "https://host.example/prefix/"),
-            ("https://host.example/myrelay", "https://host.example/myrelay/"),
+            (
+                "https://relay.example.com/relay",
+                "https://relay.example.com/",
+            ),
+            (
+                "https://relay.example.com/relay/",
+                "https://relay.example.com/",
+            ),
+            (
+                "https://host.example/prefix/relay",
+                "https://host.example/prefix/",
+            ),
+            (
+                "https://host.example/prefix/",
+                "https://host.example/prefix/",
+            ),
+            (
+                "https://host.example/myrelay",
+                "https://host.example/myrelay/",
+            ),
         ];
         for (input, expected) in cases {
             let parsed = parse_relay_url_for_ipc(input, false).unwrap();
@@ -615,6 +628,38 @@ mod tests {
 
         assert!(matches!(mode, RelayModeOption::Custom { .. }));
         assert!(!fell_back);
+    }
+
+    #[test]
+    fn verify_relays_response_omits_the_connected_url() {
+        let response = VerifyRelaysResponse { latency_ms: 7 };
+        let rendered = serde_json::to_string(&response).expect("serialize response");
+        assert_eq!(rendered, r#"{"latencyMs":7}"#);
+    }
+
+    #[tokio::test]
+    async fn verify_relays_errors_never_echo_relay_urls() {
+        let sentinel = "https://user:SECRET_PASS@relay-sentinel.invalid/SECRET_PATH?token=abc";
+        let err = verify_relays(RelayConfigArg {
+            mode: "custom".to_string(),
+            urls: vec![sentinel.to_string()],
+            auth_token: None,
+            fallback: None,
+        })
+        .await
+        .expect_err("a credential-bearing relay URL must be rejected");
+        for needle in [
+            sentinel,
+            "relay-sentinel.invalid",
+            "SECRET_PASS",
+            "SECRET_PATH",
+            "token=abc",
+        ] {
+            assert!(
+                !err.contains(needle),
+                "verify_relays leaked {needle:?}: {err}"
+            );
+        }
     }
 
     #[test]

@@ -16,9 +16,9 @@ use url::Url;
 
 use super::event::build_record_event;
 use super::record::EndpointRecord;
-use super::wire::{deadline_after, Filter, RelayClient};
+use super::wire::{deadline_after, Filter, RelayClient, RelayError, RelayTarget};
 use super::{accept_record, discovery_tag, KIND_ENDPOINT_RECORD};
-use crate::discovery::{RelayProbeResult, VerifyDiscoveryResponse};
+use crate::discovery::{RelayProbeFailure, RelayProbeResult, VerifyDiscoveryResponse};
 
 /// Default budget for one probe when the caller does not supply one (tests).
 /// Production passes the settings UI's 15 s budget from `discovery.rs`.
@@ -81,16 +81,14 @@ pub async fn probe_relays(
         }
     }
 
-    let timeout_reason = format!("timed out after {}s", budget.as_secs_f32().ceil() as u64);
     let results: Vec<RelayProbeResult> = relays
         .iter()
         .enumerate()
-        .map(|(index, url)| {
-            slots[index].take().unwrap_or_else(|| RelayProbeResult {
-                url: url.to_string(),
+        .map(|(index, _url)| {
+            slots[index].take().unwrap_or(RelayProbeResult {
                 ok: false,
                 latency_ms: started.elapsed().as_millis() as u64,
-                error: Some(timeout_reason.clone()),
+                error: Some(RelayProbeFailure::TimedOut),
             })
         })
         .collect();
@@ -98,86 +96,113 @@ pub async fn probe_relays(
     if results.iter().all(|r| !r.ok) {
         let reasons = results
             .iter()
-            .filter_map(|r| r.error.clone().map(|e| format!("{}: {e}", r.url)))
+            .enumerate()
+            .filter_map(|(index, r)| r.error.map(|code| format!("relay {}: {code}", index + 1)))
             .collect::<Vec<_>>()
             .join("; ");
         return Err(format!("No relay accepted a discovery record ({reasons})"));
     }
     Ok(VerifyDiscoveryResponse {
-        url: None,
         latency_ms: started.elapsed().as_millis() as u64,
         relays: results,
     })
 }
 
+fn probe_failure_from_connect(err: RelayError) -> RelayProbeFailure {
+    match err {
+        RelayError::ConnectTimedOut => RelayProbeFailure::TimedOut,
+        _ => RelayProbeFailure::ConnectFailed,
+    }
+}
+
+fn probe_failure_from_publish(err: RelayError) -> RelayProbeFailure {
+    match err {
+        RelayError::PublishTimedOut => RelayProbeFailure::TimedOut,
+        RelayError::PublishRejected => RelayProbeFailure::PublishRejected,
+        _ => RelayProbeFailure::PublishFailed,
+    }
+}
+
+fn probe_failure_from_query(err: RelayError) -> RelayProbeFailure {
+    match err {
+        RelayError::QueryTimedOut => RelayProbeFailure::TimedOut,
+        RelayError::QueryClosed => RelayProbeFailure::QueryClosed,
+        _ => RelayProbeFailure::QueryFailed,
+    }
+}
+
 async fn probe_one(url: Url, deadline: time::Instant) -> RelayProbeResult {
     let started = std::time::Instant::now();
-    let mut result = RelayProbeResult {
-        url: url.to_string(),
-        ok: false,
-        latency_ms: 0,
-        error: None,
-    };
     // The wire calls already take `deadline`; this guard also covers the local
     // work between them so a relay can never report past the shared budget.
     let outcome = tokio::time::timeout(
         deadline.saturating_duration_since(time::Instant::now()),
-        probe_on(&url, deadline),
+        probe_on(url, deadline),
     )
     .await;
-    match outcome {
-        Ok(Ok(())) => {
-            result.ok = true;
-            result.latency_ms = started.elapsed().as_millis() as u64;
-        }
-        Ok(Err(err)) => {
-            debug!("nostr probe of {url} failed: {err:#}");
-            result.error = Some(err.to_string());
-            result.latency_ms = started.elapsed().as_millis() as u64;
-        }
-        Err(_) => {
-            result.error = Some("timed out".to_string());
-            result.latency_ms = started.elapsed().as_millis() as u64;
-        }
+    let error = match outcome {
+        Ok(Ok(())) => None,
+        Ok(Err(failure)) => Some(failure),
+        Err(_) => Some(RelayProbeFailure::TimedOut),
+    };
+    if let Some(failure) = error {
+        // Fixed code only: the relay URL and relay-supplied text never reach
+        // a log line.
+        debug!("nostr probe failed: code={}", failure.code());
     }
-    result
+    RelayProbeResult {
+        ok: error.is_none(),
+        latency_ms: started.elapsed().as_millis() as u64,
+        error,
+    }
 }
 
-async fn probe_on(url: &Url, deadline: time::Instant) -> anyhow::Result<()> {
+async fn probe_on(url: Url, deadline: time::Instant) -> Result<(), RelayProbeFailure> {
     // Throwaway key per probe: the record is never resolved by anyone else, and
     // a probe leaves nothing in the index that could be mistaken for a device.
     let secret = crate::types::probe_secret_key();
     let record = EndpointRecord::new(None, vec![], now_secs(), 300);
-    let (event, body) = build_record_event(&secret, &record, now_secs())?;
+    let (event, body) = build_record_event(&secret, &record, now_secs())
+        .map_err(|_| RelayProbeFailure::InternalError)?;
 
-    let mut client = RelayClient::connect(url.as_str(), deadline).await?;
-    client.publish(&event, deadline).await?;
+    let target = RelayTarget::new(url);
+    let mut client = RelayClient::connect(target.clone(), deadline)
+        .await
+        .map_err(probe_failure_from_connect)?;
+    client
+        .publish(&event, deadline)
+        .await
+        .map_err(probe_failure_from_publish)?;
     client.close(deadline).await;
 
-    let mut client = RelayClient::connect(url.as_str(), deadline).await?;
+    let mut client = RelayClient::connect(target, deadline)
+        .await
+        .map_err(probe_failure_from_connect)?;
     let filter = Filter::for_tag(KIND_ENDPOINT_RECORD, &discovery_tag(&secret.public()));
-    let events = client.query(&filter, deadline).await?;
+    let events = client
+        .query(&filter, deadline)
+        .await
+        .map_err(probe_failure_from_query)?;
     client.close(deadline).await;
 
     let Some(found) = events.iter().find(|e| e.id == event.id) else {
-        return Err(anyhow::anyhow!(
-            "the relay accepted the record but did not return it on lookup"
-        ));
+        return Err(RelayProbeFailure::NotFound);
     };
     // Verify the whole envelope, the way a normal lookup does: a relay that keeps
     // the id and payload but rewrites created_at (or any other field) would
     // otherwise pass the probe and fail the real thing.
     found
         .verify()
-        .map_err(|err| anyhow::anyhow!("the relay returned an altered event: {err:#}"))?;
+        .map_err(|_| RelayProbeFailure::InvalidRecord)?;
     accept_record(
         &secret.public(),
         found.content.as_bytes(),
         found.record_signature().unwrap_or_default(),
         now_secs(),
-    )?;
+    )
+    .map_err(|_| RelayProbeFailure::InvalidRecord)?;
     if found.content.as_bytes() != body.as_slice() {
-        return Err(anyhow::anyhow!("the relay returned a different record"));
+        return Err(RelayProbeFailure::InvalidRecord);
     }
     Ok(())
 }
@@ -192,7 +217,8 @@ fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nostr::testing::FakeRelay;
+    use crate::discovery::RelayProbeFailure;
+    use crate::nostr::testing::{Behaviour, FakeRelay, LogCapture};
 
     #[tokio::test]
     async fn healthy_relay_probes_ok() {
@@ -216,8 +242,10 @@ mod tests {
             .await
             .expect("one healthy relay is enough");
         assert_eq!(response.relays.len(), 2);
-        assert!(response.relays.iter().any(|r| r.ok));
-        assert!(response.relays.iter().any(|r| !r.ok && r.error.is_some()));
+        assert!(!response.relays[0].ok);
+        assert!(response.relays[0].error.is_some());
+        assert!(response.relays[1].ok, "{:?}", response.relays);
+        assert!(response.relays[1].error.is_none());
     }
 
     #[tokio::test]
@@ -234,13 +262,100 @@ mod tests {
 
     #[tokio::test]
     async fn relay_that_rejects_writes_fails() {
-        let relay = FakeRelay::spawn_with(super::super::testing::Behaviour {
+        let relay = FakeRelay::spawn_with(Behaviour {
             reject_writes: true,
             ..Default::default()
         })
         .await;
         let response = probe_relays(&[Url::parse(&relay.url).unwrap()], PROBE_TIMEOUT).await;
         assert!(response.is_err(), "a rejecting relay cannot verify");
+    }
+
+    #[tokio::test]
+    async fn rejecting_relay_is_reported_at_its_ordinal() {
+        let bad = FakeRelay::spawn_with(Behaviour {
+            reject_writes: true,
+            ..Default::default()
+        })
+        .await;
+        let good = FakeRelay::spawn().await;
+        let relays = vec![
+            Url::parse(&bad.url).unwrap(),
+            Url::parse(&good.url).unwrap(),
+        ];
+        let response = probe_relays(&relays, PROBE_TIMEOUT)
+            .await
+            .expect("one healthy relay is enough");
+        assert!(!response.relays[0].ok);
+        assert_eq!(
+            response.relays[0].error,
+            Some(RelayProbeFailure::PublishRejected)
+        );
+        assert!(response.relays[1].ok);
+        assert!(response.relays[1].error.is_none());
+    }
+
+    /// A rejecting relay's URL and free-form rejection text must never reach
+    /// the response or a diagnostic log.
+    #[tokio::test]
+    async fn probe_response_and_logs_never_echo_urls_or_relay_text() {
+        const RELAY_TEXT: &str = "https://relay-sentinel.invalid/SECRET_RELAY_TEXT?token=abc";
+        let capture = LogCapture::default();
+        let _guard = tracing::subscriber::set_default(capture.clone());
+
+        let bad = FakeRelay::spawn_with(Behaviour {
+            reject_writes: true,
+            reject_reason: Some(RELAY_TEXT),
+            ..Default::default()
+        })
+        .await;
+        let good = FakeRelay::spawn().await;
+        let bad_url = Url::parse(&bad.url).unwrap();
+        let good_url = Url::parse(&good.url).unwrap();
+
+        let response = probe_relays(&[bad_url.clone(), good_url.clone()], PROBE_TIMEOUT)
+            .await
+            .expect("one healthy relay is enough");
+        let serialized = serde_json::to_string(&response).unwrap();
+        let leaked = [
+            bad.url.as_str(),
+            good.url.as_str(),
+            bad_url.as_str(),
+            good_url.as_str(),
+            "127.0.0.1",
+            RELAY_TEXT,
+            "SECRET_RELAY_TEXT",
+            "relay-sentinel.invalid",
+        ];
+        for needle in leaked {
+            assert!(
+                !serialized.contains(needle),
+                "probe response leaked {needle:?}: {serialized}"
+            );
+        }
+        let logs = capture.events();
+        assert!(
+            logs.iter().any(|event| event.contains("nostr probe")),
+            "the probe failure must have been logged at debug level: {logs:?}"
+        );
+        for event in &logs {
+            for needle in leaked {
+                assert!(
+                    !event.contains(needle),
+                    "probe log leaked {needle:?}: {event}"
+                );
+            }
+        }
+
+        let err = probe_relays(&[bad_url.clone()], PROBE_TIMEOUT)
+            .await
+            .expect_err("a rejecting relay cannot verify");
+        for needle in leaked {
+            assert!(
+                !err.contains(needle),
+                "probe error leaked {needle:?}: {err}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -282,7 +397,7 @@ mod tests {
     #[tokio::test]
     async fn budget_expiry_keeps_finished_relays_and_marks_the_rest() {
         let good = FakeRelay::spawn().await;
-        let silent = FakeRelay::spawn_with(super::super::testing::Behaviour {
+        let silent = FakeRelay::spawn_with(Behaviour {
             silent: true,
             ..Default::default()
         })
@@ -301,11 +416,8 @@ mod tests {
             "probe outlived its 600 ms budget: {elapsed:?}"
         );
         assert_eq!(response.relays.len(), 2, "order and count preserved");
-        // `Url::to_string` adds a trailing slash the fake relay's URL lacks.
-        assert_eq!(response.relays[0].url, format!("{}/", silent.url));
         assert!(!response.relays[0].ok);
-        assert!(response.relays[0].error.is_some());
-        assert_eq!(response.relays[1].url, format!("{}/", good.url));
+        assert_eq!(response.relays[0].error, Some(RelayProbeFailure::TimedOut));
         assert!(response.relays[1].ok, "{:?}", response.relays);
     }
 }

@@ -166,27 +166,61 @@ pub fn build_discovery_mode(
     }
 }
 
+/// Fixed failure codes for one relay in a discover probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RelayProbeFailure {
+    TimedOut,
+    ConnectFailed,
+    PublishRejected,
+    PublishFailed,
+    QueryClosed,
+    QueryFailed,
+    NotFound,
+    InvalidRecord,
+    InternalError,
+}
+
+impl RelayProbeFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::TimedOut => "timed_out",
+            Self::ConnectFailed => "connect_failed",
+            Self::PublishRejected => "publish_rejected",
+            Self::PublishFailed => "publish_failed",
+            Self::QueryClosed => "query_closed",
+            Self::QueryFailed => "query_failed",
+            Self::NotFound => "not_found",
+            Self::InvalidRecord => "invalid_record",
+            Self::InternalError => "internal_error",
+        }
+    }
+}
+
+impl std::fmt::Display for RelayProbeFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
 /// One relay's result in a Nostr discovery probe.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayProbeResult {
-    pub url: String,
     /// The relay accepted the probe publish *and* returned it on lookup.
     pub ok: bool,
     pub latency_ms: u64,
-    /// Empty when `ok`; a short human-readable reason otherwise.
-    pub error: Option<String>,
+    /// `None` when `ok`; a fixed failure code otherwise. Never carries the
+    /// relay URL or relay-supplied text.
+    pub error: Option<RelayProbeFailure>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyDiscoveryResponse {
-    pub url: Option<String>,
     pub latency_ms: u64,
-    /// Per-relay results for `mode == "nostr"`; empty for pkarr modes.
-    ///
-    /// Adding a field keeps the existing `{ url, latencyMs }` contract, so the
-    /// settings UI can show which relays are healthy without a second command.
+    /// Per-relay results for `mode == "nostr"`, in input order; empty for
+    /// pkarr modes. Never includes relay URLs or free-form errors.
     #[serde(default)]
     pub relays: Vec<RelayProbeResult>,
 }
@@ -232,28 +266,28 @@ async fn verify_discovery_within(
     };
 
     let tls = crate::tls_config::custom_infra_client_config()
-        .map_err(|e| format!("Failed to set up TLS: {e}"))?;
-    let client = PkarrRelayClient::new(pkarr_relay_url.clone(), tls, iroh::dns::DnsResolver::new());
+        .map_err(|_| "Failed to set up TLS for discovery verification".to_string())?;
+    let client = PkarrRelayClient::new(pkarr_relay_url, tls, iroh::dns::DnsResolver::new());
 
     // Fresh key per probe: the record is never looked up by anyone else. The
     // user-data tag tells a server operator what these records are.
     let secret_key = crate::types::probe_secret_key();
     let probe_tag: UserData = "dashbeam-discovery-check"
         .parse()
-        .map_err(|e| format!("Failed to build probe record: {e}"))?;
+        .map_err(|_| "Failed to build the discovery probe record".to_string())?;
     let packet = EndpointInfo::new(secret_key.public())
         .with_user_data(Some(probe_tag))
         .to_pkarr_signed_packet(&secret_key, DEFAULT_PKARR_TTL)
-        .map_err(|e| format!("Failed to build probe record: {e}"))?;
+        .map_err(|_| "Failed to build the discovery probe record".to_string())?;
 
     let started = Instant::now();
     let round_trip = async {
-        client
-            .publish(&packet)
-            .await
-            .map_err(|e| format!("Discovery server rejected the publish (PUT): {e}"))?;
-        client.resolve(secret_key.public()).await.map_err(|e| {
-            format!("Discovery server accepted the publish but lookup (GET) failed: {e}")
+        client.publish(&packet).await.map_err(|_| {
+            // Underlying errors embed the server URL and response text.
+            "Discovery server rejected the publish (PUT)".to_string()
+        })?;
+        client.resolve(secret_key.public()).await.map_err(|_| {
+            "Discovery server accepted the publish but lookup (GET) failed".to_string()
         })
     };
     let resolved = timeout(deadline, round_trip).await.map_err(|_| {
@@ -267,7 +301,6 @@ async fn verify_discovery_within(
     }
 
     Ok(VerifyDiscoveryResponse {
-        url: Some(pkarr_relay_url.to_string()),
         latency_ms: started.elapsed().as_millis() as u64,
         relays: Vec::new(),
     })
@@ -412,6 +445,8 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::{TcpListener, TcpStream};
 
+        pub const SERVER_SENTINEL: &str = "https://pkarr-sentinel.invalid/SECRET_SERVER_TEXT";
+
         pub type Requests = Arc<Mutex<Vec<(String, String)>>>;
 
         pub async fn spawn(put_status: u16) -> (String, Requests) {
@@ -486,7 +521,7 @@ mod tests {
                     store.lock().unwrap().insert(path, body);
                     (200, Vec::new())
                 }
-                "PUT" => (put_status, Vec::new()),
+                "PUT" => (put_status, SERVER_SENTINEL.as_bytes().to_vec()),
                 "GET" => match store.lock().unwrap().get(&path) {
                     Some(stored) => (200, stored.clone()),
                     None => (404, Vec::new()),
@@ -519,9 +554,12 @@ mod tests {
     async fn verify_discovery_publishes_then_resolves_on_the_custom_server() {
         let (url, requests) = pkarr_server::spawn(200).await;
 
-        verify_discovery(custom_discovery_arg(&url))
+        let response = verify_discovery(custom_discovery_arg(&url))
             .await
             .expect("a working pkarr server should verify");
+        let rendered = serde_json::to_string(&response).expect("serialize response");
+        assert!(!rendered.contains("127.0.0.1"), "{rendered}");
+        assert!(!rendered.contains(&url), "{rendered}");
 
         let requests = requests.lock().unwrap().clone();
         assert_eq!(
@@ -544,6 +582,29 @@ mod tests {
             .await
             .expect_err("a rejected publish must not verify");
         assert!(err.contains("publish"), "unexpected error: {err}");
+    }
+
+    /// A rejecting pkarr server's response body and the discovery URL must
+    /// never be echoed into the command error shown to the user or logged.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn custom_verification_errors_never_echo_server_url_or_body() {
+        let (url, _requests) = pkarr_server::spawn(500).await;
+        let err = verify_discovery(custom_discovery_arg(&url))
+            .await
+            .expect_err("a rejected publish must not verify");
+        for needle in [
+            url.as_str(),
+            "127.0.0.1",
+            pkarr_server::SERVER_SENTINEL,
+            "SECRET_SERVER_TEXT",
+            "pkarr-sentinel.invalid",
+        ] {
+            assert!(
+                !err.contains(needle),
+                "custom verification leaked {needle:?}: {err}"
+            );
+        }
     }
 
     /// One deadline covers PUT + GET, so a slow server can't double the wait.
@@ -621,7 +682,10 @@ mod tests {
             serde_json::from_str(raw).expect("must deserialize");
         let err = build_discovery_mode(Some(explicit_empty))
             .expect_err("an explicit empty list must not select the public defaults");
-        assert!(err.contains("at least one relay"), "unexpected error: {err}");
+        assert!(
+            err.contains("at least one relay"),
+            "unexpected error: {err}"
+        );
 
         let err = build_discovery_mode(Some(nostr_arg(&["", "   "])))
             .expect_err("an all-blank list must not select the public defaults");

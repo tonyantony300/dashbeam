@@ -1,6 +1,14 @@
-import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { useTranslation } from '../../../i18n'
+import { useState } from 'react'
+import { IS_ANDROID, IS_IOS } from '@/lib/platform'
+import {
+	downloadDir,
+	joinPath,
+	revealItemInDir,
+	saveDialog,
+} from '@/lib/platform-api'
+import { buildRelayConfigArg } from '@/lib/relay-config'
+import { openDownloadTarget } from '@/plugins/nativeUtils'
 import {
 	DEBUG_LOGGING_SUPPORTED,
 	useClearDebugLogs,
@@ -8,15 +16,7 @@ import {
 	useExportDebugBundle,
 	useSetDebugLogging,
 } from '../../../hooks/use-debug-logging'
-import {
-	downloadDir,
-	joinPath,
-	revealItemInDir,
-	saveDialog,
-} from '@/lib/platform-api'
-import { IS_ANDROID, IS_IOS } from '@/lib/platform'
-import { openDownloadTarget } from '@/plugins/nativeUtils'
-import { buildRelayConfigArg } from '@/lib/relay-config'
+import { useTranslation } from '../../../i18n'
 import { useAppSettingStore } from '../../../store/app-setting'
 import { Button } from '../../ui/button'
 import {
@@ -54,10 +54,18 @@ export function DebugMode() {
 	const exportBundle = useExportDebugBundle()
 	const clearLogs = useClearDebugLogs()
 	const [error, setError] = useState<string | null>(null)
-	const relayMode = useAppSettingStore((s) => s.relayMode)
-	const relayUrls = useAppSettingStore((s) => s.relayUrls)
-	const relayAuthToken = useAppSettingStore((s) => s.relayAuthToken)
-	const relayFallback = useAppSettingStore((s) => s.relayFallback)
+	const relayMode = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayMode
+	)
+	const relayUrls = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayUrls
+	)
+	const relayAuthToken = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayAuthToken
+	)
+	const relayFallback = useAppSettingStore(
+		(s) => s.committedNetworkSettings.relayFallback
+	)
 
 	if (!DEBUG_LOGGING_SUPPORTED || !state) return null
 

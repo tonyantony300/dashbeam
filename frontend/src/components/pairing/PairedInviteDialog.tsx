@@ -1,25 +1,27 @@
+import { useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
-import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
-import { formatReceiveSavePath } from '@/lib/receive-save-path'
-import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
-import { formatFileSize } from '@/lib/utils'
+import { acceptInviteAndAcknowledge } from '@/lib/invite-acceptance'
 import {
 	isTextInvite,
 	respondPairedInvite,
 	trustPairedDevice,
 } from '@/lib/pairing-api'
+import { IS_ANDROID, IS_PAIRING_CAPABLE, IS_WEB } from '@/lib/platform'
+import { supportsWebSaveLocationPicker } from '@/lib/platform-api'
+import { formatReceiveSavePath } from '@/lib/receive-save-path'
+import { formatFileSize } from '@/lib/utils'
 import { usePairedInviteStore } from '@/store/paired-invite-store'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import {
 	AlertDialog,
+	AlertDialogClose,
 	AlertDialogContent,
 	AlertDialogDescription,
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-	AlertDialogClose,
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
 import { toastManager } from '../ui/toast'
@@ -36,6 +38,10 @@ export function PairedInviteDialog() {
 	)
 	const browseSaveFolder = useReceiverActionsStore((s) => s.browseSaveFolder)
 	const savePath = useReceiverActionsStore((s) => s.savePath)
+	// Ticket currently being handed to the receiver. The dialog stays open
+	// until local acceptance starts, so guard against a second click or a
+	// decline racing that hand-off.
+	const acceptingTicketRef = useRef<string | null>(null)
 
 	const notifyInviteResponse = (endpointId: string, accepted: boolean) => {
 		void respondPairedInvite(endpointId, accepted).catch(() => {
@@ -44,15 +50,17 @@ export function PairedInviteDialog() {
 	}
 
 	const decline = () => {
+		if (acceptingTicketRef.current !== null) return
 		const current = usePairedInviteStore.getState().invite
 		if (!current) return
 		setInvite(null)
 		notifyInviteResponse(current.remote_endpoint_id, false)
 	}
 
-	const accept = async () => {
+	const accept = async (options?: { trustDevice?: boolean }) => {
 		const current = usePairedInviteStore.getState().invite
 		if (!current) return
+		if (acceptingTicketRef.current !== null) return
 		if (!acceptPairedInvite) {
 			toastManager.add({
 				title: t('common:errors.receiveFailed'),
@@ -62,44 +70,63 @@ export function PairedInviteDialog() {
 			return
 		}
 
-		setInvite(null)
-		notifyInviteResponse(current.remote_endpoint_id, true)
-		// A message opens over whatever screen is showing.
-		if (!isTextInvite(current) && location.pathname !== '/') {
-			navigate('/')
+		const ticket = current.blob_ticket
+		const endpointId = current.remote_endpoint_id
+		const trustDevice = async () => {
+			try {
+				await trustPairedDevice(endpointId, true)
+				usePairingDataStore
+					.getState()
+					.setDevices((devices) =>
+						devices.map((device) =>
+							device.endpoint_id.toLowerCase() === endpointId.toLowerCase()
+								? { ...device, trusted: true }
+								: device
+						)
+					)
+			} catch (error) {
+				// The message can still be opened; only the trust change failed.
+				console.error('Failed to trust device:', error)
+				toastManager.add({
+					title: t('common:settings.devices.trustFailed'),
+					type: 'error',
+				})
+			}
 		}
+		acceptingTicketRef.current = ticket
 		try {
-			await acceptPairedInvite(current)
-		} catch {
-			// receiveWithTicket / accept path surfaces its own errors
+			await acceptInviteAndAcknowledge({
+				accept: (onAccepted) =>
+					acceptPairedInvite(current, {
+						onAccepted: () => {
+							acceptingTicketRef.current = null
+							if (options?.trustDevice) void trustDevice()
+							onAccepted()
+						},
+					}),
+				onAccepted: () => {
+					// Only clear the dialog once local acceptance has begun; a
+					// busy receiver leaves it open so the user can retry.
+					const live = usePairedInviteStore.getState().invite
+					if (live?.blob_ticket !== ticket) return
+					setInvite(null)
+					// A message opens over whatever screen is showing.
+					if (!isTextInvite(current) && location.pathname !== '/') {
+						navigate('/')
+					}
+				},
+				acknowledge: () => respondPairedInvite(endpointId, true),
+			})
+		} finally {
+			if (acceptingTicketRef.current === ticket) {
+				acceptingTicketRef.current = null
+			}
 		}
 	}
 
 	/** Opens this message and stops asking for this device from now on. */
 	const trustAndAccept = async () => {
-		const current = usePairedInviteStore.getState().invite
-		if (!current) return
-		const endpointId = current.remote_endpoint_id
-		try {
-			await trustPairedDevice(endpointId, true)
-			usePairingDataStore
-				.getState()
-				.setDevices((devices) =>
-					devices.map((device) =>
-						device.endpoint_id.toLowerCase() === endpointId.toLowerCase()
-							? { ...device, trusted: true }
-							: device
-					)
-				)
-		} catch (error) {
-			// The message can still be opened; only the trust change failed.
-			console.error('Failed to trust device:', error)
-			toastManager.add({
-				title: t('common:settings.devices.trustFailed'),
-				type: 'error',
-			})
-		}
-		await accept()
+		await accept({ trustDevice: true })
 	}
 
 	const changeFolder = async () => {
@@ -209,7 +236,7 @@ export function PairedInviteDialog() {
 							{t('common:receiver.message.trustAndOpen')}
 						</Button>
 					) : null}
-					<Button size="sm" onClick={accept}>
+					<Button size="sm" onClick={() => void accept()}>
 						{isText
 							? t('common:receiver.message.open')
 							: t('common:receiver.acceptInvite')}

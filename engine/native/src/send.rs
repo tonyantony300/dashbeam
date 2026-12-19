@@ -57,9 +57,9 @@ pub async fn start_share_items(
     let secret_key = get_or_create_secret()?;
     let relay_mode: RelayMode = options.relay_mode.clone().into();
     let builder = match &options.discovery_mode {
-        DiscoveryModeOption::Custom { .. } | DiscoveryModeOption::Nostr { .. } => {
-            Endpoint::builder(presets::Minimal)
-        }
+        DiscoveryModeOption::Custom { .. }
+        | DiscoveryModeOption::Nostr { .. }
+        | DiscoveryModeOption::Disabled => Endpoint::builder(presets::Minimal),
         DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
     };
     let custom_infra = protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
@@ -91,6 +91,7 @@ pub async fn start_share_items(
                 builder = builder.address_lookup(PkarrPublisher::n0_dns());
             }
         }
+        DiscoveryModeOption::Disabled => {}
     }
     if let Some(addr) = options.magic_ipv4_addr {
         builder = builder.bind_addr(addr)?;

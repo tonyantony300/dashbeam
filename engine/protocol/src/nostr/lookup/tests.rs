@@ -1,7 +1,7 @@
 //! Unit and loopback-network tests for [`super::NostrLookup`].
 
 use super::*;
-use crate::nostr::testing::{Behaviour, FakeRelay};
+use crate::nostr::testing::{Behaviour, FakeRelay, LogCapture};
 use crate::nostr::{build_record_event, EndpointRecord, NostrKey};
 use iroh::SecretKey;
 use serde_json::{json, Value};
@@ -822,4 +822,67 @@ async fn resolve_uses_the_cache_on_repeat_lookups() {
         first,
         "the second lookup must not open a new round of relays"
     );
+}
+
+/// Runtime publish and resolve failures log only fixed codes, never the relay
+/// URL or free-form text supplied by the relay.
+#[tokio::test]
+async fn runtime_publish_and_resolve_logs_never_echo_urls_or_relay_text() {
+    const RELAY_TEXT: &str = "https://relay-sentinel.invalid/SECRET_RELAY_TEXT?token=abc";
+    let capture = LogCapture::default();
+    let _guard = tracing::subscriber::set_default(capture.clone());
+
+    let rejecting = FakeRelay::spawn_with(Behaviour {
+        reject_writes: true,
+        reject_reason: Some(RELAY_TEXT),
+        ..Default::default()
+    })
+    .await;
+    let closing = FakeRelay::spawn_with(Behaviour {
+        query_closed_reason: Some(RELAY_TEXT),
+        ..Default::default()
+    })
+    .await;
+
+    let secret = SecretKey::from([44u8; 32]);
+    let writer = lookup_for(&secret, &[&rejecting.url], false);
+    writer.publish(&data_with(Some("https://relay.example.com"), None));
+    let deadline = time::Instant::now() + WAIT;
+    while !capture
+        .events()
+        .iter()
+        .any(|event| event.contains("nostr publish"))
+    {
+        assert!(
+            time::Instant::now() < deadline,
+            "the rejected publish was never logged: {:?}",
+            capture.events()
+        );
+        time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let reader = lookup_for(&SecretKey::from([45u8; 32]), &[&closing.url], false);
+    let id = SecretKey::from([46u8; 32]).public();
+    assert!(resolve_first(&reader, id).await.is_none());
+    let logs = capture.events();
+    assert!(
+        logs.iter().any(|event| event.contains("nostr resolve")),
+        "the failed query was never logged: {logs:?}"
+    );
+    let leaked = [
+        rejecting.url.as_str(),
+        closing.url.as_str(),
+        "127.0.0.1",
+        RELAY_TEXT,
+        "SECRET_RELAY_TEXT",
+        "relay-sentinel.invalid",
+    ];
+    for event in &logs {
+        for needle in leaked {
+            assert!(
+                !event.contains(needle),
+                "runtime log leaked {needle:?}: {event}"
+            );
+        }
+    }
 }

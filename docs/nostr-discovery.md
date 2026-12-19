@@ -102,6 +102,41 @@ pkarr mode, not something the wire format can fix.
   a real publish-and-read-back per relay and reports each one separately. One
   healthy relay is enough.
 
+## Saved settings, drafts, and rollback
+
+Relay and discovery settings are split into two persisted snapshots:
+
+- **`committedNetworkSettings`** is what the device node actually accepted. The
+  Rust startup reader, `DeviceNodeSync`, live send/receive/ticket preview, the
+  relay status button, and debug export read it. It changes only after the node
+  accepts a reconfigure request; a rejected configuration leaves it untouched.
+- **`networkDraft`** is the settings editor's working copy. Edits are persisted
+  as a draft so a pending or rejected change survives closing Settings and can
+  be retried, but the draft never reaches startup, the node, live operations,
+  or the legacy flat fields until it is accepted.
+
+The older top-level fields (`relayMode`, `relayUrls`, `discoveryMode`, and so
+on) are still written as a mirror of the committed snapshot for older builds
+and legacy readers. Because older builds only know `default` and `custom`
+discovery, a committed Nostr mode is mirrored as `discoveryMode: "default"`;
+the new build still reads `nostrRelays` and the committed snapshot, so the
+mirror cannot downgrade its active mode. Config files without
+`committedNetworkSettings` migrate from the legacy flat fields into both the
+committed snapshot and the draft.
+
+Downgrading to an older build therefore puts the device on automatic discovery
+on its next start (the rollback mirror is `default`), not custom discovery or a
+broken Nostr mode. After returning to the new build, the committed snapshot
+still selects Nostr unless the older build rewrote the network settings.
+
+Saved discovery settings fail closed: an explicitly empty or malformed Nostr
+relay list (`null`, non-array, or mixed non-string entries), a custom pkarr URL
+that cannot be built, or an unknown mode selects **no-discovery mode** on
+startup instead of silently falling back to public n0 DNS. Omitting
+`nostrRelays` in a pre-Nostr settings file keeps the legacy default relay
+list; an explicit list is always honored. `networkDraft` and its malformed
+values are ignored by the startup reader.
+
 ## Platform support
 
 Desktop and Android, verified end to end on both: two devices with the same relay

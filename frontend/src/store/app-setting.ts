@@ -1,12 +1,16 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import type { DiscoveryMode } from '../lib/discovery-config'
 import {
 	MEDIA_STORE_DEFAULT_VERSION,
 	migrateDownloadFolder,
 } from '../lib/download-folder-migration'
+import {
+	committedNetworkPatch,
+	migrateNetworkSettingsState,
+	type NetworkSettings,
+} from '../lib/network-settings'
 import { IS_DESKTOP } from '../lib/platform'
-import type { DiscoveryMode } from '../lib/discovery-config'
-import { migratePersistedNostrRelays } from '../lib/nostr-relay-settings'
 import {
 	defaultAppSettings,
 	localSettingLazyStoreStorage,
@@ -34,13 +38,19 @@ export type AppSettingsState = {
 	discoveryMode: DiscoveryMode
 	pkarrRelayUrl: string
 	dnsOrigin: string
-	/**
-	 * Relay list for `discoveryMode === 'nostr'`. Seeded from
-	 * `DEFAULT_NOSTR_RELAYS` when the user first picks the mode; persisted so an
-	 * edit survives a restart. Added without a store version bump — `merge`
-	 * spreads `currentState`, so an older file simply picks up the default.
-	 */
 	nostrRelays: string[]
+	/**
+	 * The last relay + discovery snapshot the device node accepted. Startup and
+	 * live node calls read this (and the Rust startup reader prefers it); the
+	 * flat fields above mirror it for older builds and legacy readers.
+	 */
+	committedNetworkSettings: NetworkSettings
+	/**
+	 * Settings-editor draft. Persisted so an unconfirmed or rejected edit is
+	 * retryable, but never read by the node or mirrored into the flat fields
+	 * until a sync is accepted.
+	 */
+	networkDraft: NetworkSettings
 	showBroadcastToggle: boolean
 	/**
 	 * Whether the footer shows the relay status button. Off by default — the
@@ -86,6 +96,7 @@ export type AppSettingsActions = {
 	setPkarrRelayUrl: (value: string) => void
 	setDnsOrigin: (value: string) => void
 	setNostrRelays: (value: string[]) => void
+	commitNetworkSettings: (settings: NetworkSettings) => void
 	setShowBroadcastToggle: (value: boolean) => void
 	setShowRelayStatus: (value: boolean) => void
 	setDiscoverability: (value: 'everyone' | 'paired-only' | 'off') => void
@@ -98,7 +109,7 @@ export type AppSettings = AppSettingsState & AppSettingsActions
 const AppSettingsKey = 'app_settings'
 
 /** Bumped whenever a persisted value needs correcting; see `migrateAppSettings`. */
-const AppSettingsVersion = MEDIA_STORE_DEFAULT_VERSION
+const AppSettingsVersion = MEDIA_STORE_DEFAULT_VERSION + 1
 
 /**
  * v0 → v1: force `minimizeToTray` back to `true`. Nothing read this key until
@@ -108,6 +119,9 @@ const AppSettingsVersion = MEDIA_STORE_DEFAULT_VERSION
  * killing in-flight transfers on the first upgrade.
  *
  * v1 → v2: drop the stored Android download folder — see `migrateDownloadFolder`.
+ *
+ * v2 → v3: split committed network settings from the settings-editor draft and
+ * normalize legacy flat relay/discovery fields into both.
  *
  * Every other persisted value carries through untouched, and the new version is
  * written back during rehydration, so each step runs at most once per install.
@@ -130,14 +144,10 @@ function migrateAppSettings(
 			? { ...withDownloadFolder, minimizeToTray: true }
 			: withDownloadFolder
 
-	// Nostr discovery was added without a version bump: `merge` takes the new
-	// field's default when the persisted file predates it, so an omitted field
-	// needs no entry here. Keep an explicit list as-is (including empty or blank
-	// entries) so an unusable saved list fails closed instead of silently
-	// selecting the public default relays.
-	const nostrRelays = migratePersistedNostrRelays(state.nostrRelays)
-	if (nostrRelays === undefined) return migrated
-	return { ...migrated, nostrRelays }
+	return {
+		...migrated,
+		...migrateNetworkSettingsState(migrated),
+	}
 }
 
 export const useAppSettingStore = create<AppSettings>()(
@@ -157,16 +167,39 @@ export const useAppSettingStore = create<AppSettings>()(
 			setWindowsContextMenu: (value: boolean) =>
 				set({ windowsContextMenu: value }),
 			setRelayMode: (value: 'default' | 'custom' | 'disabled') =>
-				set({ relayMode: value }),
-			setRelayUrls: (value: string[]) => set({ relayUrls: value }),
-			setRelayAuthToken: (value: string) => set({ relayAuthToken: value }),
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, relayMode: value },
+				})),
+			setRelayUrls: (value: string[]) =>
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, relayUrls: value },
+				})),
+			setRelayAuthToken: (value: string) =>
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, relayAuthToken: value },
+				})),
 			setRelayFallback: (value: 'strict' | 'public') =>
-				set({ relayFallback: value }),
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, relayFallback: value },
+				})),
 			setDiscoveryMode: (value: DiscoveryMode) =>
-				set({ discoveryMode: value }),
-			setPkarrRelayUrl: (value: string) => set({ pkarrRelayUrl: value }),
-			setDnsOrigin: (value: string) => set({ dnsOrigin: value }),
-			setNostrRelays: (value: string[]) => set({ nostrRelays: value }),
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, discoveryMode: value },
+				})),
+			setPkarrRelayUrl: (value: string) =>
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, pkarrRelayUrl: value },
+				})),
+			setDnsOrigin: (value: string) =>
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, dnsOrigin: value },
+				})),
+			setNostrRelays: (value: string[]) =>
+				set((state) => ({
+					networkDraft: { ...state.networkDraft, nostrRelays: value },
+				})),
+			commitNetworkSettings: (settings: NetworkSettings) =>
+				set(committedNetworkPatch(settings)),
 			setShowBroadcastToggle: (value: boolean) =>
 				set({ showBroadcastToggle: value }),
 			setShowRelayStatus: (value: boolean) => set({ showRelayStatus: value }),

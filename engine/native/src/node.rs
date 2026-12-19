@@ -2311,6 +2311,9 @@ async fn build_runtime(
             protocol::with_system_ca_if_custom(Endpoint::builder(presets::N0), custom_infra)
                 .address_lookup(PkarrPublisher::n0_dns())
         }
+        DiscoveryModeOption::Disabled => {
+            protocol::with_system_ca_if_custom(Endpoint::builder(presets::Minimal), custom_infra)
+        }
     };
 
     let endpoint = builder

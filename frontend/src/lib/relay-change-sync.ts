@@ -15,7 +15,7 @@ export type NetworkSettingsSnapshot = {
 	relayUrls: string[]
 	relayAuthToken: string
 	relayFallback: 'strict' | 'public'
-	discoveryMode: 'default' | 'custom' | 'nostr'
+	discoveryMode: 'default' | 'custom' | 'nostr' | 'disabled'
 	pkarrRelayUrl: string
 	dnsOrigin: string
 	nostrRelays: string[]
@@ -92,10 +92,13 @@ export type SerialSyncQueue = {
 export function createSerialSyncQueue({
 	send,
 	onAccepted,
+	onRejected,
 	isCurrent,
 }: {
 	send: (snapshot: NetworkSettingsSnapshot) => Promise<boolean>
 	onAccepted: (snapshot: NetworkSettingsSnapshot) => void
+	/** Called when the node refuses a snapshot or a waiting one is dropped. */
+	onRejected?: (snapshot: NetworkSettingsSnapshot) => void
 	/** Whether a waiting snapshot is still what the user wants. */
 	isCurrent: (snapshot: NetworkSettingsSnapshot) => boolean
 }): SerialSyncQueue {
@@ -109,6 +112,7 @@ export function createSerialSyncQueue({
 		const step = async (snapshot: NetworkSettingsSnapshot): Promise<void> => {
 			const accepted = await send(snapshot)
 			if (accepted) onAccepted(snapshot)
+			else onRejected?.(snapshot)
 			const next = waiting
 			waiting = null
 			// Cleared before the drop check so a request arriving during it
@@ -117,7 +121,10 @@ export function createSerialSyncQueue({
 			if (next === null) return
 			// The user may have moved on while the last request was in flight;
 			// sending this now would apply a value they abandoned.
-			if (!isCurrent(next)) return
+			if (!isCurrent(next)) {
+				onRejected?.(next)
+				return
+			}
 			run(next)
 		}
 		void step(first)
@@ -128,6 +135,9 @@ export function createSerialSyncQueue({
 			// Already on its way: a second copy would only rebuild the network.
 			if (running !== null && sameNetworkSettings(running, snapshot)) return
 			if (running !== null) {
+				if (waiting !== null && !sameNetworkSettings(waiting, snapshot)) {
+					onRejected?.(waiting)
+				}
 				waiting = snapshot
 				return
 			}

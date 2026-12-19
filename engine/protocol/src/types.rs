@@ -88,6 +88,10 @@ pub enum DiscoveryModeOption {
     Nostr {
         relays: Vec<url::Url>,
     },
+    /// Fail-closed state used when persisted discovery settings are unusable.
+    /// Builds no address lookup or publisher, so the node neither announces
+    /// through public n0 DNS nor relies on broken configuration.
+    Disabled,
 }
 
 impl Default for DiscoveryModeOption {

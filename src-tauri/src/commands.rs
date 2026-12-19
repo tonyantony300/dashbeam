@@ -1507,39 +1507,31 @@ async fn collect_preview_items(paths: &[PathBuf]) -> Result<Vec<FilePreviewItem>
     Ok(items)
 }
 
-/// A user-entered URL safe to log: userinfo, query and fragment can carry secrets.
-fn log_safe_url(raw: &str) -> String {
-    let Ok(mut url) = tauri::Url::parse(raw.trim()) else {
-        return "<unparseable URL>".to_string();
-    };
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    url.set_query(None);
-    url.set_fragment(None);
-    url.to_string()
-}
-
-fn log_safe_nostr_relays(relays: &[String]) -> String {
-    relays
-        .iter()
-        .map(|relay| log_safe_url(relay))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 /// Verify connectivity to configured relay servers.
 #[tauri::command]
 pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse, String> {
-    let urls = relay
-        .urls
-        .iter()
-        .map(|u| log_safe_url(u))
-        .collect::<Vec<_>>()
-        .join(", ");
-    engine_verify_relays(relay).await.inspect_err(|error| {
-        // The UI only shows "could not connect"; keep the cause for diagnostics.
-        tracing::warn!(target: "dashbeam::_events::relay::verify_failed", %urls, %error);
+    let relay_count = relay.urls.len();
+    engine_verify_relays(relay).await.inspect_err(|_error| {
+        // The UI shows the fixed engine failure; keep only the count so no
+        // relay URL or transport text reaches the log.
+        tracing::warn!(
+            target: "dashbeam::_events::relay::verify_failed",
+            relay_count = relay_count,
+            "relay verification failed"
+        );
     })
+}
+
+/// Fixed, URL-free fields for a failed discovery verification log line.
+fn discovery_verify_log_fields(discovery: &DiscoveryConfigArg) -> (&'static str, Option<usize>) {
+    match discovery.mode.as_str() {
+        "nostr" => (
+            "nostr",
+            Some(discovery.nostr_relays.as_deref().map_or(0, <[String]>::len)),
+        ),
+        "custom" => ("custom", None),
+        _ => ("other", None),
+    }
 }
 
 /// Verify reachability of a custom self-hosted discovery (pkarr) server.
@@ -1547,14 +1539,17 @@ pub async fn verify_relays(relay: RelayConfigArg) -> Result<VerifyRelaysResponse
 pub async fn verify_discovery(
     discovery: DiscoveryConfigArg,
 ) -> Result<VerifyDiscoveryResponse, String> {
-    let url = match discovery.mode.as_str() {
-        "nostr" => log_safe_nostr_relays(discovery.nostr_relays.as_deref().unwrap_or_default()),
-        _ => log_safe_url(discovery.pkarr_relay_url.as_deref().unwrap_or_default()),
-    };
+    let (mode, relay_count) = discovery_verify_log_fields(&discovery);
     engine_verify_discovery(discovery)
         .await
-        .inspect_err(|error| {
-            tracing::warn!(target: "dashbeam::_events::discovery::verify_failed", %url, %error);
+        .inspect_err(|_error| {
+            // Fixed fields only: no discovery/relay URL and no relay text.
+            tracing::warn!(
+                target: "dashbeam::_events::discovery::verify_failed",
+                mode = mode,
+                relay_count = relay_count,
+                "discovery verification failed"
+            );
         })
 }
 
@@ -1629,20 +1624,20 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-    if value.is_null() {
-        return Ok(None);
-    }
-    // A non-array value, or an array with a non-string item, is an explicit
-    // but unusable list. Keep it empty so startup fails closed.
+    // A non-array value, an explicit `null`, or an array with a non-string
+    // item is an explicit but unusable list. Keep it empty so startup fails
+    // closed. Omitted fields bypass this deserializer and stay `None`, keeping
+    // the legacy default-relay behavior for settings written before the field
+    // existed.
     Ok(Some(serde_json::from_value(value).unwrap_or_default()))
 }
 
-/// Relay + discovery fields of `useAppSettingStore` (same `settings.json`
-/// envelope as `parse_persisted_discoverability`).
+/// The relay + discovery fields shared by the legacy flat settings state and
+/// the committed network snapshot introduced with the draft/committed split.
 #[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
-#[derive(serde::Deserialize, Default)]
+#[derive(Clone, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct PersistedNetworkSettings {
+struct PersistedNetworkFields {
     relay_mode: Option<String>,
     relay_urls: Vec<String>,
     relay_auth_token: String,
@@ -1659,14 +1654,7 @@ struct PersistedNetworkSettings {
 }
 
 #[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
-impl PersistedNetworkSettings {
-    fn parse(raw: &str) -> Option<Self> {
-        let file: serde_json::Value = serde_json::from_str(raw).ok()?;
-        let envelope: serde_json::Value =
-            serde_json::from_str(file.get("app_settings")?.as_str()?).ok()?;
-        serde_json::from_value(envelope.get("state")?.clone()).ok()
-    }
-
+impl PersistedNetworkFields {
     /// Mirrors the frontend's `buildRelayConfigArg`.
     fn relay_arg(&self) -> Option<RelayConfigArg> {
         let mode = self.relay_mode.clone()?;
@@ -1713,6 +1701,94 @@ impl PersistedNetworkSettings {
     }
 }
 
+/// Prefer the committed snapshot; a missing or malformed snapshot falls back
+/// to the legacy flat fields instead of discarding the whole settings file.
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+fn deserialize_committed_network_settings<'de, D>(
+    deserializer: D,
+) -> Result<Option<PersistedNetworkFields>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    // Only an object is a committed snapshot; arrays/strings/null are malformed
+    // and fall back to the legacy flat fields. Without this check serde would
+    // accept a sequence as a struct and produce an all-default snapshot.
+    if !value.is_object() {
+        return Ok(None);
+    }
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// Relay + discovery fields of `useAppSettingStore` (same `settings.json`
+/// envelope as `parse_persisted_discoverability`).
+///
+/// `committedNetworkSettings` is written only after the device node accepts a
+/// configuration; `networkDraft` is editor state and is intentionally ignored
+/// here. Legacy files without a committed snapshot keep reading the flat
+/// fields below.
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct PersistedNetworkSettings {
+    relay_mode: Option<String>,
+    relay_urls: Vec<String>,
+    relay_auth_token: String,
+    relay_fallback: Option<String>,
+    discovery_mode: Option<String>,
+    pkarr_relay_url: String,
+    dns_origin: String,
+    /// Relays for `discovery_mode == "nostr"`. `None` when settings were
+    /// written before this field existed (use the public defaults). An explicit
+    /// list is kept even when filtering leaves it empty, so an unusable saved
+    /// list fails closed instead of selecting the public default relays.
+    #[serde(deserialize_with = "deserialize_nostr_relays")]
+    nostr_relays: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_committed_network_settings")]
+    committed_network_settings: Option<PersistedNetworkFields>,
+}
+
+#[cfg(any(desktop, target_os = "android", target_os = "ios", test))]
+impl PersistedNetworkSettings {
+    fn parse(raw: &str) -> Option<Self> {
+        let file: serde_json::Value = serde_json::from_str(raw).ok()?;
+        let envelope: serde_json::Value =
+            serde_json::from_str(file.get("app_settings")?.as_str()?).ok()?;
+        serde_json::from_value(envelope.get("state")?.clone()).ok()
+    }
+
+    fn active_fields(&self) -> PersistedNetworkFields {
+        if let Some(committed) = &self.committed_network_settings {
+            return committed.clone();
+        }
+        PersistedNetworkFields {
+            relay_mode: self.relay_mode.clone(),
+            relay_urls: self.relay_urls.clone(),
+            relay_auth_token: self.relay_auth_token.clone(),
+            relay_fallback: self.relay_fallback.clone(),
+            discovery_mode: self.discovery_mode.clone(),
+            pkarr_relay_url: self.pkarr_relay_url.clone(),
+            dns_origin: self.dns_origin.clone(),
+            nostr_relays: self.nostr_relays.clone(),
+        }
+    }
+
+    fn relay_arg(&self) -> Option<RelayConfigArg> {
+        self.active_fields().relay_arg()
+    }
+
+    fn discovery_arg(&self) -> Option<DiscoveryConfigArg> {
+        self.active_fields().discovery_arg()
+    }
+
+    fn relay_fallback(&self) -> Option<&str> {
+        match &self.committed_network_settings {
+            Some(committed) => committed.relay_fallback.as_deref(),
+            None => self.relay_fallback.as_deref(),
+        }
+    }
+}
+
 /// The device node's network config at launch, read from disk because the
 /// node starts before the webview. No relay probe: this runs inside `setup()`,
 /// and `DeviceNodeSync` applies `public` fallback once the UI loads.
@@ -1732,24 +1808,25 @@ fn startup_network_modes(
     // relays; `public` fallback asked for exactly that.
     let public_fallback = settings
         .as_ref()
-        .is_some_and(|s| s.relay_fallback.as_deref() == Some("public"));
+        .and_then(PersistedNetworkSettings::relay_fallback)
+        == Some("public");
     let relay = match build_relay_mode(relay_arg) {
         Ok(mode) => mode.into(),
-        Err(error) if public_fallback => {
-            tracing::warn!(%error, "saved custom relay unusable; using public relays (fallback)");
+        Err(_) if public_fallback => {
+            tracing::warn!("saved custom relay unusable; using public relays (fallback)");
             iroh::endpoint::RelayMode::Default
         }
-        Err(error) => {
-            tracing::warn!(%error, "saved custom relay unusable; starting device node without relays");
+        Err(_) => {
+            tracing::warn!("saved custom relay unusable; starting device node without relays");
             iroh::endpoint::RelayMode::Disabled
         }
     };
-    // An unusable custom pkarr URL or an explicitly empty Nostr relay list is
-    // rejected above; iroh has no "no discovery" mode here, so use default
-    // discovery until the user fixes it instead of selecting public Nostr relays.
-    let discovery = build_discovery_mode(discovery_arg).unwrap_or_else(|error| {
-        tracing::warn!(%error, "saved discovery unusable; using default discovery");
-        DiscoveryModeOption::Default
+    // An unusable custom pkarr URL, an empty/unusable Nostr relay list, or an
+    // unknown mode must fail closed: use iroh without an address publisher or
+    // resolver rather than silently publishing through public n0 DNS.
+    let discovery = build_discovery_mode(discovery_arg).unwrap_or_else(|_| {
+        tracing::warn!("saved discovery unusable; leaving discovery disabled");
+        DiscoveryModeOption::Disabled
     });
     (relay, discovery)
 }
@@ -1846,15 +1923,15 @@ pub async fn reconfigure_node_relay(
     discovery: Option<DiscoveryConfigArg>,
     state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
-    // Captured before `relay` is consumed, so the log can say what was asked for.
-    let relay_mode_label = relay
-        .as_ref()
-        .map(|r| r.mode.clone())
-        .unwrap_or_else(|| "default".to_string());
-    let relay_urls_label = relay
-        .as_ref()
-        .map(|r| r.urls.join(", "))
-        .unwrap_or_default();
+    // Fixed fields only: no relay URL, auth token, or free-form config text in
+    // logs. Captured before `relay`/`discovery` are consumed.
+    let relay_count = relay.as_ref().map_or(0, |r| r.urls.len());
+    let discovery_kind = match discovery.as_ref().map(|d| d.mode.as_str()) {
+        None | Some("default") => "default",
+        Some("custom") => "custom",
+        Some("nostr") => "nostr",
+        Some(_) => "other",
+    };
 
     let (relay_mode, _) = resolve_node_relay_mode(relay).await?;
     let relay_mode: iroh::endpoint::RelayMode = relay_mode.into();
@@ -1876,20 +1953,21 @@ pub async fn reconfigure_node_relay(
     // Without this the log shows the endpoint suddenly re-homing with no explanation.
     tracing::debug!(
         target: "dashbeam::_events::relay::reconfigure",
-        mode = %relay_mode_label,
-        urls = %relay_urls_label,
+        relay_count,
+        discovery = discovery_kind,
         "relay/discovery settings changed"
     );
 
     node.reconfigure_network(relay_mode, discovery_mode)
         .await
-        .map_err(|error| {
+        .map_err(|_| {
             tracing::error!(
                 target: "dashbeam::_events::relay::reconfigure_failed",
-                mode = %relay_mode_label,
-                %error,
+                relay_count,
+                discovery = discovery_kind,
+                "failed to update relay/discovery settings"
             );
-            format!("Failed to update device network settings: {error}")
+            "Failed to update device network settings.".to_string()
         })?;
 
     Ok(())
@@ -2419,38 +2497,36 @@ mod tests {
     }
 
     #[test]
-    fn log_safe_url_drops_credentials_query_and_fragment() {
-        assert_eq!(
-            log_safe_url("https://user:hunter2@relay.example.com:8443/path?token=abc#frag"),
-            "https://relay.example.com:8443/path"
-        );
-    }
+    fn discovery_verify_log_fields_never_include_relay_urls() {
+        let nostr = DiscoveryConfigArg {
+            mode: "nostr".to_string(),
+            pkarr_relay_url: Some("https://discovery-sentinel.invalid/SECRET".to_string()),
+            dns_origin: Some("sentinel.example".to_string()),
+            nostr_relays: Some(vec![
+                "wss://relay-sentinel.invalid/SECRET_RELAY".to_string(),
+                "wss://other-sentinel.invalid/".to_string(),
+            ]),
+        };
+        let fields = discovery_verify_log_fields(&nostr);
+        assert_eq!(fields, ("nostr", Some(2)));
+        let rendered = format!("{fields:?}");
+        assert!(!rendered.contains("sentinel"), "{rendered}");
 
-    #[test]
-    fn log_safe_url_keeps_a_plain_url() {
-        assert_eq!(
-            log_safe_url("https://relay.example.com/"),
-            "https://relay.example.com/"
-        );
-    }
+        let custom = DiscoveryConfigArg {
+            mode: "custom".to_string(),
+            pkarr_relay_url: Some("https://discovery-sentinel.invalid/SECRET".to_string()),
+            dns_origin: None,
+            nostr_relays: None,
+        };
+        assert_eq!(discovery_verify_log_fields(&custom), ("custom", None));
 
-    #[test]
-    fn log_safe_url_never_echoes_unparseable_input() {
-        let logged = log_safe_url("https://user:hunter2@relay example.com");
-        assert!(!logged.contains("hunter2"), "leaked: {logged}");
-    }
-
-    #[test]
-    fn log_safe_nostr_relays_sanitizes_each_relay_before_joining() {
-        let relays = vec![
-            "wss://first.example/path".to_string(),
-            "wss://user:hunter2@second.example/p?token=abc#frag".to_string(),
-        ];
-
-        assert_eq!(
-            log_safe_nostr_relays(&relays),
-            "wss://first.example/path,wss://second.example/p"
-        );
+        let other = DiscoveryConfigArg {
+            mode: "wss://relay-sentinel.invalid/SECRET".to_string(),
+            pkarr_relay_url: None,
+            dns_origin: None,
+            nostr_relays: None,
+        };
+        assert_eq!(discovery_verify_log_fields(&other), ("other", None));
     }
 
     fn unique_temp_file(name_prefix: &str) -> PathBuf {
@@ -2681,6 +2757,7 @@ mod tests {
             }
             DiscoveryModeOption::Default => panic!("expected custom discovery"),
             DiscoveryModeOption::Nostr { .. } => panic!("expected custom discovery"),
+            DiscoveryModeOption::Disabled => panic!("expected custom discovery"),
         }
     }
 
@@ -2765,7 +2842,7 @@ mod tests {
                 "custom relay settings should still parse around bad nostrRelays"
             );
             assert!(
-                matches!(discovery, DiscoveryModeOption::Default),
+                matches!(discovery, DiscoveryModeOption::Disabled),
                 "malformed nostrRelays must fail closed, not select public Nostr relays; got {discovery:?}"
             );
         }
@@ -2831,8 +2908,41 @@ mod tests {
 
             let (_relay, discovery) = startup_network_modes(Some(&file));
             assert!(
-                matches!(discovery, DiscoveryModeOption::Default),
-                "an explicitly empty relay list must not select Nostr defaults, got {discovery:?}"
+                matches!(discovery, DiscoveryModeOption::Disabled),
+                "an explicitly empty relay list must not select public discovery, got {discovery:?}"
+            );
+        }
+    }
+
+    /// An explicit `null` is an unusable list, not the legacy omitted field:
+    /// omitted settings still use Nostr defaults, but null must fail closed.
+    #[test]
+    fn startup_network_modes_fail_closed_on_explicit_null_nostr_relays() {
+        let file = settings_file(serde_json::json!({
+            "discoveryMode": "nostr",
+            "nostrRelays": null,
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+        assert!(
+            matches!(discovery, DiscoveryModeOption::Disabled),
+            "explicit null must fail closed rather than select public Nostr relays, got {discovery:?}"
+        );
+    }
+
+    /// Any unusable saved discovery mode fails closed with discovery disabled
+    /// instead of silently publishing to public n0 DNS.
+    #[test]
+    fn startup_network_modes_fail_closed_on_invalid_discovery_settings() {
+        for state in [
+            serde_json::json!({ "discoveryMode": "custom", "pkarrRelayUrl": "" }),
+            serde_json::json!({ "discoveryMode": "bogus" }),
+        ] {
+            let file = settings_file(state);
+            let (_, discovery) = startup_network_modes(Some(&file));
+            assert!(
+                matches!(discovery, DiscoveryModeOption::Disabled),
+                "invalid discovery settings must disable discovery, not use public n0 DNS; got {discovery:?}"
             );
         }
     }
@@ -2848,6 +2958,185 @@ mod tests {
 
         let (_relay, discovery) = startup_network_modes(Some(&file));
         assert!(matches!(discovery, DiscoveryModeOption::Default));
+    }
+
+    /// Startup reads the committed snapshot only: neither the legacy mirror nor
+    /// a persisted editor draft may override it.
+    #[test]
+    fn startup_network_modes_prefer_committed_snapshot_over_legacy_and_draft() {
+        let file = settings_file(serde_json::json!({
+            "relayMode": "default",
+            "relayUrls": [""],
+            "relayAuthToken": "",
+            "relayFallback": "public",
+            "discoveryMode": "default",
+            "pkarrRelayUrl": "",
+            "dnsOrigin": "",
+            "nostrRelays": ["wss://legacy.example.com"],
+            "committedNetworkSettings": {
+                "relayMode": "custom",
+                "relayUrls": ["https://relay.example.com"],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "nostr",
+                "pkarrRelayUrl": "",
+                "dnsOrigin": "",
+                "nostrRelays": ["wss://committed.example.com"],
+            },
+            "networkDraft": {
+                "relayMode": "disabled",
+                "relayUrls": ["https://draft.example.com"],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "custom",
+                "pkarrRelayUrl": "https://draft.example.com/pkarr",
+                "dnsOrigin": "",
+                "nostrRelays": ["wss://draft.example.com"],
+            },
+        }));
+
+        let (relay, discovery) = startup_network_modes(Some(&file));
+
+        match relay {
+            iroh::endpoint::RelayMode::Custom(map) => {
+                let value = format!("{map:?}");
+                assert!(value.contains("relay.example.com"), "{value}");
+                assert!(!value.contains("draft.example.com"), "{value}");
+            }
+            other => panic!("expected committed custom relay, got {other:?}"),
+        }
+        match discovery {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), 1);
+                assert_eq!(relays[0].as_str(), "wss://committed.example.com/");
+            }
+            other => panic!("expected committed nostr discovery, got {other:?}"),
+        }
+    }
+
+    /// A committed snapshot is enough on its own (no flat mirror required).
+    #[test]
+    fn startup_network_modes_read_committed_snapshot_without_legacy_fields() {
+        let file = settings_file(serde_json::json!({
+            "committedNetworkSettings": {
+                "relayMode": "custom",
+                "relayUrls": ["https://relay.example.com"],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "custom",
+                "pkarrRelayUrl": "https://dns.example.com/pkarr",
+                "dnsOrigin": "",
+                "nostrRelays": [],
+            },
+        }));
+
+        let (relay, discovery) = startup_network_modes(Some(&file));
+
+        assert!(matches!(relay, iroh::endpoint::RelayMode::Custom(_)));
+        assert!(matches!(discovery, DiscoveryModeOption::Custom { .. }));
+    }
+
+    /// Rollback-readable flat fields (`discoveryMode: "default"`) must not
+    /// override a committed Nostr snapshot in the new build.
+    #[test]
+    fn startup_network_modes_prefer_committed_nostr_over_downgrade_mirror() {
+        let file = settings_file(serde_json::json!({
+            "discoveryMode": "default",
+            "nostrRelays": ["wss://relay.example.com"],
+            "committedNetworkSettings": {
+                "relayMode": "default",
+                "relayUrls": [""],
+                "relayAuthToken": "",
+                "relayFallback": "strict",
+                "discoveryMode": "nostr",
+                "pkarrRelayUrl": "",
+                "dnsOrigin": "",
+                "nostrRelays": ["wss://relay.example.com"],
+            },
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+
+        assert!(
+            matches!(discovery, DiscoveryModeOption::Nostr { .. }),
+            "committed nostr must win over the rollback mirror, got {discovery:?}"
+        );
+    }
+
+    /// Malformed committed relay lists fail closed just like legacy ones while
+    /// preserving the strict custom relay around them.
+    #[test]
+    fn startup_network_modes_fail_closed_on_malformed_committed_nostr_relays() {
+        for nostr_relays in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!("wss://nos.lol"),
+            serde_json::json!(42),
+            serde_json::json!([42]),
+            serde_json::json!(["wss://nos.lol", 42]),
+        ] {
+            let file = settings_file(serde_json::json!({
+                "committedNetworkSettings": {
+                    "relayMode": "custom",
+                    "relayUrls": ["https://relay.example.com"],
+                    "relayAuthToken": "",
+                    "relayFallback": "strict",
+                    "discoveryMode": "nostr",
+                    "pkarrRelayUrl": "",
+                    "dnsOrigin": "",
+                    "nostrRelays": nostr_relays,
+                },
+            }));
+
+            let (relay, discovery) = startup_network_modes(Some(&file));
+
+            assert!(matches!(relay, iroh::endpoint::RelayMode::Custom(_)));
+            assert!(
+                matches!(discovery, DiscoveryModeOption::Disabled),
+                "malformed committed nostrRelays must fail closed, got {discovery:?}"
+            );
+        }
+    }
+
+    /// A committed snapshot that predates `nostrRelays` keeps legacy defaults
+    /// for Nostr mode instead of failing closed.
+    #[test]
+    fn startup_network_modes_default_omitted_committed_nostr_relays() {
+        let file = settings_file(serde_json::json!({
+            "committedNetworkSettings": {
+                "discoveryMode": "nostr",
+            },
+        }));
+
+        let (_relay, discovery) = startup_network_modes(Some(&file));
+
+        match discovery {
+            DiscoveryModeOption::Nostr { relays } => {
+                assert_eq!(relays.len(), engine::nostr::DEFAULT_RELAYS.len());
+            }
+            other => panic!("expected default nostr relays, got {other:?}"),
+        }
+    }
+
+    /// A malformed committed snapshot falls back to the legacy flat fields
+    /// instead of discarding the whole settings file.
+    #[test]
+    fn startup_network_modes_fall_back_to_legacy_for_malformed_committed_snapshot() {
+        for committed in [serde_json::json!("nope"), serde_json::json!([])] {
+            let file = settings_file(serde_json::json!({
+                "relayMode": "custom",
+                "relayUrls": ["https://relay.example.com"],
+                "relayFallback": "strict",
+                "discoveryMode": "custom",
+                "pkarrRelayUrl": "https://dns.example.com/pkarr",
+                "committedNetworkSettings": committed,
+            }));
+
+            let (relay, discovery) = startup_network_modes(Some(&file));
+
+            assert!(matches!(relay, iroh::endpoint::RelayMode::Custom(_)));
+            assert!(matches!(discovery, DiscoveryModeOption::Custom { .. }));
+        }
     }
 
     #[test]

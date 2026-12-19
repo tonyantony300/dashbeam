@@ -1,37 +1,37 @@
+import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import {
+	type ChangeEvent,
 	useCallback,
 	useEffect,
 	useRef,
 	useState,
-	type ChangeEvent,
 } from 'react'
 import { invoke } from '@/lib/platform-api'
-import { AlertCircle, Check, Loader2, Minus, Plus } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
-import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
-import { IS_WEB } from '../../../lib/platform'
-import { useAppSettingStore } from '../../../store/app-setting'
-import { DISCOVERY_DOCS_LINK } from '../../../lib/version'
+import {
+	DEFAULT_NOSTR_RELAYS,
+	type DiscoveryMode,
+	relayProbeFailureMessageKey,
+	type VerifyDiscoveryResponse,
+} from '../../../lib/discovery'
 import {
 	DISCOVERY_URL_INVALID_MESSAGE_KEY,
 	DNS_ORIGIN_INVALID_MESSAGE_KEY,
+	isValidDiscoveryUrl,
+	isValidDnsOrigin,
+	isValidNostrRelayUrl,
 	MAX_DISCOVERY_URL_LENGTH,
 	MAX_DNS_ORIGIN_LENGTH,
 	MAX_NOSTR_RELAY_URL_LENGTH,
 	MAX_NOSTR_RELAYS,
 	NOSTR_RELAY_INVALID_MESSAGE_KEY,
-	isValidDiscoveryUrl,
-	isValidDnsOrigin,
-	isValidNostrRelayUrl,
-	sameRelayUrl,
 } from '../../../lib/discovery-url-validation'
-import {
-	DEFAULT_NOSTR_RELAYS,
-	type DiscoveryMode,
-	type VerifyDiscoveryResponse,
-} from '../../../lib/discovery'
 import { relayDraftToCommit } from '../../../lib/nostr-relay-settings'
+import { handleExternalLinkClick } from '../../../lib/openExternalUrl'
+import { IS_WEB } from '../../../lib/platform'
 import { cn } from '../../../lib/utils'
+import { DISCOVERY_DOCS_LINK } from '../../../lib/version'
+import { useAppSettingStore } from '../../../store/app-setting'
 import { Button } from '../../ui/button'
 import {
 	Frame,
@@ -89,10 +89,10 @@ type RelayProbeState = 'idle' | 'ok' | 'failed'
 // v1; browsers always use the default discovery.
 export function DiscoverySettings() {
 	const { t } = useTranslation()
-	const discoveryMode = useAppSettingStore((s) => s.discoveryMode)
-	const pkarrRelayUrl = useAppSettingStore((s) => s.pkarrRelayUrl)
-	const dnsOrigin = useAppSettingStore((s) => s.dnsOrigin)
-	const nostrRelays = useAppSettingStore((s) => s.nostrRelays)
+	const discoveryMode = useAppSettingStore((s) => s.networkDraft.discoveryMode)
+	const pkarrRelayUrl = useAppSettingStore((s) => s.networkDraft.pkarrRelayUrl)
+	const dnsOrigin = useAppSettingStore((s) => s.networkDraft.dnsOrigin)
+	const nostrRelays = useAppSettingStore((s) => s.networkDraft.nostrRelays)
 	const setDiscoveryMode = useAppSettingStore((s) => s.setDiscoveryMode)
 	const setPkarrRelayUrl = useAppSettingStore((s) => s.setPkarrRelayUrl)
 	const setDnsOrigin = useAppSettingStore((s) => s.setDnsOrigin)
@@ -155,14 +155,14 @@ export function DiscoverySettings() {
 		(url) => !isValidNostrRelayUrl(url)
 	)
 	const relayResults = verifyResult?.relays ?? []
-	// The probe reports URLs as the engine serializes them (lowercase host, no
-	// default port), so match on the canonical form rather than the spelling.
-	const relayResultFor = (url: string) =>
-		relayResults.find((result) => sameRelayUrl(result.url, url))
-	const relayStateFor = (url: string): RelayProbeState => {
-		const match = relayResultFor(url)
-		if (!match) return 'idle'
-		return match.ok ? 'ok' : 'failed'
+	// Results come back in the same order as the submitted (non-empty) relay
+	// rows. Match by ordinal instead of echoing relay URLs into the response.
+	const relayResultAt = (rowIndex: number, trimmedUrl: string) => {
+		if (trimmedUrl.length === 0) return undefined
+		const ordinal = relayDraft
+			.slice(0, rowIndex)
+			.filter((url) => url.trim().length > 0).length
+		return relayResults[ordinal]
 	}
 
 	const commitRelayDraft = (next: string[]) => {
@@ -259,12 +259,7 @@ export function DiscoverySettings() {
 			setVerifyResult(result)
 			toastManager.add({
 				title: t('settings.network.discovery.verifySuccess'),
-				description: result.url
-					? t('settings.network.discovery.verifySuccessDesc', {
-							url: result.url,
-							latency: result.latencyMs,
-						})
-					: t('settings.network.discovery.verifySuccessDescGeneric'),
+				description: t('settings.network.discovery.verifySuccessDescGeneric'),
 				type: 'success',
 			})
 		} catch (error) {
@@ -503,10 +498,13 @@ export function DiscoverySettings() {
 							{relayDraft.map((relayUrl, index) => {
 								const relayTrimmed = relayUrl.trim()
 								const relayInvalid =
-									relayTrimmed.length > 0 &&
-									!isValidNostrRelayUrl(relayTrimmed)
-								const probeState = relayStateFor(relayTrimmed)
-								const probeError = relayResultFor(relayTrimmed)?.error
+									relayTrimmed.length > 0 && !isValidNostrRelayUrl(relayTrimmed)
+								const probe = relayResultAt(index, relayTrimmed)
+								const probeState: RelayProbeState = !probe
+									? 'idle'
+									: probe.ok
+										? 'ok'
+										: 'failed'
 								const rowId = `nostr-relay-${index}`
 								return (
 									<div key={rowId} className="space-y-1">
@@ -522,9 +520,7 @@ export function DiscoverySettings() {
 														'settings.network.discovery.nostrRelayLabel',
 														{ index: index + 1 }
 													)}
-													aria-invalid={
-														relayInvalid || probeState === 'failed'
-													}
+													aria-invalid={relayInvalid || probeState === 'failed'}
 													inputMode="url"
 													maxLength={MAX_NOSTR_RELAY_URL_LENGTH}
 													className="pr-8"
@@ -549,9 +545,7 @@ export function DiscoverySettings() {
 												variant="ghost"
 												size="icon"
 												onClick={() => removeRelayAt(index)}
-												disabled={
-													isTesting || relayDraft.length <= 1
-												}
+												disabled={isTesting || relayDraft.length <= 1}
 												aria-label={t(
 													'settings.network.discovery.nostrRemoveRelay'
 												)}
@@ -564,9 +558,9 @@ export function DiscoverySettings() {
 												{t(NOSTR_RELAY_INVALID_MESSAGE_KEY)}
 											</p>
 										)}
-										{!relayInvalid && probeError && (
+										{!relayInvalid && probe && !probe.ok && (
 											<p className="pl-1 text-xs text-destructive">
-												{probeError}
+												{t(relayProbeFailureMessageKey(probe.error))}
 											</p>
 										)}
 									</div>
@@ -578,9 +572,7 @@ export function DiscoverySettings() {
 							variant="ghost"
 							size="sm"
 							onClick={addRelayRow}
-							disabled={
-								isTesting || relayDraft.length >= MAX_NOSTR_RELAYS
-							}
+							disabled={isTesting || relayDraft.length >= MAX_NOSTR_RELAYS}
 						>
 							<Plus className="mr-2 h-4 w-4" />
 							{t('settings.network.discovery.nostrAddRelay')}

@@ -4,7 +4,6 @@ import { buildRelayConfigArg, type RelayConfigArg } from './relay-config'
 export type { RelayConfigArg, RelayFallback, RelayMode } from './relay-config'
 
 export type VerifyRelaysResponse = {
-	url: string | null
 	latencyMs: number
 }
 
@@ -70,7 +69,7 @@ export function getRelayRegion(url: string): RelayRegion | null {
 
 export function getRelayConfigArg(): RelayConfigArg {
 	const { relayMode, relayUrls, relayAuthToken, relayFallback } =
-		useAppSettingStore.getState()
+		useAppSettingStore.getState().committedNetworkSettings
 
 	return buildRelayConfigArg({
 		relayMode,

@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBlocker, useLocation } from 'react-router-dom'
+import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { useNodeCapability } from '../../../hooks/useNodeCapability'
 import { useTranslation } from '../../../i18n'
-import { whenHydrated } from '../../../lib/persist-hydration'
 import { shouldWarnDiscoveryChange } from '../../../lib/discovery-change-warning'
-import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
+import { buildDiscoveryConfigArg } from '../../../lib/discovery-config'
+import { reconfigureNodeRelay } from '../../../lib/pairing-api'
+import { whenHydrated } from '../../../lib/persist-hydration'
+import type {
+	NetworkSettingsSnapshot,
+	SerialSyncQueue,
+} from '../../../lib/relay-change-sync'
 import {
 	canSyncNetworkSettings,
 	createSerialSyncQueue,
@@ -12,16 +19,9 @@ import {
 	seedAppliedSnapshot,
 	shouldFlushOnLeave,
 } from '../../../lib/relay-change-sync'
-import type {
-	NetworkSettingsSnapshot,
-	SerialSyncQueue,
-} from '../../../lib/relay-change-sync'
+import { getRelayChangeWarningType } from '../../../lib/relay-change-warning'
 import { buildRelayConfigArg } from '../../../lib/relay-config'
-import { buildDiscoveryConfigArg } from '../../../lib/discovery-config'
-import { reconfigureNodeRelay } from '../../../lib/pairing-api'
 import { useAppSettingStore } from '../../../store/app-setting'
-import { useNodeCapability } from '../../../hooks/useNodeCapability'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	AlertDialog,
 	AlertDialogContent,
@@ -75,14 +75,19 @@ const SYNC_DEBOUNCE_MS = 800
 export function RelayChangeGuard() {
 	const { t } = useTranslation()
 	const location = useLocation()
-	const relayMode = useAppSettingStore((s) => s.relayMode)
-	const relayUrls = useAppSettingStore((s) => s.relayUrls)
-	const relayAuthToken = useAppSettingStore((s) => s.relayAuthToken)
-	const relayFallback = useAppSettingStore((s) => s.relayFallback)
-	const discoveryMode = useAppSettingStore((s) => s.discoveryMode)
-	const pkarrRelayUrl = useAppSettingStore((s) => s.pkarrRelayUrl)
-	const dnsOrigin = useAppSettingStore((s) => s.dnsOrigin)
-	const nostrRelays = useAppSettingStore((s) => s.nostrRelays)
+	const relayMode = useAppSettingStore((s) => s.networkDraft.relayMode)
+	const relayUrls = useAppSettingStore((s) => s.networkDraft.relayUrls)
+	const relayAuthToken = useAppSettingStore(
+		(s) => s.networkDraft.relayAuthToken
+	)
+	const relayFallback = useAppSettingStore((s) => s.networkDraft.relayFallback)
+	const discoveryMode = useAppSettingStore((s) => s.networkDraft.discoveryMode)
+	const pkarrRelayUrl = useAppSettingStore((s) => s.networkDraft.pkarrRelayUrl)
+	const dnsOrigin = useAppSettingStore((s) => s.networkDraft.dnsOrigin)
+	const nostrRelays = useAppSettingStore((s) => s.networkDraft.nostrRelays)
+	const committedNetworkSettings = useAppSettingStore(
+		(s) => s.committedNetworkSettings
+	)
 	const { isNodeReady } = useNodeCapability()
 
 	const inSettings = location.pathname.startsWith('/settings')
@@ -103,17 +108,20 @@ export function RelayChangeGuard() {
 		}
 	}, [hydrated])
 
-	// Snapshot of network settings when the user entered settings (or when the
-	// store finished loading, if they were already there). Comparing against
-	// this means we only warn/sync on an actual change.
-	const initialRelayModeRef = useRef(relayMode)
-	const initialRelayFallbackRef = useRef(relayFallback)
-	const initialRelayUrlsRef = useRef(relayUrls)
-	const initialRelayAuthTokenRef = useRef(relayAuthToken)
-	const initialDiscoveryModeRef = useRef(discoveryMode)
-	const initialPkarrRelayUrlRef = useRef(pkarrRelayUrl)
-	const initialDnsOriginRef = useRef(dnsOrigin)
-	const initialNostrRelaysRef = useRef(nostrRelays)
+	// Snapshot of committed network settings when the user entered settings (or
+	// when the store finished loading, if they were already there). Comparing
+	// against this means we only warn/sync on an actual change made during the
+	// visit; the accepted baseline for the node comes from committed state too.
+	const initialRelayModeRef = useRef(committedNetworkSettings.relayMode)
+	const initialRelayFallbackRef = useRef(committedNetworkSettings.relayFallback)
+	const initialRelayUrlsRef = useRef(committedNetworkSettings.relayUrls)
+	const initialRelayAuthTokenRef = useRef(
+		committedNetworkSettings.relayAuthToken
+	)
+	const initialDiscoveryModeRef = useRef(committedNetworkSettings.discoveryMode)
+	const initialPkarrRelayUrlRef = useRef(committedNetworkSettings.pkarrRelayUrl)
+	const initialDnsOriginRef = useRef(committedNetworkSettings.dnsOrigin)
+	const initialNostrRelaysRef = useRef(committedNetworkSettings.nostrRelays)
 	const wasInSettingsRef = useRef(inSettings)
 	// Mirrors `inSettings` for the debounce effect's cleanup, which cannot call
 	// an effect body: it runs after the route has already changed.
@@ -123,6 +131,25 @@ export function RelayChangeGuard() {
 	// debounce run that registers no cleanup, or it would survive until the
 	// next visit and swallow that visit's first exit flush.
 	const didSyncOnLeaveRef = useRef(false)
+	// The snapshot the leave dialog is waiting for the node to accept. Cleared
+	// on acceptance, rejection, or cancel so a rejected change stays retryable
+	// and never commits or navigates.
+	const pendingConfirmRef = useRef<NetworkSettingsSnapshot | null>(null)
+	const [isConfirming, setIsConfirming] = useState(false)
+	const blockerRef = useRef<{ proceed: () => void } | null>(null)
+	const committedSnapshot = useMemo<NetworkSettingsSnapshot>(
+		() => ({
+			relayMode: committedNetworkSettings.relayMode,
+			relayUrls: committedNetworkSettings.relayUrls,
+			relayAuthToken: committedNetworkSettings.relayAuthToken,
+			relayFallback: committedNetworkSettings.relayFallback,
+			discoveryMode: committedNetworkSettings.discoveryMode,
+			pkarrRelayUrl: committedNetworkSettings.pkarrRelayUrl,
+			dnsOrigin: committedNetworkSettings.dnsOrigin,
+			nostrRelays: committedNetworkSettings.nostrRelays,
+		}),
+		[committedNetworkSettings]
+	)
 
 	const relayWarningType = getRelayChangeWarningType({
 		initialMode: initialRelayModeRef.current,
@@ -137,16 +164,28 @@ export function RelayChangeGuard() {
 	})
 
 	// What the user sees now, ready to compare and to send.
-	const currentSettings: NetworkSettingsSnapshot = {
-		relayMode,
-		relayUrls,
-		relayAuthToken,
-		relayFallback,
-		discoveryMode,
-		pkarrRelayUrl,
-		dnsOrigin,
-		nostrRelays,
-	}
+	const currentSettings = useMemo<NetworkSettingsSnapshot>(
+		() => ({
+			relayMode,
+			relayUrls,
+			relayAuthToken,
+			relayFallback,
+			discoveryMode,
+			pkarrRelayUrl,
+			dnsOrigin,
+			nostrRelays,
+		}),
+		[
+			relayMode,
+			relayUrls,
+			relayAuthToken,
+			relayFallback,
+			discoveryMode,
+			pkarrRelayUrl,
+			dnsOrigin,
+			nostrRelays,
+		]
+	)
 
 	// The last configuration the node accepted. Separate from the entry
 	// snapshot above: the debounce can apply an intermediate value, and
@@ -171,8 +210,25 @@ export function RelayChangeGuard() {
 		syncQueueRef.current = createSerialSyncQueue({
 			send: syncNodeNetworkSettings,
 			onAccepted: (snapshot) => {
+				// Only an accepted snapshot becomes the committed node config
+				// (and the legacy mirror older builds read).
+				useAppSettingStore.getState().commitNetworkSettings(snapshot)
 				appliedSnapshotRef.current = snapshot
 				setAppliedVersion((version) => version + 1)
+				const pending = pendingConfirmRef.current
+				if (pending !== null && sameNetworkSettings(pending, snapshot)) {
+					pendingConfirmRef.current = null
+					setIsConfirming(false)
+					didSyncOnLeaveRef.current = true
+					blockerRef.current?.proceed()
+				}
+			},
+			onRejected: (snapshot) => {
+				const pending = pendingConfirmRef.current
+				if (pending !== null && sameNetworkSettings(pending, snapshot)) {
+					pendingConfirmRef.current = null
+					setIsConfirming(false)
+				}
 			},
 			isCurrent: (snapshot) => {
 				const live = liveSettingsRef.current
@@ -194,39 +250,25 @@ export function RelayChangeGuard() {
 	leavingSettingsRef.current = !inSettings
 
 	const entrySnapshot = useCallback(() => {
-		initialRelayModeRef.current = relayMode
-		initialRelayFallbackRef.current = relayFallback
-		initialRelayUrlsRef.current = relayUrls
-		initialRelayAuthTokenRef.current = relayAuthToken
-		initialDiscoveryModeRef.current = discoveryMode
-		initialPkarrRelayUrlRef.current = pkarrRelayUrl
-		initialDnsOriginRef.current = dnsOrigin
-		initialNostrRelaysRef.current = nostrRelays
-		// The node is running what the store held when Settings first opened,
-		// so that is the first configuration it can be considered to have
-		// applied. Later visits keep the baseline: a sync may still be in
-		// flight or a correction still owed, and reopening Settings must not
-		// call either of them applied.
-		appliedSnapshotRef.current = seedAppliedSnapshot(appliedSnapshotRef.current, {
-			relayMode,
-			relayUrls,
-			relayAuthToken,
-			relayFallback,
-			discoveryMode,
-			pkarrRelayUrl,
-			dnsOrigin,
-			nostrRelays,
-		})
-	}, [
-		relayMode,
-		relayFallback,
-		relayUrls,
-		relayAuthToken,
-		discoveryMode,
-		pkarrRelayUrl,
-		dnsOrigin,
-		nostrRelays,
-	])
+		// The node runs the committed snapshot when Settings opens. Warning
+		// baselines compare the visit's edits against it, and the accepted
+		// baseline seeds from it rather than from a persisted pending draft.
+		initialRelayModeRef.current = committedSnapshot.relayMode
+		initialRelayFallbackRef.current = committedSnapshot.relayFallback
+		initialRelayUrlsRef.current = committedSnapshot.relayUrls
+		initialRelayAuthTokenRef.current = committedSnapshot.relayAuthToken
+		initialDiscoveryModeRef.current = committedSnapshot.discoveryMode
+		initialPkarrRelayUrlRef.current = committedSnapshot.pkarrRelayUrl
+		initialDnsOriginRef.current = committedSnapshot.dnsOrigin
+		initialNostrRelaysRef.current = committedSnapshot.nostrRelays
+		// Later visits keep the baseline: a sync may still be in flight or a
+		// correction still owed, and reopening Settings must not call either of
+		// them applied.
+		appliedSnapshotRef.current = seedAppliedSnapshot(
+			appliedSnapshotRef.current,
+			committedSnapshot
+		)
+	}, [committedSnapshot])
 
 	// Snapshot on entry so warnings compare against what the user found when
 	// they opened Settings, not against app startup.
@@ -255,6 +297,15 @@ export function RelayChangeGuard() {
 		hydratedOnVisitRef.current = true
 		entrySnapshot()
 	}, [inSettings, hydrated, entrySnapshot])
+
+	// Web has no device node to accept a reconfigure: commit locally once the
+	// hydrated draft changes so live sends read the same committed config the
+	// native flow commits after node acceptance.
+	useEffect(() => {
+		if (!hydrated || IS_PAIRING_CAPABLE) return
+		if (sameNetworkSettings(currentSettings, committedSnapshot)) return
+		useAppSettingStore.getState().commitNetworkSettings(currentSettings)
+	}, [hydrated, currentSettings, committedSnapshot])
 
 	const blocker = useBlocker(
 		useCallback(
@@ -293,9 +344,13 @@ export function RelayChangeGuard() {
 		)
 	)
 
+	blockerRef.current = blocker.state === 'blocked' ? blocker : null
+
 	const isLeaveDialogOpen = blocker.state === 'blocked'
 
 	const cancelLeave = () => {
+		if (isConfirming) return
+		pendingConfirmRef.current = null
 		if (blocker.state === 'blocked') blocker.reset()
 	}
 
@@ -308,15 +363,29 @@ export function RelayChangeGuard() {
 	}, [])
 
 	const confirmLeave = () => {
-		if (blocker.state === 'blocked') {
+		if (blocker.state !== 'blocked' || isConfirming) return
+		if (!IS_PAIRING_CAPABLE) {
+			// No node to ask; the local commit is what web sends read.
+			useAppSettingStore.getState().commitNetworkSettings(currentSettings)
 			didSyncOnLeaveRef.current = true
 			blocker.proceed()
-			if (IS_PAIRING_CAPABLE && isNodeReady) {
-				// Confirmed: the dialog's "continue" is the only path that
-				// applies a newly chosen discovery mode.
-				applySettings(currentSettings)
-			}
+			return
 		}
+		const committed = useAppSettingStore.getState().committedNetworkSettings
+		if (!isNodeReady || sameNetworkSettings(currentSettings, committed)) {
+			// Nothing for the node to accept (already running this config, or no
+			// node to reconfigure). A rejected sync never reaches here, so the
+			// committed snapshot stays untouched until acceptance.
+			didSyncOnLeaveRef.current = true
+			blocker.proceed()
+			return
+		}
+		// Confirmed: the dialog's "continue" is the only path that applies a
+		// newly chosen discovery mode. Wait for node acceptance before leaving;
+		// a rejected config keeps the dialog open with the draft retryable.
+		pendingConfirmRef.current = currentSettings
+		setIsConfirming(true)
+		applySettings(currentSettings)
 	}
 
 	// Push the new config to the device node a beat after an edit settles.
@@ -354,29 +423,10 @@ export function RelayChangeGuard() {
 			didSyncOnLeaveRef.current = false
 			return
 		}
-		// Read inside the callbacks, and listed below: the sync sends discovery
-		// settings too, so a discovery edit — or a correction after a rejected
-		// intermediate URL — must restart the debounce.
-		void discoveryMode
-		void pkarrRelayUrl
-		void dnsOrigin
-		void nostrRelays
-
-		// Built here from the fields in the dependency list, which is the same
-		// object `currentSettings` holds on this render.
-		const snapshot: NetworkSettingsSnapshot = {
-			relayMode,
-			relayUrls,
-			relayAuthToken,
-			relayFallback,
-			discoveryMode,
-			pkarrRelayUrl,
-			dnsOrigin,
-			nostrRelays,
-		}
-
 		// Confirmed custom (custom in the entry snapshot) sends its real URL;
 		// an unconfirmed switch to custom is held back for the dialog above.
+		const snapshot: NetworkSettingsSnapshot = currentSettings
+
 		const sync = () => {
 			applySettings(snapshot)
 		}
@@ -408,14 +458,7 @@ export function RelayChangeGuard() {
 		applySettings,
 		relayWarningType,
 		discoveryWarning,
-		relayMode,
-		relayUrls,
-		relayAuthToken,
-		relayFallback,
-		discoveryMode,
-		pkarrRelayUrl,
-		dnsOrigin,
-		nostrRelays,
+		currentSettings,
 	])
 
 	const dialogTitle = (() => {
@@ -480,10 +523,15 @@ export function RelayChangeGuard() {
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
-					<Button variant="secondary" size="sm" onClick={cancelLeave}>
+					<Button
+						variant="secondary"
+						size="sm"
+						onClick={cancelLeave}
+						disabled={isConfirming}
+					>
 						{t('common:cancel')}
 					</Button>
-					<Button size="sm" onClick={confirmLeave}>
+					<Button size="sm" onClick={confirmLeave} disabled={isConfirming}>
 						{relayWarningType !== null
 							? t('settings.network.relay.confirmContinue')
 							: t('settings.network.discovery.confirmContinue')}

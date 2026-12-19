@@ -78,6 +78,7 @@ pub async fn download(
                     secret_key.clone(),
                 ))
             }
+            DiscoveryModeOption::Disabled => builder,
         };
     }
     if let Some(addr) = options.magic_ipv4_addr {

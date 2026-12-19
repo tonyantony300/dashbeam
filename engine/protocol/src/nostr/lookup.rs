@@ -28,7 +28,6 @@
 //!   carries just the shared relays and cache (`ResolveState`), so finishing or
 //!   abandoning a lookup never closes the publisher it belongs to.
 
-use anyhow::anyhow;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,7 +47,7 @@ use url::Url;
 
 use super::event::{build_record_event, NostrEvent};
 use super::relays::MAX_RELAYS;
-use super::wire::{deadline_after, Filter, RelayClient};
+use super::wire::{deadline_after, Filter, RelayClient, RelayError, RelayTarget};
 use super::{
     accept_record, discovery_tag, EndpointRecord, KIND_ENDPOINT_RECORD, RECORD_TTL_SECS,
     REPUBLISH_SECS,
@@ -125,12 +124,28 @@ impl Shutdown {
 /// lookup that was still live. The task gets only this handle instead, so no
 /// clone of the owner ever reaches the relays, and an in-flight resolve does not
 /// keep the publisher's `Inner` alive after the lookup is dropped.
-#[derive(Debug)]
 struct ResolveState {
     relays: Vec<Url>,
     /// Resolved items, keyed by endpoint. Stores the record's own signed expiry so a
     /// cached entry never outlives it, independent of the cache age.
     cache: std::sync::Mutex<std::collections::HashMap<EndpointId, CachedItem>>,
+}
+
+/// Wrapper so `Debug` output never prints relay URLs.
+struct RelayListDebug<'a>(&'a [Url]);
+
+impl std::fmt::Debug for RelayListDebug<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[{} relay(s) redacted]", self.0.len())
+    }
+}
+
+impl std::fmt::Debug for ResolveState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResolveState")
+            .field("relays", &RelayListDebug(&self.relays))
+            .finish_non_exhaustive()
+    }
 }
 
 /// The most recent data iroh reported and a revision that advances with each
@@ -210,12 +225,21 @@ impl Inner {
 
 /// Builds a [`NostrLookup`], registered on the endpoint like any other address
 /// lookup service.
-#[derive(Debug)]
 pub struct NostrLookupBuilder {
     relays: Vec<Url>,
     secret: iroh::SecretKey,
     direct_addrs: bool,
     publishes: bool,
+}
+
+impl std::fmt::Debug for NostrLookupBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NostrLookupBuilder")
+            .field("relays", &RelayListDebug(&self.relays))
+            .field("direct_addrs", &self.direct_addrs)
+            .field("publishes", &self.publishes)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NostrLookupBuilder {
@@ -504,13 +528,13 @@ impl NostrLookup {
             let shutdown = shutdown.clone();
             handles.push(tokio::spawn(async move {
                 let outcome = Self::run_until_dropped(
-                    Self::publish_one(url.as_str(), &event, deadline, shutdown.clone()),
+                    Self::publish_one(url, &event, deadline, shutdown.clone()),
                     shutdown.clone(),
                 )
                 .await;
-                match outcome {
-                    Ok(()) => {}
-                    Err(err) => debug!("nostr publish to {url} failed: {err:#}"),
+                if let Err(err) = outcome {
+                    // Fixed failure code only: never the URL or wire text.
+                    debug!("nostr publish failed: code={}", err.code());
                 }
             }));
         }
@@ -522,9 +546,9 @@ impl NostrLookup {
     /// Runs `work` until it finishes, or reports cancellation the moment the
     /// lookup is dropped — whichever comes first. Polled on every wake-up so a
     /// relay that answers *after* the drop is still not published to.
-    async fn run_until_dropped<F>(work: F, shutdown: Arc<Shutdown>) -> anyhow::Result<()>
+    async fn run_until_dropped<F>(work: F, shutdown: Arc<Shutdown>) -> Result<(), RelayError>
     where
-        F: std::future::Future<Output = anyhow::Result<()>>,
+        F: std::future::Future<Output = Result<(), RelayError>>,
     {
         // Both futures are pinned once, outside the closure: polling a rebuilt
         // future would restart the connect on every wake.
@@ -536,9 +560,7 @@ impl NostrLookup {
                 return std::task::Poll::Ready(result);
             }
             if closed.as_mut().poll(cx).is_ready() {
-                return std::task::Poll::Ready(Err(anyhow!(
-                    "the lookup was dropped before the publish finished"
-                )));
+                return std::task::Poll::Ready(Err(RelayError::Cancelled));
             }
             std::task::Poll::Pending
         })
@@ -549,16 +571,14 @@ impl NostrLookup {
     /// between the connect and the close, the socket is dropped instead of
     /// sending the event.
     async fn publish_one(
-        url: &str,
+        url: Url,
         event: &NostrEvent,
         deadline: time::Instant,
         shutdown: Arc<Shutdown>,
-    ) -> anyhow::Result<()> {
-        let mut client = RelayClient::connect(url, deadline).await?;
+    ) -> Result<(), RelayError> {
+        let mut client = RelayClient::connect(RelayTarget::new(url), deadline).await?;
         if shutdown.is_closed() {
-            return Err(anyhow!(
-                "the lookup was dropped before the publish finished"
-            ));
+            return Err(RelayError::Cancelled);
         }
         client.publish(event, deadline).await?;
         if !shutdown.is_closed() {
@@ -612,7 +632,7 @@ impl ResolveState {
                 let tag = tag.clone();
                 let tx = tx.clone();
                 workers.spawn(async move {
-                    let best = query_one_relay(url.as_str(), &endpoint_id, &tag, deadline).await;
+                    let best = query_one_relay(url, &endpoint_id, &tag, deadline).await;
                     let _ = tx.send(best).await;
                 });
             }
@@ -699,15 +719,15 @@ struct CachedItem {
 /// quickly and then goes silent cannot outlive the window the parent listens
 /// for, and one that connects slowly is not then given a second full budget.
 async fn query_one_relay(
-    url: &str,
+    url: Url,
     endpoint_id: &EndpointId,
     tag: &str,
     deadline: time::Instant,
 ) -> Option<EndpointRecord> {
-    let mut client = match RelayClient::connect(url, deadline).await {
+    let mut client = match RelayClient::connect(RelayTarget::new(url), deadline).await {
         Ok(client) => client,
         Err(err) => {
-            debug!("nostr resolve: could not reach {url}: {err:#}");
+            debug!("nostr resolve failed: code={}", err.code());
             return None;
         }
     };
@@ -715,7 +735,7 @@ async fn query_one_relay(
     let events = match client.query(&filter, deadline).await {
         Ok(events) => events,
         Err(err) => {
-            debug!("nostr resolve on {url} failed: {err:#}");
+            debug!("nostr resolve failed: code={}", err.code());
             Vec::new()
         }
     };
@@ -744,8 +764,8 @@ fn accept_from_event(
         debug!("nostr: ignoring an event with an unexpected d tag");
         return None;
     }
-    if let Err(err) = event.verify() {
-        debug!("nostr: ignoring an event that does not verify: {err:#}");
+    if event.verify().is_err() {
+        debug!("nostr: ignoring an unverified event");
         return None;
     }
     let record_sig = event.record_signature()?;
@@ -756,8 +776,8 @@ fn accept_from_event(
         now_secs(),
     ) {
         Ok(record) => Some(record),
-        Err(err) => {
-            debug!("nostr: ignoring a record: {err:#}");
+        Err(_) => {
+            debug!("nostr: ignoring an invalid record");
             None
         }
     }
