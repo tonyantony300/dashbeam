@@ -100,6 +100,12 @@
 			"other": "其他"
 		},
 		"copyToClipboard": "複製到剪貼簿",
+		"shareReceiveLink": "分享接收連結",
+		"copyReceiveLink": "複製接收連結",
+		"showReceiveQr": "顯示接收 QR 碼",
+		"receiveQrTitle": "接收 QR 碼",
+		"scanToReceive": "掃描以接收",
+		"shareMessageIntro": "私密傳輸 - 使用 DashBeam 傳送",
 		"description": "說明（選填）",
 		"broadcastMode": {
 			"index": "廣播",
@@ -126,12 +132,15 @@
 			"inviteFailed": "無法連線至裝置",
 			"inviteSent": "邀請已傳送",
 			"inviteSentDesc": "對方接受後即可開始下載。",
+			"inviteDeclined": "{{name}} 拒絕了您的邀請",
+			"inviteDeclinedDesc": "等對方準備好後，您可以再次傳送。",
 			"inviteSentTo": "已向 {{name}} 傳送邀請",
 			"pair": "配對",
 			"send": "傳送",
 			"sending": "傳送中…",
 			"sent": "已傳送",
 			"statusOffline": "離線",
+			"statusConnecting": "連線中...",
 			"statusOnline": "線上",
 			"statusRePairRequired": "需要重新配對",
 			"statusUnpaired": "已取消配對",
@@ -140,19 +149,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
+				"emptyHint": "請在設定中配對裝置，或在下方傳送給附近的裝置。",
 				"emptyTitle": "尚無配對裝置",
-				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
+				"hint": "選擇已配對或附近的裝置 - 對方接受後即開始傳輸。",
 				"manageInSettings": "在設定中配對裝置",
 				"nodeUnavailable": "裝置傳送目前無法使用。您仍可在其他分頁使用一次性傳輸。",
 				"searchNoResults": "沒有與搜尋相符的配對裝置。",
 				"searchPlaceholder": "搜尋配對裝置",
-				"title": "Send to a device",
-				"pairedSection": "Paired",
-				"nearbySection": "Nearby - Pair & Send",
-				"nearbyEmpty": "No devices nearby."
+				"title": "傳送到裝置",
+				"pairedSection": "已配對",
+				"nearbySection": "附近 - 配對並傳送",
+				"nearbyEmpty": "附近沒有裝置。"
 			},
-			"devicesButton": "Send to a device",
+			"devicesButton": "傳送到裝置",
 			"link": {
 				"hint": "擁有此連結的任何人都可以接收您的檔案。",
 				"transferInProgress": "傳輸進行中 - 開啟「一次性傳輸」查看詳情。",
@@ -191,11 +200,25 @@
 		"acceptInvite": "接受",
 		"browserDownloadsFallback": "瀏覽器下載資料夾",
 		"browserDownloadsHint": "此瀏覽器無法選擇儲存資料夾。檔案將下載到您的預設下載位置。",
+		"appDownloadsDefault": "應用程式下載（預設）",
+		"appDownloadsHint": "除非您選擇資料夾，否則檔案會儲存在應用程式內。請選擇資料夾，以便輕鬆找到檔案。",
+		"downloadFallbackTitle": "正在使用應用程式下載資料夾",
+		"downloadFallbackDescription": "檔案已儲存至應用程式下載資料夾：{{path}}",
+		"downloadFallbackSafDescription": "無法寫入所選資料夾。檔案已保留在應用程式下載資料夾：{{path}}",
 		"declineInvite": "拒絕",
 		"openReceiveTabHint": "請先開啟一次「接收」分頁，然後再試。",
 		"pairedInvite": {
 			"changeFolder": "變更資料夾",
 			"saveTo": "儲存至"
+		},
+		"receiveFromNearbyTitle": "來自附近裝置的檔案",
+		"receiveFromNearbyDescription": "{{sender}}（未驗證）想傳送 {{count}} 個檔案（{{size}}）給您。",
+		"receiveFromNearbyDescriptionNoSize": "{{sender}}（未驗證）想傳送 {{count}} 個檔案給您。",
+		"nearbyInvite": {
+			"unverifiedSender": "未驗證 - 尚未與此裝置配對",
+			"fingerprintLabel": "驗證碼",
+			"fingerprintHint": "接受前，請確認此驗證碼與 {{sender}} 螢幕上顯示的相同。",
+			"fingerprintUnavailable": "無法為此裝置計算驗證碼，因此無法安全確認。請拒絕並請傳送者再試一次。"
 		},
 		"receiveBusyDescription": "請等待目前下載完成後，再接受其他檔案。",
 		"receiveBusyTitle": "已有下載正在進行",
@@ -204,9 +227,9 @@
 		"receiveFromPairedTitle": "來自配對裝置的檔案",
 		"saveLocation": "儲存位置：",
 		"nearbyPairRequest": {
-			"title": "Pairing request",
-			"description": "{{sender}} wants to pair with this device.",
-			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+			"title": "配對請求",
+			"description": "{{sender}} 想要與此裝置配對。",
+			"descriptionWithType": "{{sender}}（{{deviceType}}）想要與此裝置配對。"
 		},
 		"message": {
 			"label": "訊息",
@@ -234,7 +257,7 @@
 	"transfer": {
 		"progress": "傳輸進度",
 		"speed": "速度",
-		"eta": "ETA",
+		"eta": "預計時間",
 		"timeRemaining": "剩餘時間",
 		"calculating": "計算中...",
 		"complete": "傳輸完成！",
@@ -253,6 +276,8 @@
 		"fileSize": "檔案大小",
 		"folderSize": "資料夾大小",
 		"downloadPath": "下載路徑",
+		"onMyIphone": "我的 iPhone",
+		"iCloudDrive": "iCloud 雲碟",
 		"duration": "持續時間",
 		"avgSpeed": "平均速度",
 		"multipleFiles": "{{count}} 個檔案",
@@ -273,17 +298,22 @@
 		"receiveFailed": "接收失敗",
 		"receiveFailedDesc": "無法接收檔案",
 		"openFolderFailed": "開啟資料夾失敗",
-		"openFolderFailedDesc": "無法開啟下載資料夾"
+		"openFolderFailedDesc": "無法開啟下載資料夾",
+		"openFolderUnavailableDesc": "檔案已儲存至應用程式的私人資料夾，無法在檔案管理員中開啟。接收前請先選擇下載資料夾，才能在此開啟。"
 	},
 	"settings": {
 		"title": "設定",
 		"navItems": {
 			"appearance": "主題與語言",
+			"changelog": "更新紀錄",
 			"general": "一般",
 			"network": "網路",
-			"notification": "通知",
 			"devices": "裝置",
 			"infra": "基礎建設"
+		},
+		"changelog": {
+			"current": "目前版本",
+			"empty": "此版本沒有更新紀錄。"
 		},
 		"theme": {
 			"description": "選擇您偏好的主題",
@@ -309,6 +339,11 @@
 					"label": "最小化到系統匣",
 					"description": "關閉時最小化應用程式而非結束"
 				},
+				"trayOpen": "開啟",
+				"trayQuit": "結束",
+				"trayNoDevices": "沒有配對的裝置",
+				"trayDevicesOnline": "{{online}} / {{total}} 台裝置線上",
+				"trayDeviceOnline": "{{name}} - 線上",
 				"showProgressOnIcon": {
 					"label": "在應用程式圖示上顯示傳輸進度",
 					"description": "在應用程式圖示上顯示進度列以表示傳輸進度"
@@ -317,9 +352,14 @@
 					"label": "開機時啟動",
 					"description": "系統啟動時自動執行應用程式"
 				},
+				"runOnSystemStartupFailed": "無法變更開機啟動設定",
 				"contextMenu": {
 					"label": "檔案總管右鍵選單",
-					"description": "在 Windows 檔案總管右鍵選單中新增「使用 DashBeam 傳送」"
+					"description": "在 Windows 檔案總管右鍵選單中新增「使用 DashBeam 傳送」",
+					"linux": {
+						"label": "檔案管理員右鍵選單",
+						"description": "在 GNOME 檔案（Nautilus）中按右鍵時，將「使用 DashBeam 傳送」新增至「指令碼」選單"
+					}
 				}
 			},
 			"broadcast": {
@@ -328,6 +368,31 @@
 					"label": "分享時顯示廣播開關",
 					"description": "在分享畫面顯示廣播開關，以便多個接收者同時下載相同檔案。"
 				}
+			},
+			"relayStatus": {
+				"title": "中繼",
+				"showToggle": {
+					"label": "在頁尾顯示中繼狀態",
+					"description": "在頁尾顯示中繼指示器，顯示您目前連線的中繼及其位址。"
+				}
+			},
+			"notifications": {
+				"title": "通知",
+				"label": "顯示系統通知",
+				"description": "即使 DashBeam 不在前景，也能收到配對請求、傳入檔案與下載完成的通知"
+			},
+			"debugMode": {
+				"label": "偵錯記錄",
+				"description": "記錄有關傳輸、連線、中繼與配對的詳細診斷資訊，以便附加至錯誤報告。預設為關閉，並會在開啟 7 天後自動關閉。",
+				"restartTitle": "需要重新啟動",
+				"restartDescription": "請重新啟動 DashBeam 以使變更生效。",
+				"pendingOn": "重新啟動 DashBeam 後，偵錯記錄才會開始。",
+				"pendingOff": "重新啟動 DashBeam 後，偵錯記錄才會停止。",
+				"save": "儲存診斷資訊…",
+				"savedTitle": "已儲存診斷資訊",
+				"savedDescription": "請將此檔案附加至您的錯誤報告。附加前請先檢查，因為其中包含 IP 位址、裝置 ID、裝置名稱以及您分享的檔案名稱。",
+				"clear": "清除記錄",
+				"clearedTitle": "已清除記錄"
 			}
 		},
 		"network": {
@@ -420,6 +485,9 @@
 			"hostHint": "在您要配對的裝置上掃描或複製此碼。您可以關閉此對話方塊 - 配對將保持有效直至過期。",
 			"hostStillOpen": "等待裝置加入 - 配對將在 {{seconds}} 秒內保持開放。",
 			"hostKeepOpenMobile": "在另一台裝置加入前，請在此保持 DashBeam 開啟。",
+			"hostOpenedToast": "配對已開放 {{seconds}} 秒",
+			"hostClosedToast": "配對視窗已關閉",
+			"copyOpensPairingHint": "複製配對碼即可開放配對 3 分鐘。請在另一台裝置上貼上。",
 			"joinHint": "貼上您其他裝置上的配對碼。",
 			"nameSaveFailed": "無法儲存裝置名稱",
 			"nameSaved": "裝置名稱已儲存",
@@ -434,8 +502,18 @@
 			"pairingCode": "配對碼",
 			"relayChangePairedHint": "已配對裝置仍會保留在清單中。在新的網路設定下，兩台裝置能夠互相連線之前，配對傳送可能無法使用。",
 			"removeDevice": "移除裝置",
+			"removingDevice": "正在移除裝置…",
+			"removeConfirmTitle": "移除 {{name}}？",
+			"removeConfirmBody": "此裝置將會取消配對。您必須使用新的配對碼重新配對，才能在兩者之間傳送檔案。",
+			"removeConfirmAction": "移除裝置",
 			"removeFailed": "無法移除裝置",
 			"rename": "重新命名",
+			"trust": "信任",
+			"trustAria": "信任 {{name}}",
+			"trustFailed": "無法變更信任狀態",
+			"trustConfirmTitle": "信任 {{name}}？",
+			"trustConfirmBody": "信任此裝置後，它可以不經詢問直接將任何檔案放到此系統上 - 包括可能是惡意的檔案。請只信任您自己擁有或控制的裝置。",
+			"trustConfirmAction": "信任裝置",
 			"renameDevice": "重新命名配對裝置",
 			"renameDeviceHint": "這只會變更本裝置上的名稱 - 不會變更對方裝置的名稱。",
 			"renameThisDevice": "重新命名此裝置",
@@ -445,6 +523,7 @@
 			"searchPlaceholder": "搜尋配對裝置",
 			"showQrCode": "顯示配對碼",
 			"statusOffline": "離線",
+			"statusConnecting": "連線中...",
 			"statusOnline": "線上",
 			"statusRePairRequired": "需要重新配對",
 			"statusUnpaired": "已取消配對",
@@ -453,10 +532,25 @@
 			"title": "配對裝置",
 			"unpairedHint": "此裝置已取消配對。請從清單中移除。",
 			"nearby": {
-				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
-				"pair": "Pair",
-				"pairing": "Pairing…",
-				"pairDeclined": "{{name}} declined the pairing request"
+				"heading": "附近",
+				"hint": "區域網路上尚未配對的裝置。您可以在此配對，或建立分享並使用「傳送到裝置」傳送檔案。",
+				"empty": "附近找不到裝置。",
+				"unverified": "未驗證",
+				"pair": "配對",
+				"pairing": "配對中…",
+				"pairDeclined": "{{name}} 拒絕了配對請求",
+				"inviteFailed": "無法連線到此裝置",
+				"unavailableTitle": "附近功能無法使用",
+				"discoverabilityPairedOnlyHint": "附近的裝置可以看到此裝置存在，但看不到名稱。",
+				"discoverabilityOffHint": "此裝置不會出現在區域網路上。您仍然可以尋找並傳送檔案給其他裝置。",
+				"discoverabilityTitle": "您的可見度",
+				"discoverabilityDescription": "控制區域網路上的其他裝置如何找到此裝置。",
+				"discoverabilityEveryone": "所有人",
+				"discoverabilityEveryoneDesc": "您的裝置及其名稱對區域網路上的所有附近裝置可見。",
+				"discoverabilityPairedOnly": "僅已配對",
+				"discoverabilityPairedOnlyDesc": "附近的裝置可以看到此裝置存在，但看不到名稱。",
+				"discoverabilityOff": "關閉",
+				"discoverabilityOffDesc": "此裝置不會出現在區域網路上。您仍然可以尋找並傳送檔案給其他裝置。"
 			}
 		}
 	},
@@ -472,7 +566,31 @@
 		"checkFailed": "檢查失敗",
 		"checkFailedDesc": "無法檢查更新",
 		"installFailed": "安裝失敗",
-		"installFailedDesc": "無法安裝更新"
+		"installFailedDesc": "無法安裝更新",
+		"portableTitle": "可攜版",
+		"portableDescription": "您正在執行可攜版 ZIP。無法自動更新 - 如需升級，請從 GitHub Releases 頁面下載最新的可攜版。",
+		"downloadingTitle": "正在下載版本 {{version}}",
+		"installingTitle": "正在安裝更新…",
+		"readyTitle": "版本 {{version}} 已就緒",
+		"restartNow": "立即重新啟動",
+		"restarting": "正在重新啟動…",
+		"restartAnyway": "仍要重新啟動",
+		"restartBusyDescription": "有傳輸正在進行。立即重新啟動將會取消該傳輸。",
+		"restartFailed": "重新啟動失敗",
+		"restartFailedDesc": "無法重新啟動。請結束並重新開啟 DashBeam 以完成更新。",
+		"cancel": "取消",
+		"dismiss": "關閉",
+		"download": "下載",
+		"sideloadHint": "從發佈頁面下載新的 APK 以進行安裝。",
+		"restartToUpdate": "重新啟動以更新",
+		"updateFailedReason": "更新失敗：{{reason}}",
+		"downloadManually": "手動下載",
+		"whatsNew": "新功能",
+		"whatsNewTitle": "{{version}} 的新功能",
+		"whatsNewUnavailable": "無法載入更新紀錄。您可以在 GitHub 上查看。",
+		"viewOnGithub": "在 GitHub 上查看",
+		"close": "關閉",
+		"lastChecked": "上次檢查：{{time}}"
 	},
 	"android": {
 		"preparingFile": "正在準備檔案...",
@@ -509,7 +627,15 @@
 			"disabledNote": "中繼已停用。僅限直接連線，因此在嚴格的防火牆或 NAT 環境下傳輸可能失敗。"
 		}
 	},
-	"comingSoon": "即將推出",
+	"pairing": {
+		"verification": {
+			"title": "確認是您本人",
+			"description": "正在等待 {{name}} 接受。",
+			"keepOpenMobile": "在對方接受前，請保持 DashBeam 開啟。",
+			"unavailable": "無法為此裝置計算驗證碼。{{name}} 將無法確認是您本人。",
+			"close": "關閉"
+		}
+	},
 	"mobileKeepOpen": {
 		"backgroundTitle": "DashBeam 曾在背景執行",
 		"backgroundDescription": "手機可能已將其暫停。如果沒有進展，請重新開始。"
@@ -527,14 +653,86 @@
 		"dontAskAgain": "不再詢問"
 	},
 	"notifications": {
+		"pairRequestTitle": "{{sender}} 想要配對",
+		"pairRequestBody": "開啟 DashBeam 以接受或拒絕",
+		"inviteTitle": "{{sender}} 正在傳送檔案給您",
+		"nearbyInviteTitle": "附近的 {{sender}} 想要傳送檔案給您",
 		"messageTitle": "{{sender}} 傳送了一則訊息給您",
 		"nearbyMessageTitle": "附近的 {{sender}} 想要傳送一則訊息給您",
-		"messageBody": "打開 DashBeam 查看"
+		"messageBody": "打開 DashBeam 查看",
+		"autoAcceptTitle": "正在接收來自 {{sender}} 的檔案",
+		"autoAcceptBody": "{{count}} 個檔案 · {{size}} · 已自動接受",
+		"autoAcceptBodyNoSize": "{{count}} 個檔案 · 已自動接受",
+		"inviteBody": "{{count}} 個檔案 · {{size}}",
+		"inviteBodyNoSize": "{{count}} 個檔案",
+		"declinedTitle": "{{sender}} 已拒絕",
+		"declinedBody": "您的請求未被接受",
+		"pairedTitle": "裝置已配對",
+		"pairedBody": "{{name}} 現已配對"
 	},
 	"history": {
+		"title": "歷史紀錄",
+		"clearAll": "全部清除",
+		"clearAllConfirmTitle": "清除所有歷史紀錄？",
+		"clearAllConfirmBody": "此操作會從清單中移除所有傳輸，並釋放剩餘的未完成下載。已接收的檔案不會被刪除。",
+		"clearAllDone": "已清除歷史紀錄",
+		"clearAllFailed": "無法清除歷史紀錄",
+		"removeFailed": "無法移除該傳輸",
+		"filters": {
+			"all": "全部",
+			"completed": "已完成",
+			"failed": "失敗",
+			"cancelled": "已取消",
+			"interrupted": "已中斷",
+			"count": "顯示 {{count}} 筆"
+		},
+		"status": {
+			"inProgress": "進行中",
+			"completed": "已完成",
+			"failed": "失敗",
+			"cancelled": "已取消",
+			"interrupted": "已中斷"
+		},
+		"empty": {
+			"title": "尚無內容",
+			"filtered": "沒有符合此篩選條件的傳輸。",
+			"description": "您傳送與接收的檔案會列在這裡。"
+		},
 		"row": {
+			"items": "{{count}} 個項目",
+			"devices": "{{count}} 台裝置",
+			"directionSent": "已傳送",
+			"directionReceived": "已接收",
+			"unknownItem": "未知項目",
 			"message": "訊息",
-			"messageNotKept": "訊息內容不會保存在歷史紀錄中。"
+			"messageNotKept": "訊息內容不會保存在歷史紀錄中。",
+			"unknownDevice": "未知裝置",
+			"duration": "耗時",
+			"speed": "速度",
+			"savedTo": "儲存至",
+			"error": "錯誤原因",
+			"toggleDetails": "顯示詳細資料",
+			"conflicts": "已重新命名 {{count}} 個檔案，以免覆寫現有檔案。",
+			"remove": "從歷史紀錄移除",
+			"removeConfirmTitle": "移除此傳輸？",
+			"removeConfirmBody": "此操作會從您的歷史紀錄中移除該項目。您已接收的檔案仍會保留在此裝置上。",
+			"removeConfirmBodyResumable": "此操作會從您的歷史紀錄中移除該項目，並釋放 {{size}} 的殘留未完成資料，此傳輸將無法再繼續。您已接收的檔案仍會保留在此裝置上。",
+			"open": "開啟",
+			"openFailed": "無法開啟該傳輸",
+			"missingTitle": "檔案已不在這裡",
+			"missingBody": "{{path}} 中已沒有此傳輸的任何檔案。它們可能在傳輸完成後被移動或刪除了。",
+			"unknownDestination": "目標位置"
+		},
+		"temp": {
+			"cleared": "已釋放空間",
+			"clearFailed": "無法釋放該空間",
+			"clearSized": "釋放 {{size}}"
+		},
+		"settings": {
+			"title": "傳輸歷史紀錄",
+			"description": "將您在此裝置上傳送與接收的內容記錄下來。",
+			"toggle": "記錄傳輸",
+			"toggleHint": "關閉後將不再新增項目。已記錄的內容會保留，直到您清除為止。"
 		}
 	}
 }
