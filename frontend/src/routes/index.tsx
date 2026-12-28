@@ -128,6 +128,7 @@ export function IndexPage() {
 						<FramePanel>
 							<TabsContent
 								forceMount
+								initial={false}
 								value="send"
 								className="data-[state=inactive]:hidden"
 							>
@@ -135,6 +136,7 @@ export function IndexPage() {
 							</TabsContent>
 							<TabsContent
 								forceMount
+								initial={false}
 								value="receive"
 								className="data-[state=inactive]:hidden"
 							>

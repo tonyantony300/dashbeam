@@ -3,17 +3,6 @@ import { resolveColorMode } from '@/types/app'
 import { IS_ANDROID, IS_LINUX } from './platform'
 import { invoke } from './platform-api'
 
-let rendered = false
-
-/**
- * True until the first render is on the page. Entrance animations skip
- * themselves then: starting from `opacity: 0` would make the app's first frame
- * an empty one.
- */
-export function isFirstRender(): boolean {
-	return !rendered
-}
-
 /** The page background as sRGB bytes; themes define it in oklch. */
 function readBackground(): number[] | null {
 	const canvas = document.createElement('canvas')
@@ -27,14 +16,11 @@ function readBackground(): number[] | null {
 }
 
 /**
- * Hands the theme's background to the native window. The first call also tells
- * it there is something to show: Linux keeps the window hidden and Android
- * keeps the launch screen up until then. See src-tauri/src/first_paint.rs.
- *
- * Must not wait for `requestAnimationFrame`: a hidden window has no frames.
+ * Hands the theme's background to the native window, which remembers it for the
+ * next launch. On Android the first call also takes the launch screen down.
+ * See src-tauri/src/first_paint.rs.
  */
 export function syncWindowSurface(theme: AppTheme): void {
-	rendered = true
 	if (!IS_LINUX && !IS_ANDROID) return
 
 	const color = readBackground() ?? [255, 255, 255]

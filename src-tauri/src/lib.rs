@@ -275,8 +275,8 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 // The window is `visible: false` so an autostart launch never
-                // flashes. Linux shows it once the page has painted, because
-                // until then it is a blank surface.
+                // flashes. On Linux it opens in the app's own background, so
+                // the page appears in it instead of replacing a white one.
                 //
                 // Android has no equivalent show step. It stays visible only
                 // because `tauri.android.conf.json` redeclares the whole
@@ -284,10 +284,9 @@ pub fn run() {
                 // `visible: false` never reaches it. That block looks
                 // redundant; it is load-bearing.
                 if !wants_hidden_launch(std::env::args().skip(1)) {
-                    #[cfg(target_os = "linux")]
-                    first_paint::show_when_painted(app.handle());
-                    #[cfg(not(target_os = "linux"))]
                     if let Some(window) = app.get_webview_window("main") {
+                        #[cfg(target_os = "linux")]
+                        first_paint::paint_launch_color(&window);
                         if let Err(error) = window.show() {
                             tracing::warn!(%error, "failed to show window on launch");
                         }

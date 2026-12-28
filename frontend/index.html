@@ -15,6 +15,9 @@
         <meta name="application-name" content="DashBeam" />
         <link rel="canonical" href="https://app.dashbeam.net/" />
 
+        <!-- Classic script, so it runs before the first paint. -->
+        <script src="/boot.js"></script>
+
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link
             rel="icon"
@@ -64,7 +67,22 @@
         <meta name="twitter:creator" content="@tonyantony300" />
     </head>
     <body>
-        <div id="root"></div>
+        <!-- An outline of the window and the transfer card, for the time until
+             the bundle has run. React's first render replaces it. Shown by
+             boot.js in the Linux app only. Sizes follow TitleBar, IndexPage
+             and AppFooter. -->
+        <div id="root">
+            <div id="boot">
+                <div class="boot-title"></div>
+                <div class="boot-body">
+                    <div class="boot-frame">
+                        <div class="boot-tabs"></div>
+                        <div class="boot-panel"></div>
+                    </div>
+                </div>
+                <div class="boot-footer"></div>
+            </div>
+        </div>
         <script type="module" src="/src/main.tsx"></script>
     </body>
 </html>
