@@ -137,6 +137,7 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
         invoke,
         Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         },
         this::handleSendSelection.name
     )
@@ -490,10 +491,21 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
 
         if (Activity.RESULT_OK != result.resultCode) return invoke.resolveObject(false)
 
-        val uri = result.data?.data ?: return invoke.resolveObject(false)
+        val uris = result.data?.let(::extractPickedUris).orEmpty()
+        if (uris.isEmpty()) return invoke.resolveObject(false)
 
-        startUriCopy(listOf(uri), channel)
+        startUriCopy(uris, channel)
         invoke.resolveObject(true)
+    }
+
+    /** The picker returns several files in `clipData`, but a single one in `data`. */
+    private fun extractPickedUris(intent: Intent): List<Uri> {
+        val clip = intent.clipData
+        val picked = clip?.let { List(it.itemCount) { index -> it.getItemAt(index).uri } }
+            .orEmpty()
+            .filterNotNull()
+            .distinct()
+        return picked.ifEmpty { listOfNotNull(intent.data) }
     }
 
     override fun load(webView: WebView) {
@@ -565,7 +577,11 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
                     }
                 } else {
                     val totalBytes = uris.sumOf { resolveContentLength(activity, it) }
-                    channel.send(CopyProgress(0, totalBytes, tempFolder.absolutePath).toJSObject())
+                    // Only its last segment is used, as the label of the progress dialog.
+                    val label = "${resolveDisplayName(activity, uris.first())} (+${uris.size - 1})"
+                    channel.send(
+                        CopyProgress(0, totalBytes, tempFolder.resolve(label).absolutePath).toJSObject()
+                    )
 
                     var copiedBytes = 0L
                     val cachedPaths = mutableListOf<String>()
