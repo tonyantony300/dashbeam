@@ -1,4 +1,4 @@
-export { default as i18n, loadTranslations } from './setup'
+export { default as i18n } from './setup'
 
 export { TranslationProvider } from './TranslationContext'
 

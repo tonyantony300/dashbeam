@@ -1,0 +1,8 @@
+export { SettingLayout } from '../components/layouts/SettingLayout'
+export { HistoryPage } from './history'
+export { NotFoundPage } from './notfound'
+export { SettingsPage } from './settings'
+export { SettingChangelogPage } from './settings.changelog'
+export { SettingDevicesPage } from './settings.devices'
+export { SettingGeneralPage } from './settings.general'
+export { SettingNetworkPage } from './settings.network'
