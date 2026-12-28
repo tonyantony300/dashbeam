@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The light and dark page backgrounds from frontend/src/index.css. -->
+    <color name="launch_background_light">#FFFFFF</color>
+    <color name="launch_background_dark">#161616</color>
+    <color name="launch_background">@color/launch_background_light</color>
+
+    <!-- For a theme picked in the app, which may differ from the system's. -->
+    <style name="LaunchScreen.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background_light</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/launch_background_light</item>
+    </style>
+    <style name="LaunchScreen.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background_dark</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/launch_background_dark</item>
+    </style>
+</resources>

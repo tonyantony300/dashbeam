@@ -19,6 +19,7 @@ import {
 	type HighlightProps,
 } from '@/components/animate-ui/primitives/effects/highlight'
 import { useControlledState } from '@/hooks/use-controlled-state'
+import { isFirstRender } from '@/lib/first-paint'
 import { getStrictContext } from '@/lib/get-strict-context'
 
 type TabsContextType = {
@@ -104,7 +105,9 @@ function TabsContent({
 					data-slot="tabs-content"
 					layout
 					layoutDependency={value}
-					initial={{ opacity: 0, filter: 'blur(4px)' }}
+					initial={
+						isFirstRender() ? false : { opacity: 0, filter: 'blur(4px)' }
+					}
 					animate={{ opacity: 1, filter: 'blur(0px)' }}
 					exit={{ opacity: 0, filter: 'blur(4px)' }}
 					transition={transition}

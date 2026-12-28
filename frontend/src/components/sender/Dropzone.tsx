@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, ChevronRight, Upload } from 'lucide-react'
 import { useState } from 'react'
+import { isFirstRender } from '@/lib/first-paint'
 import { getPathBaseName } from '@/lib/selection-summary'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { DropzoneProps } from '../../types/sender'
@@ -171,7 +172,7 @@ export function Dropzone({
 		>
 			<motion.div
 				key={selectedPath ? 'selected' : 'empty'}
-				initial={{ opacity: 0, filter: 'blur(4px)' }}
+				initial={isFirstRender() ? false : { opacity: 0, filter: 'blur(4px)' }}
 				animate={{ opacity: 1, filter: 'blur(0px)' }}
 				exit={{ opacity: 0, filter: 'blur(4px)' }}
 				transition={{ duration: 0.25 }}

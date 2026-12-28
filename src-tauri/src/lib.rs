@@ -12,6 +12,7 @@ mod autostart;
 mod autostart_portal;
 mod commands;
 mod features;
+mod first_paint;
 mod history;
 mod logging;
 mod platform;
@@ -188,6 +189,7 @@ pub fn run() {
             #[cfg(desktop)]
             autostart_set,
             check_launch_intent,
+            first_paint::sync_window_surface,
             fetch_ticket_metadata,
             verify_relays,
             verify_discovery,
@@ -273,8 +275,8 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 // The window is `visible: false` so an autostart launch never
-                // flashes. Shown here, ahead of node init, so relay resolution
-                // can't delay it.
+                // flashes. Linux shows it once the page has painted, because
+                // until then it is a blank surface.
                 //
                 // Android has no equivalent show step. It stays visible only
                 // because `tauri.android.conf.json` redeclares the whole
@@ -282,34 +284,15 @@ pub fn run() {
                 // `visible: false` never reaches it. That block looks
                 // redundant; it is load-bearing.
                 if !wants_hidden_launch(std::env::args().skip(1)) {
+                    #[cfg(target_os = "linux")]
+                    first_paint::show_when_painted(app.handle());
+                    #[cfg(not(target_os = "linux"))]
                     if let Some(window) = app.get_webview_window("main") {
                         if let Err(error) = window.show() {
                             tracing::warn!(%error, "failed to show window on launch");
                         }
                     }
                 }
-            }
-            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
-            {
-                let handle = app.handle().clone();
-                tauri::async_runtime::block_on(async move {
-                    let state = handle.state::<state::AppStateMutex>();
-                    let init_handle = handle.clone();
-                    match init_node_service(init_handle).await {
-                        Ok(()) => {
-                            if let Err(error) = handle.emit("device-node-ready", ()) {
-                                tracing::warn!(%error, "failed to emit device-node-ready");
-                            }
-                        }
-                        Err(error) => {
-                            tracing::error!(%error, "failed to initialize device node");
-                            state.lock().await.node_init_error = Some(error.clone());
-                            if let Err(emit_error) = handle.emit("device-node-failed", error) {
-                                tracing::warn!(%emit_error, "failed to emit device-node-failed");
-                            }
-                        }
-                    }
-                });
             }
             #[cfg(desktop)]
             if let Err(error) = tray::setup_tray(&app.handle()) {
@@ -326,7 +309,6 @@ pub fn run() {
                     let handle = handle.clone();
                     app.listen(event, move |_| tray::refresh_presence(&handle));
                 }
-                tray::refresh_presence(&app.handle().clone());
             }
             #[cfg(target_os = "android")]
             {
@@ -359,6 +341,34 @@ pub fn run() {
                         }
                     }
                 }
+            }
+            // Spawned, not awaited: `setup` runs on the main thread, and on Linux
+            // that is also the thread that serves and paints the page. Waiting
+            // here for the endpoint to bind left a blank window on screen. The
+            // frontend treats a missing node as "starting" until one of these
+            // events arrives. Last, so the listeners above are in place.
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    match init_node_service(handle.clone()).await {
+                        Ok(()) => {
+                            #[cfg(desktop)]
+                            tray::refresh_presence(&handle);
+                            if let Err(error) = handle.emit("device-node-ready", ()) {
+                                tracing::warn!(%error, "failed to emit device-node-ready");
+                            }
+                        }
+                        Err(error) => {
+                            tracing::error!(%error, "failed to initialize device node");
+                            let state = handle.state::<state::AppStateMutex>();
+                            state.lock().await.node_init_error = Some(error.clone());
+                            if let Err(emit_error) = handle.emit("device-node-failed", error) {
+                                tracing::warn!(%emit_error, "failed to emit device-node-failed");
+                            }
+                        }
+                    }
+                });
             }
             Ok(())
         });
