@@ -98,3 +98,14 @@ pub struct ExportToMediaStoreResult {
 pub struct KeepScreenOnArgs {
     pub enabled: bool,
 }
+
+/// The theme's background, for the native surfaces shown while the app starts.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchSurfaceArgs {
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+    /// `None` when the theme follows the system.
+    pub dark: Option<bool>,
+}

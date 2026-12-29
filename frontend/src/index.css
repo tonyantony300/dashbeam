@@ -1174,3 +1174,53 @@ textarea {
 		@apply bg-background text-foreground;
 	}
 }
+
+/* The startup outline in index.html. */
+#boot {
+	display: none;
+}
+
+.boot #boot {
+	display: flex;
+	flex-direction: column;
+	height: 100dvh;
+
+	.boot-title {
+		height: 41px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.boot-body {
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		padding: 2rem;
+	}
+
+	.boot-frame {
+		max-width: 42rem;
+		margin-inline: auto;
+		padding: 0.25rem;
+		border-radius: 1rem;
+		background: color-mix(in oklab, var(--muted) 72%, transparent);
+	}
+
+	.boot-tabs {
+		height: 2.25rem;
+		margin: 1rem 1.25rem 1.5rem;
+		border-radius: var(--radius);
+		background: var(--muted);
+	}
+
+	.boot-panel {
+		height: 498px;
+		border: 1px solid var(--border);
+		border-radius: calc(var(--radius) + 4px);
+		background: var(--background);
+	}
+
+	.boot-footer {
+		height: 46px;
+		border-top: 1px solid var(--border);
+	}
+}

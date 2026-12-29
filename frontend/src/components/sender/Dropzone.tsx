@@ -169,60 +169,61 @@ export function Dropzone({
 			}}
 			{...dropzoneDragProps}
 		>
-			<motion.div
-				key={selectedPath ? 'selected' : 'empty'}
-				initial={{ opacity: 0, filter: 'blur(4px)' }}
-				animate={{ opacity: 1, filter: 'blur(0px)' }}
-				exit={{ opacity: 0, filter: 'blur(4px)' }}
-				transition={{ duration: 0.25 }}
-				className={`h-full w-full sm:p-5 ${hasSelection ? 'p-2' : 'p-4'}`}
-			>
-				{!hasSelection && (
-					<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
-						<div className="flex justify-center items-center h-16">
-							<Upload
-								className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
-								data-active={isDragActive ? 'true' : 'false'}
-							/>
-						</div>
+			<AnimatePresence initial={false} mode="wait">
+				<motion.div
+					key={selectedPath ? 'selected' : 'empty'}
+					initial={{ opacity: 0, filter: 'blur(4px)' }}
+					animate={{ opacity: 1, filter: 'blur(0px)' }}
+					transition={{ duration: 0.25 }}
+					className={`h-full w-full sm:p-5 ${hasSelection ? 'p-2' : 'p-4'}`}
+				>
+					{!hasSelection && (
+						<div className="flex h-full min-h-52 w-full flex-col items-center justify-center space-y-4">
+							<div className="flex justify-center items-center h-16">
+								<Upload
+									className="h-12 w-12 text-foreground/60 data-active:text-accent-foreground transition-transform"
+									data-active={isDragActive ? 'true' : 'false'}
+								/>
+							</div>
 
-						<div>
-							<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
-								{getStatusText()}
-							</p>
-							<div className="text-sm truncate text-muted-foreground">
-								{getSubText()}
+							<div>
+								<p className=" hidden sm:block text-lg font-medium mb-2 text-accent-foreground">
+									{getStatusText()}
+								</p>
+								<div className="text-sm truncate text-muted-foreground">
+									{getSubText()}
+								</div>
 							</div>
 						</div>
-					</div>
-				)}
-
-				<AnimatePresence initial={false}>
-					{hasSelection && (
-						<motion.div
-							key="selection-summary"
-							initial={{ opacity: 0, y: 10 }}
-							animate={{ opacity: 1, y: 0 }}
-							exit={{ opacity: 0, y: 6 }}
-							transition={{ duration: 0.2 }}
-							className="flex min-h-52 w-full max-sm:min-h-59"
-						>
-							<SelectionSummary
-								paths={selectedPaths}
-								disabled={isLoading}
-								onAddFiles={onAddFiles}
-								onAddFolders={onAddFolders}
-								onAddText={onAddText}
-								onEditText={onEditText}
-								onRemove={removeWithUndo}
-								onClear={clearSelection}
-								undo={undo}
-								onDismissUndo={() => setRemoval(null)}
-							/>
-						</motion.div>
 					)}
-				</AnimatePresence>
-			</motion.div>
+
+					<AnimatePresence initial={false}>
+						{hasSelection && (
+							<motion.div
+								key="selection-summary"
+								initial={{ opacity: 0, y: 10 }}
+								animate={{ opacity: 1, y: 0 }}
+								exit={{ opacity: 0, y: 6 }}
+								transition={{ duration: 0.2 }}
+								className="flex min-h-52 w-full max-sm:min-h-59"
+							>
+								<SelectionSummary
+									paths={selectedPaths}
+									disabled={isLoading}
+									onAddFiles={onAddFiles}
+									onAddFolders={onAddFolders}
+									onAddText={onAddText}
+									onEditText={onEditText}
+									onRemove={removeWithUndo}
+									onClear={clearSelection}
+									undo={undo}
+									onDismissUndo={() => setRemoval(null)}
+								/>
+							</motion.div>
+						)}
+					</AnimatePresence>
+				</motion.div>
+			</AnimatePresence>
 		</motion.div>
 	)
 }

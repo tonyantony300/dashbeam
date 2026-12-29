@@ -1,10 +1,11 @@
 import { matchLocale } from '../lib/locale-match'
+import en from '../locales/en/common.json'
+
+type Translations = Record<string, unknown>
 
 export interface TranslationResources {
 	[language: string]: {
-		[namespace: string]: {
-			[key: string]: string
-		}
+		[namespace: string]: Translations
 	}
 }
 
@@ -18,45 +19,44 @@ export interface I18nInstance {
 	t: (key: string, options?: Record<string, unknown>) => string
 }
 
-let i18nInstance: I18nInstance
+// Every language is its own chunk except English, the fallback, which has to
+// be there whatever else fails to load.
+const localeLoaders = import.meta.glob<Translations>(
+	['../locales/*/common.json', '!../locales/en/common.json'],
+	{ import: 'default' }
+)
 
-const localeFiles = import.meta.glob('../locales/**/*.json', { eager: true })
+const availableLanguages = [
+	'en',
+	...Object.keys(localeLoaders).map((path) => path.split('/')[2]),
+]
 
-const resources: TranslationResources = {}
-const namespaces: string[] = []
+const resources: TranslationResources = { en: { common: en } }
 
-Object.entries(localeFiles).forEach(([path, module]) => {
-	const match = path.match(/\.\.\/locales\/([^/]+)\/([^/]+)\.json/)
+/** Must finish before `language` is switched to, or its keys show in English. */
+export const loadTranslations = async (language: string): Promise<void> => {
+	if (resources[language]) return
+	const load = localeLoaders[`../locales/${language}/common.json`]
+	resources[language] = { common: await load() }
+}
 
-	if (match) {
-		const [, language, namespace] = match
+// A choice that couldn't be saved. It still applies, until the app closes.
+let unsavedLanguage: string | null = null
 
-		if (!resources[language]) {
-			resources[language] = {}
-		}
-
-		if (!namespaces.includes(namespace)) {
-			namespaces.push(namespace)
-		}
-
-		resources[language][namespace] =
-			(module as { default: { [key: string]: string } }).default ||
-			(module as { [key: string]: string })
-	}
-})
-
-// Saved user choice first, then the OS/browser language, then English.
+// The user's choice first, then the OS/browser language, then English.
 export const resolveLanguage = (): string => {
+	if (unsavedLanguage) return unsavedLanguage
+
 	let stored: string | null = null
 	try {
 		stored = localStorage.getItem('altsendme-language')
 	} catch {
 		// Continue with browser-locale detection when storage is unavailable.
 	}
-	if (stored && resources[stored]) return stored
+	if (stored && availableLanguages.includes(stored)) return stored
 
 	try {
-		return matchLocale(navigator.language, Object.keys(resources)) || 'en'
+		return matchLocale(navigator.language, availableLanguages) || 'en'
 	} catch {
 		return 'en'
 	}
@@ -110,34 +110,38 @@ const translate = (
 	return String(translation)
 }
 
+// Only records the choice: TranslationProvider switches once it has loaded.
 const changeLanguage = (lng: string): void => {
-	if (i18nInstance && resources[lng]) {
-		i18nInstance.language = lng
-
-		try {
-			localStorage.setItem('altsendme-language', lng)
-		} catch (_error) {}
+	if (!availableLanguages.includes(lng)) return
+	try {
+		localStorage.setItem('altsendme-language', lng)
+		unsavedLanguage = null
+	} catch {
+		unsavedLanguage = lng
 	}
 }
 
-const initI18n = (): I18nInstance => {
-	const currentLanguage = resolveLanguage()
-
-	i18nInstance = {
-		language: currentLanguage,
-		fallbackLng: 'en',
-		resources,
-		namespaces,
-		defaultNS: 'common',
-		changeLanguage,
-		t: translate,
-	}
-
-	return i18nInstance
+const i18nInstance: I18nInstance = {
+	language: 'en',
+	fallbackLng: 'en',
+	resources,
+	namespaces: ['common'],
+	defaultNS: 'common',
+	changeLanguage,
+	t: translate,
 }
 
-export const loadTranslations = (): void => {}
+const initI18n = async (): Promise<void> => {
+	const language = resolveLanguage()
+	try {
+		await loadTranslations(language)
+		i18nInstance.language = language
+	} catch (error) {
+		console.error('Failed to load translations:', error)
+	}
+}
 
-const i18n = initI18n()
+/** Settles, and never rejects, once the first render can be translated. */
+export const translationsReady = initI18n()
 
-export default i18n
+export default i18nInstance

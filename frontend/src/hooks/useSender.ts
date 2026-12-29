@@ -154,9 +154,10 @@ export function useSender(): UseSenderReturn {
 		}
 	}, [])
 
+	// The window opens before the node is up, and there is no list until then.
 	useEffect(() => {
-		void refreshPairedDevices()
-	}, [refreshPairedDevices])
+		if (isNodeReady) void refreshPairedDevices()
+	}, [isNodeReady, refreshPairedDevices])
 
 	useEffect(() => {
 		if (!ticket) {

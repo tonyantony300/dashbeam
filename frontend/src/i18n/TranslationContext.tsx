@@ -9,29 +9,32 @@ export const TranslationProvider: React.FC<{ children: ReactNode }> = ({
 	const [language, setLanguage] = useState(i18next.language)
 
 	useEffect(() => {
-		try {
-			loadTranslations()
-		} catch (_error) {}
-	}, [])
-
-	useEffect(() => {
-		const handleLanguageChange = () => {
+		const handleLanguageChange = async () => {
 			const newLang = resolveLanguage()
-			if (newLang !== language) {
-				setLanguage(newLang)
-				// Don't persist: a detected language should keep following the OS.
-				i18next.language = newLang
+			if (newLang === language) return
+			try {
+				await loadTranslations(newLang)
+			} catch (error) {
+				console.error('Failed to load translations:', error)
+				return
 			}
+			// Another language may have been picked while this one was loading.
+			if (newLang !== resolveLanguage()) return
+			// Don't persist: a detected language should keep following the OS.
+			i18next.language = newLang
+			setLanguage(newLang)
 		}
 
 		const handleStorageChange = (e: StorageEvent) => {
 			if (e.key === 'altsendme-language') {
-				handleLanguageChange()
+				void handleLanguageChange()
 			}
 		}
 
 		window.addEventListener('languagechange', handleLanguageChange)
 		window.addEventListener('storage', handleStorageChange)
+		// The choice may have changed while the startup language was loading.
+		void handleLanguageChange()
 
 		return () => {
 			window.removeEventListener('languagechange', handleLanguageChange)

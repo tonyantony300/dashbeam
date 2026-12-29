@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Background presence. Merged into the app manifest by AGP, which is why
-         it lives here rather than in gen/android: only that module's manifest
-         and res/ are tracked in git, its Kotlin is regenerated. -->
+         it lives here rather than in gen/android: of that module only the
+         manifest, res/ and MainActivity.kt are tracked in git. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Required for WifiManager.MulticastLock; Android drops multicast to apps

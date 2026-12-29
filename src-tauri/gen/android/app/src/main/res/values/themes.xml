@@ -1,0 +1,8 @@
+<resources>
+    <!-- Tauri's template theme, with the app's own background instead of
+         Material's, so the launch screen matches the first frame. -->
+    <style name="Theme.dashbeam" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:colorBackground">@color/launch_background</item>
+    </style>
+</resources>

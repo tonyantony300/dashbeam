@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { useNodeCapability } from '@/hooks/useNodeCapability'
 import { useTranslation } from '@/i18n'
 import { IS_NEARBY_CAPABLE } from '@/lib/platform'
 import {
@@ -35,9 +36,10 @@ export function DiscoverabilitySetting() {
 	const [value, setValue] = useState<Discoverability>('everyone')
 	const [isLoading, setIsLoading] = useState(true)
 	const [isSaving, setIsSaving] = useState(false)
+	const { isNodeReady, isNodeStatusPending, nodeStatus } = useNodeCapability()
 
 	useEffect(() => {
-		if (!IS_NEARBY_CAPABLE) return
+		if (!IS_NEARBY_CAPABLE || !isNodeReady) return
 
 		let disposed = false
 
@@ -66,7 +68,7 @@ export function DiscoverabilitySetting() {
 		return () => {
 			disposed = true
 		}
-	}, [t])
+	}, [isNodeReady, t])
 
 	const handleChange = async (newValue: string) => {
 		const nextValue = newValue as Discoverability
@@ -111,7 +113,12 @@ export function DiscoverabilitySetting() {
 					</FrameDescription>
 				</div>
 
-				{isLoading ? (
+				{!isNodeReady && !isNodeStatusPending ? (
+					<div className="space-y-1 text-sm text-muted-foreground">
+						<p>{t('common:settings.devices.nodeUnavailableTitle')}</p>
+						<p>{nodeStatus.reason}</p>
+					</div>
+				) : isLoading || !isNodeReady ? (
 					<div className="flex items-center justify-center py-8">
 						<Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
 					</div>

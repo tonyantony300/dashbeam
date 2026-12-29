@@ -190,3 +190,13 @@ impl<R: Runtime> NativeUtils<R> {
             .map_err(Into::into)
     }
 }
+
+#[cfg(target_os = "android")]
+impl<R: Runtime> NativeUtils<R> {
+    /// The frontend has rendered: the launch screen can go.
+    pub fn launch_screen_ready(&self, args: LaunchSurfaceArgs) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin("launch_screen_ready", args)
+            .map_err(Into::into)
+    }
+}

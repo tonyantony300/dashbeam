@@ -1,15 +1,24 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { RootLayout } from '@/components/layouts/RootLayout'
 import { getRouterBasename } from '@/lib/router-basename'
-import { SettingLayout } from '../components/layouts/SettingLayout'
 import { IndexPage } from '.'
-import { HistoryPage } from './history'
-import { NotFoundPage } from './notfound'
-import { SettingsPage } from './settings'
-import { SettingChangelogPage } from './settings.changelog'
-import { SettingDevicesPage } from './settings.devices'
-import { SettingGeneralPage } from './settings.general'
-import { SettingNetworkPage } from './settings.network'
+
+// Everything but the transfer page, in one chunk: the app always opens on `/`.
+const loadPages = () => import('./secondary-pages')
+
+type SecondaryPage = keyof Awaited<ReturnType<typeof loadPages>>
+
+// The router stays on the current page while `lazy` loads, so there is no
+// fallback to flash.
+const page = (name: SecondaryPage) => ({
+	lazy: async () => ({ Component: (await loadPages())[name] }),
+})
+
+export function prefetchPages(): void {
+	loadPages().catch(() => {
+		// The navigation that needs it reports the failure.
+	})
+}
 
 export interface RouteConfig {
 	path: string
@@ -32,19 +41,19 @@ export const routers = createBrowserRouter(
 				},
 				{
 					path: '/history',
-					Component: HistoryPage,
+					...page('HistoryPage'),
 				},
 				{
 					path: '/settings',
-					Component: SettingLayout,
+					...page('SettingLayout'),
 					children: [
 						{
 							index: true,
-							Component: SettingGeneralPage,
+							...page('SettingGeneralPage'),
 						},
 						{
 							path: 'appearance',
-							Component: SettingsPage,
+							...page('SettingsPage'),
 						},
 						{
 							path: 'general',
@@ -52,15 +61,15 @@ export const routers = createBrowserRouter(
 						},
 						{
 							path: 'network',
-							Component: SettingNetworkPage,
+							...page('SettingNetworkPage'),
 						},
 						{
 							path: 'devices',
-							Component: SettingDevicesPage,
+							...page('SettingDevicesPage'),
 						},
 						{
 							path: 'changelog',
-							Component: SettingChangelogPage,
+							...page('SettingChangelogPage'),
 						},
 					],
 				},
@@ -68,8 +77,20 @@ export const routers = createBrowserRouter(
 		},
 		{
 			path: '*',
-			Component: NotFoundPage,
+			...page('NotFoundPage'),
 		},
 	],
 	{ basename: getRouterBasename() }
 )
+
+/** On the web a lazy page can be opened directly; wait for it to load. */
+export function routerReady(): Promise<void> {
+	return new Promise((resolve) => {
+		if (routers.state.initialized) return resolve()
+		const unsubscribe = routers.subscribe((state) => {
+			if (!state.initialized) return
+			unsubscribe()
+			resolve()
+		})
+	})
+}

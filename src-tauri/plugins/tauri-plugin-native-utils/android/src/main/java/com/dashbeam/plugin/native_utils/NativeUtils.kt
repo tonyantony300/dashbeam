@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.content.ContentResolver
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -67,6 +68,16 @@ class ExportToMediaStoreArgs {
 @InvokeArg
 class KeepScreenOnArgs {
     var enabled: Boolean = false
+}
+
+@InvokeArg
+class LaunchSurfaceArgs {
+    var red: Int = 0
+    var green: Int = 0
+    var blue: Int = 0
+
+    /** Null when the theme follows the system. */
+    var dark: Boolean? = null
 }
 
 @InvokeArg
@@ -218,6 +229,15 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
             } else {
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun launch_screen_ready(invoke: Invoke) {
+        val args = invoke.parseArgs(LaunchSurfaceArgs::class.java)
+        activity.runOnUiThread {
+            LaunchScreen.ready(activity, Color.rgb(args.red, args.green, args.blue), args.dark)
             invoke.resolve()
         }
     }
