@@ -40,8 +40,13 @@ export const loadTranslations = async (language: string): Promise<void> => {
 	resources[language] = { common: await load() }
 }
 
-// Saved user choice first, then the OS/browser language, then English.
+// A choice that couldn't be saved. It still applies, until the app closes.
+let unsavedLanguage: string | null = null
+
+// The user's choice first, then the OS/browser language, then English.
 export const resolveLanguage = (): string => {
+	if (unsavedLanguage) return unsavedLanguage
+
 	let stored: string | null = null
 	try {
 		stored = localStorage.getItem('altsendme-language')
@@ -105,12 +110,15 @@ const translate = (
 	return String(translation)
 }
 
-// Only saves the choice: TranslationProvider switches once it has loaded.
+// Only records the choice: TranslationProvider switches once it has loaded.
 const changeLanguage = (lng: string): void => {
 	if (!availableLanguages.includes(lng)) return
 	try {
 		localStorage.setItem('altsendme-language', lng)
-	} catch (_error) {}
+		unsavedLanguage = null
+	} catch {
+		unsavedLanguage = lng
+	}
 }
 
 const i18nInstance: I18nInstance = {

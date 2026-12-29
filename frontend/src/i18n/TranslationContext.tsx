@@ -33,6 +33,8 @@ export const TranslationProvider: React.FC<{ children: ReactNode }> = ({
 
 		window.addEventListener('languagechange', handleLanguageChange)
 		window.addEventListener('storage', handleStorageChange)
+		// The choice may have changed while the startup language was loading.
+		void handleLanguageChange()
 
 		return () => {
 			window.removeEventListener('languagechange', handleLanguageChange)
