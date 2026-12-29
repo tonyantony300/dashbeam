@@ -10,6 +10,9 @@
 	try {
 		const saved = JSON.parse(localStorage.getItem('active-theme'))
 		theme = saved?.state?.activeTheme ?? theme
+		// The store's `migrate` hasn't run yet; same rules as in theme-store.ts.
+		const migrated = ['light', 'ocean', 'forest', 'high-contrast']
+		if (saved?.version < 4 && migrated.includes(theme)) theme = 'auto'
 	} catch {
 		// Unreadable storage: follow the system, as the app does.
 	}

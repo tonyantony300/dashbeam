@@ -34,6 +34,7 @@ export const useThemeStore = create<IThemeStore>()(
 				Object.fromEntries(
 					Object.entries(state).filter(([key]) => key === 'activeTheme')
 				),
+			// public/boot.js repeats these rules for the first paint.
 			migrate: (persistedState, version) => {
 				const state = (persistedState ?? {}) as PersistedThemeState
 				const removed = new Set(['ocean', 'forest', 'high-contrast'])
