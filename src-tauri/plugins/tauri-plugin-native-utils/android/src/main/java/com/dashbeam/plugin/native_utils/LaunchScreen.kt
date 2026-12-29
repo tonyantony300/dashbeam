@@ -77,6 +77,9 @@ object LaunchScreen {
     /**
      * The page has rendered with [color] as its background. [dark] is null when
      * the theme follows the system. Also called on every later theme change.
+     *
+     * [activity] is the one the plugin was created with. A recreated activity
+     * brings a new WebView but not a new plugin, so the two may not match.
      */
     fun ready(activity: Activity, color: Int, dark: Boolean?) {
         remember(activity, color, dark)
